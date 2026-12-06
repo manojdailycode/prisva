@@ -1,0 +1,575 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:prisva_app/core/firebase/prisva_firebase_service.dart';
+import 'package:prisva_app/core/logging/prisva_logger.dart';
+import 'package:prisva_app/core/network/resilient_dio_client.dart';
+import 'package:prisva_app/core/security/prisva_security_guard.dart';
+import 'package:prisva_app/core/theme/theme_controller.dart';
+import 'package:prisva_app/data/metadata/anilist_account_service.dart';
+import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
+import 'package:prisva_app/data/mock/mock_catalog_repository.dart';
+import 'package:prisva_app/domain/entities/media_details.dart';
+import 'package:prisva_app/features/library/library_controller.dart';
+import 'package:prisva_app/features/notifications/notifications_controller.dart';
+
+@immutable
+class PlayerPreferencesState {
+  const PlayerPreferencesState({
+    this.hardwareDecoding = true,
+    this.skipSeconds = 10,
+    this.autoSkipIntro = true,
+    this.defaultPlayMode = 'In-App Player',
+    this.preferredAudio = 'Original / Japanese',
+    this.preferredSubtitle = 'English',
+    this.subtitleFontSize = 18.0,
+    this.subtitleBgOpacity = 0.40,
+    this.subtitleOutline = true,
+  });
+
+  final bool hardwareDecoding;
+  final int skipSeconds;
+  final bool autoSkipIntro;
+  final String defaultPlayMode;
+  final String preferredAudio;
+  final String preferredSubtitle;
+  final double subtitleFontSize;
+  final double subtitleBgOpacity;
+  final bool subtitleOutline;
+
+  PlayerPreferencesState copyWith({
+    bool? hardwareDecoding,
+    int? skipSeconds,
+    bool? autoSkipIntro,
+    String? defaultPlayMode,
+    String? preferredAudio,
+    String? preferredSubtitle,
+    double? subtitleFontSize,
+    double? subtitleBgOpacity,
+    bool? subtitleOutline,
+  }) {
+    return PlayerPreferencesState(
+      hardwareDecoding: hardwareDecoding ?? this.hardwareDecoding,
+      skipSeconds: skipSeconds ?? this.skipSeconds,
+      autoSkipIntro: autoSkipIntro ?? this.autoSkipIntro,
+      defaultPlayMode: defaultPlayMode ?? this.defaultPlayMode,
+      preferredAudio: preferredAudio ?? this.preferredAudio,
+      preferredSubtitle: preferredSubtitle ?? this.preferredSubtitle,
+      subtitleFontSize: subtitleFontSize ?? this.subtitleFontSize,
+      subtitleBgOpacity: subtitleBgOpacity ?? this.subtitleBgOpacity,
+      subtitleOutline: subtitleOutline ?? this.subtitleOutline,
+    );
+  }
+}
+
+class PlayerPreferencesController extends Notifier<PlayerPreferencesState> {
+  static const _hwKey = 'prisva_pref_hw_decode';
+  static const _skipKey = 'prisva_pref_skip_sec';
+  static const _autoSkipKey = 'prisva_pref_auto_skip';
+  static const _fontKey = 'prisva_pref_sub_font';
+  static const _opacityKey = 'prisva_pref_sub_opacity';
+  static const _outlineKey = 'prisva_pref_sub_outline';
+
+  @override
+  PlayerPreferencesState build() {
+    final prefs = ref.watch(sharedPreferencesProvider);
+    return PlayerPreferencesState(
+      hardwareDecoding: prefs.getBool(_hwKey) ?? true,
+      skipSeconds: prefs.getInt(_skipKey) ?? 10,
+      autoSkipIntro: prefs.getBool(_autoSkipKey) ?? true,
+      subtitleFontSize: prefs.getDouble(_fontKey) ?? 18.0,
+      subtitleBgOpacity: prefs.getDouble(_opacityKey) ?? 0.40,
+      subtitleOutline: prefs.getBool(_outlineKey) ?? true,
+    );
+  }
+
+  Future<void> setHardwareDecoding(bool v) async {
+    state = state.copyWith(hardwareDecoding: v);
+    await ref.read(sharedPreferencesProvider).setBool(_hwKey, v);
+  }
+
+  Future<void> setSkipSeconds(int sec) async {
+    state = state.copyWith(skipSeconds: sec);
+    await ref.read(sharedPreferencesProvider).setInt(_skipKey, sec);
+  }
+
+  Future<void> setAutoSkipIntro(bool v) async {
+    state = state.copyWith(autoSkipIntro: v);
+    await ref.read(sharedPreferencesProvider).setBool(_autoSkipKey, v);
+  }
+
+  void setDefaultPlayMode(String mode) =>
+      state = state.copyWith(defaultPlayMode: mode);
+  void setPreferredAudio(String audio) =>
+      state = state.copyWith(preferredAudio: audio);
+  void setPreferredSubtitle(String sub) =>
+      state = state.copyWith(preferredSubtitle: sub);
+
+  Future<void> setSubtitleFontSize(double size) async {
+    state = state.copyWith(subtitleFontSize: size);
+    await ref.read(sharedPreferencesProvider).setDouble(_fontKey, size);
+  }
+
+  Future<void> setSubtitleBgOpacity(double opacity) async {
+    state = state.copyWith(subtitleBgOpacity: opacity);
+    await ref.read(sharedPreferencesProvider).setDouble(_opacityKey, opacity);
+  }
+
+  Future<void> setSubtitleOutline(bool v) async {
+    state = state.copyWith(subtitleOutline: v);
+    await ref.read(sharedPreferencesProvider).setBool(_outlineKey, v);
+  }
+}
+
+final playerPreferencesProvider =
+    NotifierProvider<PlayerPreferencesController, PlayerPreferencesState>(
+      PlayerPreferencesController.new,
+    );
+
+class SourcesController extends Notifier<List<SourcePluginConfig>> {
+  static const _storageKey = 'prisva_user_sources_v1';
+
+  @override
+  List<SourcePluginConfig> build() {
+    final useDemoSeed = ref.watch(useDemoCatalogSeedProvider);
+    if (useDemoSeed) {
+      return ref.watch(mockCatalogRepositoryProvider).fetchInitialSources();
+    }
+    final raw = ref.watch(sharedPreferencesProvider).getString(_storageKey);
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return decoded
+          .whereType<Map<String, dynamic>>()
+          .map(
+            (m) => SourcePluginConfig(
+              id: (m['id'] ?? '').toString(),
+              name: (m['name'] ?? '').toString(),
+              url: (m['url'] ?? '').toString(),
+              kind: SourceKind.values.firstWhere(
+                (k) => k.name == m['kind']?.toString(),
+                orElse: () => SourceKind.json,
+              ),
+              isEnabled: (m['isEnabled'] as bool?) ?? true,
+              isOnline: (m['isOnline'] as bool?) ?? true,
+              latencyMs: (m['latencyMs'] as int?) ?? 0,
+              allowLocalNetwork: (m['allowLocalNetwork'] as bool?) ?? false,
+              updatedAtMs: (m['updatedAtMs'] as num?)?.toInt() ?? 0,
+            ),
+          )
+          .where((s) => s.id.isNotEmpty && s.url.isNotEmpty)
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  void _persist(List<SourcePluginConfig> list) {
+    if (ref.read(useDemoCatalogSeedProvider)) return;
+    ref.read(sharedPreferencesProvider).setString(
+      _storageKey,
+      jsonEncode(
+        list
+            .map(
+              (s) => {
+                'id': s.id,
+                'name': s.name,
+                'url': s.url,
+                'kind': s.kind.name,
+                'isEnabled': s.isEnabled,
+                'isOnline': s.isOnline,
+                'latencyMs': s.latencyMs,
+                'allowLocalNetwork': s.allowLocalNetwork,
+                'updatedAtMs': s.updatedAtMs,
+              },
+            )
+            .toList(),
+      ),
+    );
+  }
+
+  void toggleSource(String id, bool enabled) {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final next = state
+        .map(
+          (s) => s.id == id
+              ? s.copyWith(isEnabled: enabled, updatedAtMs: nowMs)
+              : s,
+        )
+        .toList();
+    state = next;
+    _persist(next);
+    final updated = next.where((s) => s.id == id).firstOrNull;
+    if (updated != null && _shouldCloudSyncSources()) {
+      unawaited(ref.read(firebaseSyncServiceProvider).upsertSource(updated));
+    }
+  }
+
+  void removeSource(String id) {
+    final next = state.where((s) => s.id != id).toList();
+    state = next;
+    _persist(next);
+    if (_shouldCloudSyncSources()) {
+      unawaited(ref.read(firebaseSyncServiceProvider).deleteSource(id));
+    }
+    PrisvaLogger.log('Sources', 'Deleted source $id');
+  }
+
+  void applyCloudSources(List<SourcePluginConfig> cloudSources) {
+    if (cloudSources.isEmpty) return;
+    state = cloudSources;
+    _persist(cloudSources);
+  }
+
+  void mergeBackupSources(List<SourcePluginConfig> restored) {
+    if (restored.isEmpty) return;
+    final existingUrls = state.map((s) => s.url).toSet();
+    final added = restored
+        .where((s) => !existingUrls.contains(s.url) && !state.any((x) => x.id == s.id))
+        .toList();
+    if (added.isEmpty) return;
+    final next = [...state, ...added];
+    state = next;
+    _persist(next);
+    if (_shouldCloudSyncSources()) {
+      final fb = ref.read(firebaseSyncServiceProvider);
+      for (final s in added) {
+        unawaited(fb.upsertSource(s));
+      }
+    }
+  }
+
+  bool _shouldCloudSyncSources() {
+    if (ref.read(useDemoCatalogSeedProvider)) return false;
+    final firebase = ref.read(firebaseSyncServiceProvider);
+    final prefs = ref.read(sharedPreferencesProvider);
+    return firebase.isReady &&
+        firebase.currentUser != null &&
+        (prefs.getBool('prisva_sync_sources') ?? true);
+  }
+
+  void reorder(int oldIndex, int newIndex) {
+    final list = List<SourcePluginConfig>.from(state);
+    final moved = list.removeAt(oldIndex);
+    list.insert(newIndex.clamp(0, list.length), moved);
+    state = list;
+    _persist(list);
+  }
+
+  Future<String?> addValidatedSource({
+    required String name,
+    required String rawUrl,
+    required SourceKind kind,
+    bool allowLocalNetwork = false,
+  }) async {
+    final safeUri = PrisvaSecurityGuard.validateExternalUrl(
+      rawUrl,
+      allowLocalNetwork: allowLocalNetwork,
+    );
+    if (safeUri == null) {
+      return 'Blocked: Use a valid HTTPS URL (or toggle Allow Local LAN for 192.168.x.x servers).';
+    }
+    final cleanName = PrisvaSecurityGuard.sanitizeText(name, maxLength: 60);
+    if (cleanName.isEmpty) return 'Enter a valid source name.';
+
+    final addedSource = SourcePluginConfig(
+      id: 'src-${DateTime.now().millisecondsSinceEpoch}',
+      name: cleanName,
+      url: safeUri.toString(),
+      kind: kind,
+      isEnabled: true,
+      isOnline: true,
+      latencyMs: 0,
+      allowLocalNetwork: allowLocalNetwork,
+      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    final next = [addedSource, ...state];
+    state = next;
+    _persist(next);
+    if (_shouldCloudSyncSources()) {
+      unawaited(
+        ref.read(firebaseSyncServiceProvider).upsertSource(addedSource),
+      );
+    }
+    PrisvaLogger.log('Sources', 'Added ${kind.name} source: $cleanName');
+    return null;
+  }
+
+  Future<void> pingAllSources() async {
+    final client = ref.read(resilientDioClientProvider);
+    final updated = <SourcePluginConfig>[];
+    for (final src in state) {
+      final uri = PrisvaSecurityGuard.validateExternalUrl(
+        src.url,
+        allowLocalNetwork: src.allowLocalNetwork,
+      );
+      if (uri == null) {
+        updated.add(src.copyWith(isOnline: false, latencyMs: 0));
+        continue;
+      }
+      final sw = Stopwatch()..start();
+      try {
+        final res = await client.getJson(uri, maxRetries: 0);
+        sw.stop();
+        updated.add(
+          src.copyWith(
+            isOnline: res.statusCode != null && res.statusCode! < 400,
+            latencyMs: sw.elapsedMilliseconds,
+          ),
+        );
+      } catch (_) {
+        sw.stop();
+        updated.add(src.copyWith(isOnline: false, latencyMs: 0));
+      }
+    }
+    state = updated;
+    _persist(updated);
+  }
+}
+
+final sourcesControllerProvider =
+    NotifierProvider<SourcesController, List<SourcePluginConfig>>(
+      SourcesController.new,
+    );
+
+class AccountSessionController extends Notifier<UserAccountSession> {
+  static const _signedInKey = 'prisva_account_signed_in';
+  static const _nameKey = 'prisva_account_name';
+  static const _emailKey = 'prisva_account_email';
+  static const _syncWatchlistKey = 'prisva_sync_watchlist';
+  static const _syncHistoryKey = 'prisva_sync_history';
+  static const _syncSourcesKey = 'prisva_sync_sources';
+  static bool _didInitialSync = false;
+
+  @override
+  UserAccountSession build() {
+    final prefs = ref.watch(sharedPreferencesProvider);
+    final firebase = ref.watch(firebaseSyncServiceProvider);
+    final fbUser = firebase.isReady ? firebase.currentUser : null;
+
+    final signedIn = fbUser != null || (prefs.getBool(_signedInKey) ?? false);
+    final resolvedName = (fbUser?.displayName ?? '').trim().isNotEmpty
+        ? fbUser!.displayName!.trim()
+        : (prefs.getString(_nameKey) ??
+              (fbUser?.email?.split('@').first ?? 'Guest Cinema'));
+    final resolvedEmail = (fbUser?.email ?? '').trim().isNotEmpty
+        ? fbUser!.email!.trim()
+        : (prefs.getString(_emailKey) ?? '');
+
+    final session = UserAccountSession(
+      isSignedIn: signedIn,
+      displayName: signedIn ? resolvedName : 'Guest Cinema',
+      email: signedIn ? resolvedEmail : '',
+      anilistHandle: null,
+      lastSyncedLabel: signedIn
+          ? (fbUser != null ? 'Cloud Active' : 'Synced · Just now')
+          : 'Local Only',
+      syncWatchlist: prefs.getBool(_syncWatchlistKey) ?? true,
+      syncHistory: prefs.getBool(_syncHistoryKey) ?? true,
+      syncSources: prefs.getBool(_syncSourcesKey) ?? true,
+    );
+
+    if (fbUser != null && !_didInitialSync) {
+      _didInitialSync = true;
+      Future<void>.microtask(syncNow);
+    }
+    return session;
+  }
+
+  Future<PrisvaAuthOutcome> signInWithGoogle() async {
+    final firebase = ref.read(firebaseSyncServiceProvider);
+    final outcome = await firebase.signInWithGoogle();
+    if (!outcome.success) return outcome;
+    await signIn(name: outcome.displayName, email: outcome.email);
+    await syncNow();
+    return outcome;
+  }
+
+  Future<PrisvaAuthOutcome> signInOrRegisterWithEmail({
+    required String email,
+    required String password,
+    required bool createAccount,
+    String? displayName,
+  }) async {
+    final firebase = ref.read(firebaseSyncServiceProvider);
+    final outcome = await firebase.signInOrRegisterWithEmail(
+      email: email,
+      password: password,
+      createAccount: createAccount,
+      displayName: displayName,
+    );
+    if (!outcome.success) return outcome;
+    await signIn(name: outcome.displayName, email: outcome.email);
+    await syncNow();
+    return outcome;
+  }
+
+  Future<String?> sendPasswordReset(String email) {
+    return ref.read(firebaseSyncServiceProvider).sendPasswordReset(email);
+  }
+
+  Future<void> signIn({
+    required String name,
+    required String email,
+  }) async {
+    final safeName = PrisvaSecurityGuard.sanitizeText(name, maxLength: 60);
+    final safeEmail = PrisvaSecurityGuard.sanitizeText(email, maxLength: 80);
+    final resolvedName = safeName.isEmpty ? 'Prisva Member' : safeName;
+    final resolvedEmail = safeEmail.isEmpty ? 'member@prisva.app' : safeEmail;
+
+    final prefs = ref.read(sharedPreferencesProvider);
+    await prefs.setBool(_signedInKey, true);
+    await prefs.setString(_nameKey, resolvedName);
+    await prefs.setString(_emailKey, resolvedEmail);
+
+    state = state.copyWith(
+      isSignedIn: true,
+      displayName: resolvedName,
+      email: resolvedEmail,
+      lastSyncedLabel: 'Synced · Just now',
+    );
+    await ref
+        .read(notificationsControllerProvider.notifier)
+        .setCloudAlertsSignedIn(true);
+    PrisvaLogger.log('Auth', 'Signed in to Prisva Cloud session');
+  }
+
+  Future<void> signOut() async {
+    await ref.read(firebaseSyncServiceProvider).signOut();
+    final prefs = ref.read(sharedPreferencesProvider);
+    await prefs.setBool(_signedInKey, false);
+    await prefs.remove(_nameKey);
+    await prefs.remove(_emailKey);
+    _didInitialSync = false;
+    state = const UserAccountSession(isSignedIn: false);
+    await ref
+        .read(notificationsControllerProvider.notifier)
+        .setCloudAlertsSignedIn(false);
+    PrisvaLogger.log('Auth', 'Signed out to Guest Local Mode');
+  }
+
+  Future<String?> deleteCloudAccount() async {
+    final error = await ref.read(firebaseSyncServiceProvider).deleteAccount();
+    if (error != null) return error;
+    final prefs = ref.read(sharedPreferencesProvider);
+    await prefs.setBool(_signedInKey, false);
+    await prefs.remove(_nameKey);
+    await prefs.remove(_emailKey);
+    _didInitialSync = false;
+    state = const UserAccountSession(isSignedIn: false);
+    await ref
+        .read(notificationsControllerProvider.notifier)
+        .setCloudAlertsSignedIn(false);
+    PrisvaLogger.log('Auth', 'Deleted Firebase cloud account');
+    return null;
+  }
+
+  Future<void> syncNow() async {
+    if (!state.isSignedIn) return;
+    final firebase = ref.read(firebaseSyncServiceProvider);
+    if (!firebase.isReady || firebase.currentUser == null) {
+      state = state.copyWith(lastSyncedLabel: 'Synced · Just now');
+      return;
+    }
+
+    state = state.copyWith(lastSyncedLabel: 'Syncing…');
+    try {
+      final libState = ref.read(libraryControllerProvider);
+      final sources = ref.read(sourcesControllerProvider);
+      final alerts = ref.read(notificationsControllerProvider).items;
+
+      final snapshot = await firebase.syncAll(
+        session: state,
+        localLibrary: libState.entries,
+        localHistory: libState.history,
+        localSources: sources,
+        localAlerts: alerts,
+      );
+      if (snapshot == null) {
+        state = state.copyWith(lastSyncedLabel: 'Sync Paused');
+        return;
+      }
+
+      if (snapshot.syncWatchlist == true || snapshot.syncHistory == true) {
+        ref.read(libraryControllerProvider.notifier).applyCloudSnapshot(
+              library: snapshot.syncWatchlist == true ? snapshot.library : null,
+              history: snapshot.syncHistory == true ? snapshot.history : null,
+            );
+      }
+      if (snapshot.syncSources == true) {
+        ref
+            .read(sourcesControllerProvider.notifier)
+            .applyCloudSources(snapshot.sources);
+      }
+      ref
+          .read(notificationsControllerProvider.notifier)
+          .applyCloudAlerts(snapshot.alerts);
+
+      if (ref.read(anilistAccountControllerProvider).isConnected) {
+        await ref.read(anilistAccountControllerProvider.notifier).syncAnimeList();
+      }
+
+      final prefs = ref.read(sharedPreferencesProvider);
+      if (snapshot.syncWatchlist != null) {
+        await prefs.setBool(_syncWatchlistKey, snapshot.syncWatchlist!);
+      }
+      if (snapshot.syncHistory != null) {
+        await prefs.setBool(_syncHistoryKey, snapshot.syncHistory!);
+      }
+      if (snapshot.syncSources != null) {
+        await prefs.setBool(_syncSourcesKey, snapshot.syncSources!);
+      }
+
+      state = state.copyWith(
+        displayName: (snapshot.displayName ?? '').trim().isNotEmpty
+            ? snapshot.displayName!.trim()
+            : state.displayName,
+        email: (snapshot.email ?? '').trim().isNotEmpty
+            ? snapshot.email!.trim()
+            : state.email,
+        syncWatchlist: snapshot.syncWatchlist ?? state.syncWatchlist,
+        syncHistory: snapshot.syncHistory ?? state.syncHistory,
+        syncSources: snapshot.syncSources ?? state.syncSources,
+        lastSyncedLabel: 'Synced · Just now',
+      );
+    } catch (e) {
+      PrisvaLogger.error('Auth', 'Cloud sync error', e);
+      state = state.copyWith(lastSyncedLabel: 'Sync Retry Needed');
+    }
+  }
+
+  Future<void> setSyncToggles({
+    bool? watchlist,
+    bool? history,
+    bool? sources,
+  }) async {
+    final prefs = ref.read(sharedPreferencesProvider);
+    if (watchlist != null) {
+      await prefs.setBool(_syncWatchlistKey, watchlist);
+    }
+    if (history != null) {
+      await prefs.setBool(_syncHistoryKey, history);
+    }
+    if (sources != null) {
+      await prefs.setBool(_syncSourcesKey, sources);
+    }
+    state = state.copyWith(
+      syncWatchlist: watchlist,
+      syncHistory: history,
+      syncSources: sources,
+    );
+    final firebase = ref.read(firebaseSyncServiceProvider);
+    if (firebase.isReady && firebase.currentUser != null) {
+      unawaited(firebase.upsertUserProfile(state));
+    }
+  }
+}
+
+final accountSessionProvider =
+    NotifierProvider<AccountSessionController, UserAccountSession>(
+      AccountSessionController.new,
+    );

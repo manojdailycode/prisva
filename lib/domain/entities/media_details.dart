@@ -1,0 +1,595 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'package:prisva_app/domain/entities/media_item.dart';
+
+enum LibraryStatus { watching, planning, completed, onHold, dropped }
+
+enum SourceKind { json, js, m3u }
+
+enum DownloadStatus { queued, downloading, paused, completed, failed }
+
+enum PlayerMode { movie, series, anime, local }
+
+@immutable
+class CastPerson {
+  const CastPerson({
+    required this.id,
+    required this.name,
+    required this.role,
+    this.department = 'Acting',
+    this.imageUrl,
+    this.birthInfo = '',
+    this.bio = '',
+    this.filmography = const [],
+  });
+
+  final String id;
+  final String name;
+  final String role;
+  final String department;
+  final String? imageUrl;
+  final String birthInfo;
+  final String bio;
+  final List<PersonWork> filmography;
+}
+
+@immutable
+class PersonWork {
+  const PersonWork({
+    required this.mediaId,
+    required this.title,
+    required this.roleLabel,
+    required this.year,
+    required this.type,
+    this.posterUrl,
+    this.accentColors = const [Color(0xFF28242C), Color(0xFF121216)],
+    this.inLibrary = false,
+  });
+
+  final String mediaId;
+  final String title;
+  final String roleLabel;
+  final int year;
+  final MediaType type;
+  final String? posterUrl;
+  final List<Color> accentColors;
+  final bool inLibrary;
+}
+
+@immutable
+class EpisodeItem {
+  const EpisodeItem({
+    required this.id,
+    required this.seasonNumber,
+    required this.episodeNumber,
+    required this.title,
+    required this.summary,
+    required this.runtimeMinutes,
+    this.airDate,
+    this.progress = 0.0,
+    this.isWatched = false,
+    this.isFiller = false,
+    this.stillUrl,
+  });
+
+  final String id;
+  final int seasonNumber;
+  final int episodeNumber;
+  final String title;
+  final String summary;
+  final int runtimeMinutes;
+  final DateTime? airDate;
+  final double progress;
+  final bool isWatched;
+  final bool isFiller;
+  final String? stillUrl;
+
+  bool isReleased([DateTime? now]) {
+    if (airDate == null) return true;
+    final today = DateTime(
+      (now ?? DateTime.now()).year,
+      (now ?? DateTime.now()).month,
+      (now ?? DateTime.now()).day,
+    );
+    final airOnly = DateTime(airDate!.year, airDate!.month, airDate!.day);
+    return !airOnly.isAfter(today);
+  }
+
+  String formattedAirBadge() {
+    if (airDate == null) return 'TBA';
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    return 'Airs ${months[airDate!.month - 1]} ${airDate!.day}';
+  }
+
+  EpisodeItem copyWith({double? progress, bool? isWatched}) {
+    return EpisodeItem(
+      id: id,
+      seasonNumber: seasonNumber,
+      episodeNumber: episodeNumber,
+      title: title,
+      summary: summary,
+      runtimeMinutes: runtimeMinutes,
+      airDate: airDate,
+      progress: progress ?? this.progress,
+      isWatched: isWatched ?? this.isWatched,
+      isFiller: isFiller,
+      stillUrl: stillUrl,
+    );
+  }
+}
+
+@immutable
+class WatchOrderNode {
+  const WatchOrderNode({
+    required this.mediaId,
+    required this.relationType,
+    required this.title,
+    required this.year,
+    required this.type,
+    this.posterUrl,
+  });
+
+  final String mediaId;
+  final String relationType;
+  final String title;
+  final int year;
+  final MediaType type;
+  final String? posterUrl;
+}
+
+@immutable
+class SeiyuuRoleEntry {
+  const SeiyuuRoleEntry({
+    required this.characterId,
+    required this.characterName,
+    required this.characterRole,
+    required this.animeId,
+    required this.animeTitle,
+    required this.year,
+    this.characterImageUrl,
+    this.animePosterUrl,
+  });
+
+  final String characterId;
+  final String characterName;
+  final String characterRole;
+  final String animeId;
+  final String animeTitle;
+  final int year;
+  final String? characterImageUrl;
+  final String? animePosterUrl;
+}
+
+@immutable
+class AnimeCharacterProfile {
+  const AnimeCharacterProfile({
+    required this.id,
+    required this.name,
+    required this.nativeName,
+    required this.roleLabel,
+    required this.favoritesCount,
+    required this.bio,
+    this.spoilerBio = '',
+    this.imageUrl,
+    this.seiyuu = const [],
+    this.appearingIn = const [],
+  });
+
+  final String id;
+  final String name;
+  final String nativeName;
+  final String roleLabel;
+  final String favoritesCount;
+  final String bio;
+  final String spoilerBio;
+  final String? imageUrl;
+  final List<VoiceActorProfile> seiyuu;
+  final List<PersonWork> appearingIn;
+}
+
+@immutable
+class VoiceActorProfile {
+  const VoiceActorProfile({
+    required this.id,
+    required this.name,
+    required this.nativeName,
+    required this.language,
+    required this.roleCountLabel,
+    required this.bio,
+    this.imageUrl,
+    this.roles = const [],
+  });
+
+  final String id;
+  final String name;
+  final String nativeName;
+  final String language;
+  final String roleCountLabel;
+  final String bio;
+  final String? imageUrl;
+  final List<SeiyuuRoleEntry> roles;
+}
+
+@immutable
+class StreamCandidate {
+  const StreamCandidate({
+    required this.id,
+    required this.sourceName,
+    required this.label,
+    required this.url,
+    required this.quality,
+    required this.format,
+    required this.latencyMs,
+    this.isOnline = true,
+    this.headers = const {},
+    this.subtitles = const [],
+  });
+
+  final String id;
+  final String sourceName;
+  final String label;
+  final String url;
+  final String quality;
+  final String format;
+  final int latencyMs;
+  final bool isOnline;
+  final Map<String, String> headers;
+  final List<SubtitleOption> subtitles;
+
+  bool get isEmbed => format.toLowerCase() == 'embed';
+}
+
+@immutable
+class SourcePingResult {
+  const SourcePingResult({
+    required this.isOnline,
+    required this.latencyMs,
+    this.discoveredName,
+    this.supportedTypes = const ['movie', 'series', 'anime'],
+  });
+
+  final bool isOnline;
+  final int latencyMs;
+  final String? discoveredName;
+  final List<String> supportedTypes;
+}
+
+@immutable
+class SubtitleOption {
+  const SubtitleOption({
+    required this.id,
+    required this.label,
+    required this.languageCode,
+    this.url,
+  });
+
+  final String id;
+  final String label;
+  final String languageCode;
+  final String? url;
+}
+
+@immutable
+class PlayerChapter {
+  const PlayerChapter({required this.title, required this.timestamp});
+
+  final String title;
+  final Duration timestamp;
+
+  String formattedTime() {
+    final hours = timestamp.inHours;
+    final mins = timestamp.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final secs = timestamp.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return hours > 0 ? '$hours:$mins:$secs' : '$mins:$secs';
+  }
+}
+
+@immutable
+class DialogueLine {
+  const DialogueLine({required this.timestamp, required this.text});
+
+  final Duration timestamp;
+  final String text;
+
+  String formattedTime() {
+    final mins = timestamp.inMinutes.toString().padLeft(2, '0');
+    final secs = timestamp.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$mins:$secs';
+  }
+}
+
+@immutable
+class CollectionDetail {
+  const CollectionDetail({
+    required this.id,
+    required this.name,
+    required this.overview,
+    this.posterUrl,
+    this.backdropUrl,
+    this.parts = const [],
+  });
+
+  final int id;
+  final String name;
+  final String overview;
+  final String? posterUrl;
+  final String? backdropUrl;
+  final List<MediaItem> parts;
+}
+
+@immutable
+class MediaDetailBundle {
+  const MediaDetailBundle({
+    required this.item,
+    this.collectionId,
+    this.collectionTitle,
+    this.collectionSubtitle,
+    this.collectionPosterUrl,
+    this.techSummary = '4K HDR · HEVC 10-bit · Source: Prisva Mesh',
+    this.cast = const [],
+    this.episodes = const [],
+    this.seasons = const [1],
+    this.watchOrder = const [],
+    this.characters = const [],
+    this.recommendations = const [],
+    this.streams = const [],
+    this.chapters = const [],
+    this.dialogueLines = const [],
+    this.ostList = const [],
+    this.trailerYouTubeId,
+    this.trailerTitle,
+  });
+
+  final MediaItem item;
+  final int? collectionId;
+  final String? collectionTitle;
+  final String? collectionSubtitle;
+  final String? collectionPosterUrl;
+  final String techSummary;
+  final List<CastPerson> cast;
+  final List<EpisodeItem> episodes;
+  final List<int> seasons;
+  final List<WatchOrderNode> watchOrder;
+  final List<AnimeCharacterProfile> characters;
+  final List<MediaItem> recommendations;
+  final List<StreamCandidate> streams;
+  final List<PlayerChapter> chapters;
+  final List<DialogueLine> dialogueLines;
+  final List<String> ostList;
+  final String? trailerYouTubeId;
+  final String? trailerTitle;
+}
+
+@immutable
+class LibraryEntry {
+  const LibraryEntry({
+    required this.mediaId,
+    required this.item,
+    required this.status,
+    this.score = 0,
+    this.progressLabel = '0%',
+    this.progressFraction = 0.0,
+    this.episodesWatched = 0,
+    this.totalEpisodes = 1,
+    this.updatedAtMs = 0,
+  });
+
+  final String mediaId;
+  final MediaItem item;
+  final LibraryStatus status;
+  final int score;
+  final String progressLabel;
+  final double progressFraction;
+  final int episodesWatched;
+  final int totalEpisodes;
+  final int updatedAtMs;
+
+  LibraryEntry copyWith({
+    LibraryStatus? status,
+    int? score,
+    String? progressLabel,
+    double? progressFraction,
+    int? episodesWatched,
+    int? updatedAtMs,
+  }) {
+    return LibraryEntry(
+      mediaId: mediaId,
+      item: item,
+      status: status ?? this.status,
+      score: score ?? this.score,
+      progressLabel: progressLabel ?? this.progressLabel,
+      progressFraction: progressFraction ?? this.progressFraction,
+      episodesWatched: episodesWatched ?? this.episodesWatched,
+      totalEpisodes: totalEpisodes,
+      updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+    );
+  }
+}
+
+@immutable
+class WatchHistoryEntry {
+  const WatchHistoryEntry({
+    required this.id,
+    required this.mediaId,
+    required this.title,
+    required this.type,
+    required this.episodeLabel,
+    required this.stoppedLabel,
+    required this.dayGroup,
+    required this.progressFraction,
+    required this.accentColors,
+    this.posterUrl,
+    this.updatedAtMs = 0,
+  });
+
+  final String id;
+  final String mediaId;
+  final String title;
+  final MediaType type;
+  final String episodeLabel;
+  final String stoppedLabel;
+  final String dayGroup;
+  final double progressFraction;
+  final List<Color> accentColors;
+  final String? posterUrl;
+  final int updatedAtMs;
+}
+
+@immutable
+class DownloadTask {
+  const DownloadTask({
+    required this.id,
+    required this.mediaId,
+    required this.title,
+    required this.subtitle,
+    required this.status,
+    required this.progress,
+    required this.speedLabel,
+    required this.sizeLabel,
+    required this.accentColors,
+    this.isGroupedSeries = false,
+    this.episodeCount = 1,
+    this.posterUrl,
+  });
+
+  final String id;
+  final String mediaId;
+  final String title;
+  final String subtitle;
+  final DownloadStatus status;
+  final double progress;
+  final String speedLabel;
+  final String sizeLabel;
+  final List<Color> accentColors;
+  final bool isGroupedSeries;
+  final int episodeCount;
+  final String? posterUrl;
+
+  DownloadTask copyWith({
+    DownloadStatus? status,
+    double? progress,
+    String? speedLabel,
+  }) {
+    return DownloadTask(
+      id: id,
+      mediaId: mediaId,
+      title: title,
+      subtitle: subtitle,
+      status: status ?? this.status,
+      progress: progress ?? this.progress,
+      speedLabel: speedLabel ?? this.speedLabel,
+      sizeLabel: sizeLabel,
+      accentColors: accentColors,
+      isGroupedSeries: isGroupedSeries,
+      episodeCount: episodeCount,
+      posterUrl: posterUrl,
+    );
+  }
+}
+
+@immutable
+class SourcePluginConfig {
+  const SourcePluginConfig({
+    required this.id,
+    required this.name,
+    required this.url,
+    required this.kind,
+    this.isEnabled = true,
+    this.isOnline = true,
+    this.latencyMs = 42,
+    this.types = const ['movie', 'series', 'anime'],
+    this.allowLocalNetwork = false,
+    this.updatedAtMs = 0,
+  });
+
+  final String id;
+  final String name;
+  final String url;
+  final SourceKind kind;
+  final bool isEnabled;
+  final bool isOnline;
+  final int latencyMs;
+  final List<String> types;
+  final bool allowLocalNetwork;
+  final int updatedAtMs;
+
+  SourcePluginConfig copyWith({
+    String? name,
+    bool? isEnabled,
+    bool? isOnline,
+    int? latencyMs,
+    List<String>? types,
+    int? updatedAtMs,
+  }) {
+    return SourcePluginConfig(
+      id: id,
+      name: name ?? this.name,
+      url: url,
+      kind: kind,
+      isEnabled: isEnabled ?? this.isEnabled,
+      isOnline: isOnline ?? this.isOnline,
+      latencyMs: latencyMs ?? this.latencyMs,
+      types: types ?? this.types,
+      allowLocalNetwork: allowLocalNetwork,
+      updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+    );
+  }
+}
+
+@immutable
+class UserAccountSession {
+  const UserAccountSession({
+    this.isSignedIn = false,
+    this.displayName = 'Guest Cinema',
+    this.email = '',
+    this.anilistHandle,
+    this.lastSyncedLabel = 'Local Only',
+    this.syncWatchlist = true,
+    this.syncHistory = true,
+    this.syncSources = true,
+  });
+
+  final bool isSignedIn;
+  final String displayName;
+  final String email;
+  final String? anilistHandle;
+  final String lastSyncedLabel;
+  final bool syncWatchlist;
+  final bool syncHistory;
+  final bool syncSources;
+
+  UserAccountSession copyWith({
+    bool? isSignedIn,
+    String? displayName,
+    String? email,
+    String? anilistHandle,
+    String? lastSyncedLabel,
+    bool? syncWatchlist,
+    bool? syncHistory,
+    bool? syncSources,
+  }) {
+    return UserAccountSession(
+      isSignedIn: isSignedIn ?? this.isSignedIn,
+      displayName: displayName ?? this.displayName,
+      email: email ?? this.email,
+      anilistHandle: anilistHandle ?? this.anilistHandle,
+      lastSyncedLabel: lastSyncedLabel ?? this.lastSyncedLabel,
+      syncWatchlist: syncWatchlist ?? this.syncWatchlist,
+      syncHistory: syncHistory ?? this.syncHistory,
+      syncSources: syncSources ?? this.syncSources,
+    );
+  }
+}

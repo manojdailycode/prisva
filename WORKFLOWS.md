@@ -1,0 +1,123 @@
+# Prisva — Engineering Workflows & System Architecture
+
+> Self-contained engineering workflows for **`prisva_app`** covering **Cold Boot**, **ISP-Resilient Metadata Networking (DoH)**, **Adaptive Light/Dark Liquid Glass Theming**, **Release-Date Guards**, **Persistent Tracking & Sources**, and **Verification Pipelines**.
+
+---
+
+## 1. Cold-Boot Pre-Warm & Navigation Workflow
+
+`SplashScreen` boots cleanly inside `canvas` (`#0B0B0C` / `#F4F4F6`) while `PrewarmService` runs asynchronously inside a bounded `1500ms` guard before routing straight to `/welcome` (first install only) or `/home`:
+
+```mermaid
+flowchart LR
+    Boot["App Launch (lib/main.dart)"] --> Http["Install PrisvaHttpOverrides (DoH)"]
+    Http --> Prefs["Load SharedPreferences & SecureVault"]
+    Prefs --> Splash["SplashScreen + Prism Animation (<= 520ms)"]
+    Splash --> Check{"kHasSeenOnboarding?"}
+    Check -->|false| Welcome["WelcomeScreen (3-Row Overview + Theme Pill)"]
+    Check -->|true| Shell["StatefulShellRoute (Home | Library | Offline | Sources)"]
+    Welcome --> Shell
+    Shell --> Search["Detached Glass Search Circle (/search)"]
+    Shell --> Browse["Category Browse Grid (/browse/:category)"]
+```
+
+---
+
+## 2. ISP-Resilient Metadata, Image CDN & Live Diagnostics Workflow
+
+To overcome DNS sinkholing (e.g. ISPs resolving `api.themoviedb.org` to sinkhole IPs causing timeouts), **every HTTP call** (`Dio` JSON + `CachedNetworkImage`) routes through `DohResolver` while preserving strict TLS 1.3 SNI & certificate verification:
+
+```mermaid
+flowchart TD
+    Caller["UI / LiveCatalogNotifier / CachedNetworkImage"] --> ProxyCheck{"Custom Cloudflare HTTPS Proxy set?"}
+    ProxyCheck -->|Yes| ProxyReq["Send directly via HTTPS Proxy URL"]
+    ProxyCheck -->|No| HostCheck{"Host in DohResolver?\napi.themoviedb.org / image.tmdb.org / api.jikan.moe"}
+    HostCheck -->|Yes| DoH["Query cloudflare-dns.com -> dns.google fallback (15m cache)"]
+    HostCheck -->|No| Direct["Standard OS DNS (graphql.anilist.co)"]
+    DoH --> Socket["Socket.connect(resolvedIPv4, 443)"]
+    Socket --> TLS["SecureSocket.secure(raw, host: realHostname)"]
+    TLS --> Guard["PrisvaSecurityGuard (Secret Redaction + 2MB Cap + No Cookies)"]
+    ProxyReq --> Guard
+    Direct --> Guard
+```
+
+### Provider Priority Matrix
+| Media Domain | Primary Live Provider | API Key Required? | Fallback / Notes |
+| :--- | :--- | :--- | :--- |
+| **Movies & TV Series** | TMDB REST v3/v4 (`api.themoviedb.org`) | User key (stored in Android Keystore) | Optional user Cloudflare Worker Proxy in Settings |
+| **Anime (Trending, Search, Relations, Characters, Seiyuu)** | AniList GraphQL (`graphql.anilist.co`) | **No key needed** | Automatic fallback to Jikan (`api.jikan.moe`) for feeds |
+| **Posters & Backdrops (`w500` / `w1280`)** | `image.tmdb.org` + AniList CDN | **No key needed** | Routed through `PrisvaHttpOverrides` DoH IPv4 stack |
+| **Live Connection Audit** | Settings → `Test All APIs` | User key (for TMDB check) | Measures real HTTP status, DoH bypass state, latency (`ms`), & sample title |
+
+---
+
+## 3. Adaptive Liquid Glass Theme & Dark-Locked Player Pipeline
+
+```mermaid
+flowchart LR
+    State["ThemeController (System | Light | Dark + 4 Luxury Moods)"] --> Tokens["PrisvaTokens.resolve()"]
+    Tokens --> AppShell["App Shell (Home, Library, Browse, Detail, Search, Offline, Sources)"]
+    AppShell -->|Light Frost| LightRules["#F4F4F6 canvas, #1C1C1E ink over edge gradients, high-contrast frosted pills"]
+    AppShell -->|Dark OLED| DarkRules["#0B0B0C canvas, #F2F2F7 ink, obsidian glass rims"]
+    AppShell --> PlayerLaunch["Launch AdaptivePlayerScreen"]
+    PlayerLaunch --> ForceDark["Theme Override: Brightness.dark Forced Always"]
+    ForceDark --> PlayerHUD["Dark Obsidian Liquid Glass HUD + PS1-PS8 Side Drawers"]
+```
+
+### Luxury Palette Matrix (4 Moods × 2 Modes)
+* **Liquid Platinum** (`#EBEBF5` Dark / `#2C2C2E` Light)
+* **Champagne Bronze** (`#C89D54` Dark / `#7C5515` Light)
+* **Obsidian Emerald** (`#34D399` Dark / `#047857` Light)
+* **Velvet Crimson** (`#FF4D6D` Dark / `#C81E45` Light)
+
+---
+
+## 4. Release-Date Guard & Adaptive Format Workflow
+
+Every `MediaItem` and `EpisodeItem` evaluates strictly against `DateTime.now()` before exposing playback controls:
+
+```mermaid
+flowchart TD
+    Item["MediaItem / EpisodeItem"] --> DateCheck{"releaseDate > today\nOR episode airDate > today?"}
+    DateCheck -->|Upcoming Movie| UpcomingMovie["Primary CTA: Notify Me + Release Badge (e.g. DEC 18)\nHide Play & Download · Enable Trailer"]
+    DateCheck -->|Upcoming Series/Anime Ep| LockedEp["Show Locked Card + Airs Date + Bell Icon"]
+    DateCheck -->|Released Movie| MovieUI["Play / Resume + Tech Strip + Franchise + Cast + Similar"]
+    DateCheck -->|Released Series| SeriesUI["Resume + Season Dropdown + 16:9 Episodes + Cast"]
+    DateCheck -->|Released Anime| AnimeUI["Watch Ep + SUB/DUB + Episodes | Watch Order | Details & Cast (Characters/Seiyuu)"]
+```
+
+---
+
+## 5. Persistence, User Sources & Security Boundaries
+
+1. **Zero Built-In Demo / Piracy Feeds:** Production builds default `useDemoCatalogSeedProvider` to `false`. Users bring their own JSON / JS / M3U8 endpoints under **Sources → Add Source** (or toggle LAN mode for `192.168.x.x` self-hosted servers).
+2. **Swipe & Manage Sources:** Swipe left/right cleanly deletes any source; **Manage Sources** supports drag reordering, switch toggling, live latency ping, and trash delete.
+3. **Full Local Persistence:**
+   * `prisva_library_entries_v1`: Watching / Planning / Completed / On Hold / Dropped + progress & poster URLs
+   * `prisva_watch_history_v1`: Chronological timeline + Home **Up Next** rail
+   * `prisva_user_sources_v1`: Custom JSON / JS / M3U8 sources
+   * `prisva_offline_files_v1` & `prisva_notifications_v1`: Local files & release reminders
+   * `Export/Import .json`: Clipboard JSON backup export and file-picker restore
+4. **Hardened Security Guardrails (`PrisvaSecurityGuard`):**
+   * Blocks SSRF targets (`127.0.0.1`, `localhost`, `169.254.169.254`, private CIDRs unless explicit LAN opt-in)
+   * Blocks `javascript:` / embedded credentials in URLs
+   * Strips HTML tags from third-party API synopses & bios
+   * Validates YouTube IDs against `^[A-Za-z0-9_-]{11}$`
+   * Redacts `api_key`, `token`, `secret`, `Bearer` headers in logs
+   * Android manifest enforces `android:usesCleartextTraffic="false"`
+
+---
+
+## 6. Developer Verification & Release Pipeline
+
+```powershell
+# 1. Static Analysis (zero issues required)
+flutter analyze
+
+# 2. Automated Test Suite (responsive overflow, contrast, security, persistence, player HUD)
+flutter test
+
+# 3. Build Cleanly Named Debug / Release APK
+flutter build apk --debug
+# -> outputs: build/app/outputs/flutter-apk/Prisva-v1.0.0-debug.apk
+```

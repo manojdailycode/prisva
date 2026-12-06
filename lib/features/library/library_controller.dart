@@ -1,0 +1,768 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart' show Color;
+
+import 'package:prisva_app/core/config/feature_flags.dart';
+import 'package:prisva_app/core/firebase/prisva_firebase_service.dart';
+import 'package:prisva_app/core/logging/prisva_logger.dart';
+import 'package:prisva_app/core/theme/theme_controller.dart';
+import 'package:prisva_app/data/metadata/anilist_account_service.dart';
+import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
+import 'package:prisva_app/data/mock/mock_catalog_repository.dart';
+import 'package:prisva_app/domain/entities/media_details.dart';
+import 'package:prisva_app/domain/entities/media_item.dart';
+
+class LibraryState {
+  const LibraryState({
+    required this.entries,
+    required this.history,
+  });
+
+  final List<LibraryEntry> entries;
+  final List<WatchHistoryEntry> history;
+
+  LibraryEntry? findByMediaId(String mediaId) {
+    for (final entry in entries) {
+      if (entry.mediaId == mediaId) return entry;
+    }
+    return null;
+  }
+
+  LibraryState copyWith({
+    List<LibraryEntry>? entries,
+    List<WatchHistoryEntry>? history,
+  }) {
+    return LibraryState(
+      entries: entries ?? this.entries,
+      history: history ?? this.history,
+    );
+  }
+}
+
+class LibraryController extends Notifier<LibraryState> {
+  static const _entriesKey = 'prisva_library_entries_v1';
+  static const _historyKey = 'prisva_watch_history_v1';
+
+  @override
+  LibraryState build() {
+    final useDemoSeed = ref.watch(useDemoCatalogSeedProvider);
+    if (useDemoSeed) {
+      final repo = ref.watch(mockCatalogRepositoryProvider);
+      return LibraryState(
+        entries: repo.fetchInitialLibrary(),
+        history: repo.fetchInitialHistory(),
+      );
+    }
+
+    final prefs = ref.watch(sharedPreferencesProvider);
+    return LibraryState(
+      entries: _decodeEntries(prefs.getString(_entriesKey)),
+      history: _decodeHistory(prefs.getString(_historyKey)),
+    );
+  }
+
+  /// Converts real user watch history & active watching items into Home's Up Next rail.
+  List<ContinueWatchingItem> deriveContinueWatching(LibraryState current) {
+    final items = <ContinueWatchingItem>[];
+    final seen = <String>{};
+    for (final h in current.history) {
+      if (!seen.add(h.mediaId)) continue;
+      items.add(
+        ContinueWatchingItem(
+          mediaId: h.mediaId,
+          title: h.title,
+          type: h.type,
+          remainingLabel: h.episodeLabel,
+          progress: h.progressFraction,
+          accentColors: h.accentColors,
+          imageUrl: h.posterUrl,
+        ),
+      );
+    }
+    for (final e in current.entries.where(
+      (x) => x.status == LibraryStatus.watching,
+    )) {
+      if (!seen.add(e.mediaId)) continue;
+      items.add(
+        ContinueWatchingItem(
+          mediaId: e.mediaId,
+          title: e.item.title,
+          type: e.item.type,
+          remainingLabel: e.progressLabel,
+          progress: e.progressFraction > 0 ? e.progressFraction : 0.12,
+          accentColors: e.item.accentColors,
+          imageUrl: e.item.backdropUrl ?? e.item.posterUrl,
+        ),
+      );
+    }
+    return items;
+  }
+
+  void setStatus(MediaItem item, LibraryStatus status, {int? score}) {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final existingIndex = state.entries.indexWhere(
+      (e) => e.mediaId == item.id,
+    );
+    final updated = List<LibraryEntry>.from(state.entries);
+    if (existingIndex >= 0) {
+      final current = updated[existingIndex];
+      updated[existingIndex] = LibraryEntry(
+        mediaId: current.mediaId,
+        item: item,
+        status: status,
+        score: score ?? current.score,
+        progressLabel: status == LibraryStatus.completed
+            ? 'Watched ✓'
+            : (current.progressLabel == 'Watched ✓'
+                  ? status.name.toUpperCase()
+                  : current.progressLabel),
+        progressFraction: status == LibraryStatus.completed
+            ? 1.0
+            : current.progressFraction,
+        episodesWatched: current.episodesWatched,
+        totalEpisodes: current.totalEpisodes,
+        updatedAtMs: nowMs,
+      );
+    } else {
+      updated.insert(
+        0,
+        LibraryEntry(
+          mediaId: item.id,
+          item: item,
+          status: status,
+          score: score ?? 0,
+          progressLabel: status == LibraryStatus.completed
+              ? 'Watched ✓'
+              : (item.isUpcoming()
+                    ? item.formattedReleaseBadge()
+                    : _shortStatusLabel(status)),
+          progressFraction: status == LibraryStatus.completed ? 1.0 : 0.0,
+          updatedAtMs: nowMs,
+        ),
+      );
+    }
+    state = state.copyWith(entries: updated);
+    _persistEntries(updated);
+    final savedEntry = updated.where((e) => e.mediaId == item.id).firstOrNull;
+    if (savedEntry != null) {
+      if (_shouldSyncWatchlist()) {
+        unawaited(
+          ref.read(firebaseSyncServiceProvider).upsertLibraryEntry(savedEntry),
+        );
+      }
+      if (savedEntry.item.type == MediaType.anime) {
+        unawaited(
+          ref
+              .read(anilistAccountControllerProvider.notifier)
+              .pushEntryUpdateIfConnected(savedEntry),
+        );
+      }
+    }
+    PrisvaLogger.log('Library', 'Updated ${item.title} -> ${status.name}');
+  }
+
+  void removeEntry(String mediaId) {
+    final updated = state.entries.where((e) => e.mediaId != mediaId).toList();
+    state = state.copyWith(entries: updated);
+    _persistEntries(updated);
+    if (_shouldSyncWatchlist()) {
+      unawaited(
+        ref.read(firebaseSyncServiceProvider).deleteLibraryEntry(mediaId),
+      );
+    }
+  }
+
+  void stepAnimeEpisodeCount(MediaItem item, int delta) {
+    final existingIndex = state.entries.indexWhere(
+      (e) => e.mediaId == item.id,
+    );
+    if (existingIndex < 0) {
+      setStatus(item, LibraryStatus.watching);
+    }
+    final list = List<LibraryEntry>.from(state.entries);
+    final idx = list.indexWhere((e) => e.mediaId == item.id);
+    if (idx < 0) return;
+    final entry = list[idx];
+    final nextCount = (entry.episodesWatched + delta).clamp(
+      0,
+      entry.totalEpisodes,
+    );
+    final frac = entry.totalEpisodes > 0
+        ? nextCount / entry.totalEpisodes
+        : 0.0;
+    list[idx] = entry.copyWith(
+      episodesWatched: nextCount,
+      progressLabel: 'Ep $nextCount/${entry.totalEpisodes}',
+      progressFraction: frac,
+      status: nextCount >= entry.totalEpisodes
+          ? LibraryStatus.completed
+          : entry.status,
+      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    state = state.copyWith(entries: list);
+    _persistEntries(list);
+    if (_shouldSyncWatchlist()) {
+      unawaited(
+        ref.read(firebaseSyncServiceProvider).upsertLibraryEntry(list[idx]),
+      );
+    }
+    if (list[idx].item.type == MediaType.anime) {
+      unawaited(
+        ref
+            .read(anilistAccountControllerProvider.notifier)
+            .pushEntryUpdateIfConnected(list[idx]),
+      );
+    }
+  }
+
+  void recordPlayback({
+    required MediaItem item,
+    required String episodeLabel,
+    required Duration position,
+    required Duration duration,
+  }) {
+    final bool incognito;
+    try {
+      incognito = ref.read(featureFlagsProvider).incognitoMode;
+    } on StateError {
+      // Container already disposed during app shutdown or test teardown.
+      return;
+    }
+    if (incognito) {
+      PrisvaLogger.log('History', 'Skipped recording (Incognito Active)');
+      return;
+    }
+    final fraction = duration.inSeconds > 0
+        ? (position.inSeconds / duration.inSeconds).clamp(0.05, 1.0)
+        : 0.1;
+    final newEntry = WatchHistoryEntry(
+      id: 'hist-${item.id}-$episodeLabel',
+      mediaId: item.id,
+      title: item.title,
+      type: item.type,
+      episodeLabel: episodeLabel,
+      stoppedLabel: 'Stopped at ${_fmt(position)} / ${_fmt(duration)}',
+      dayGroup: 'Today',
+      progressFraction: fraction,
+      accentColors: item.accentColors,
+      posterUrl: item.backdropUrl ?? item.posterUrl,
+      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    final nextHistory = [
+      newEntry,
+      ...state.history.where((h) => h.mediaId != item.id),
+    ];
+    state = state.copyWith(history: nextHistory);
+    _persistHistory(nextHistory);
+    if (_shouldSyncHistory()) {
+      unawaited(
+        ref.read(firebaseSyncServiceProvider).upsertHistoryEntry(
+              newEntry,
+              positionMs: position.inMilliseconds,
+              durationMs: duration.inMilliseconds,
+            ),
+      );
+    }
+  }
+
+  void updateMediaAppearance({
+    required String mediaId,
+    String? title,
+    String? posterUrl,
+  }) {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    var changed = false;
+    WatchHistoryEntry? updatedItem;
+    final nextHistory = state.history.map((h) {
+      if (h.mediaId != mediaId) return h;
+      changed = true;
+      updatedItem = WatchHistoryEntry(
+        id: h.id,
+        mediaId: h.mediaId,
+        title: (title != null && title.trim().isNotEmpty) ? title : h.title,
+        type: h.type,
+        episodeLabel: h.episodeLabel,
+        stoppedLabel: h.stoppedLabel,
+        dayGroup: h.dayGroup,
+        progressFraction: h.progressFraction,
+        accentColors: h.accentColors,
+        posterUrl: posterUrl ?? h.posterUrl,
+        updatedAtMs: nowMs,
+      );
+      return updatedItem!;
+    }).toList();
+    if (changed) {
+      state = state.copyWith(history: nextHistory);
+      _persistHistory(nextHistory);
+      if (updatedItem != null && _shouldSyncHistory()) {
+        unawaited(
+          ref.read(firebaseSyncServiceProvider).upsertHistoryEntry(updatedItem!),
+        );
+      }
+    }
+  }
+
+  void removeHistoryEntry(String id) {
+    final removed = state.history.where((h) => h.id == id).firstOrNull;
+    final next = state.history.where((h) => h.id != id).toList();
+    state = state.copyWith(history: next);
+    _persistHistory(next);
+    if (removed != null && _shouldSyncHistory()) {
+      unawaited(
+        ref
+            .read(firebaseSyncServiceProvider)
+            .deleteHistoryByMediaId(removed.mediaId),
+      );
+    }
+  }
+
+  void clearHistory() {
+    state = state.copyWith(history: const []);
+    _persistHistory(const []);
+    if (_shouldSyncHistory()) {
+      unawaited(ref.read(firebaseSyncServiceProvider).clearAllHistory());
+    }
+    PrisvaLogger.log('History', 'Cleared watch history');
+  }
+
+  /// Merges entries fetched from external trackers (like AniList) without
+  /// overwriting newer local edits.
+  void mergeExternalEntries(List<LibraryEntry> incoming) {
+    if (incoming.isEmpty) return;
+    final byId = <String, LibraryEntry>{
+      for (final e in state.entries) e.mediaId: e,
+    };
+    final changed = <LibraryEntry>[];
+    for (final ext in incoming) {
+      final local = byId[ext.mediaId];
+      if (local == null || ext.updatedAtMs >= local.updatedAtMs) {
+        byId[ext.mediaId] = ext;
+        changed.add(ext);
+      }
+    }
+    final merged = byId.values.toList()
+      ..sort((a, b) => b.updatedAtMs.compareTo(a.updatedAtMs));
+    state = state.copyWith(entries: merged);
+    _persistEntries(merged);
+    if (_shouldSyncWatchlist()) {
+      final fb = ref.read(firebaseSyncServiceProvider);
+      for (final entry in changed) {
+        unawaited(fb.upsertLibraryEntry(entry));
+      }
+    }
+  }
+
+  void applyCloudSnapshot({
+    List<LibraryEntry>? library,
+    List<WatchHistoryEntry>? history,
+  }) {
+    if (library == null && history == null) return;
+    state = state.copyWith(
+      entries: library ?? state.entries,
+      history: history ?? state.history,
+    );
+    if (library != null) _persistEntries(library);
+    if (history != null) _persistHistory(history);
+  }
+
+  bool _shouldSyncWatchlist() {
+    if (ref.read(useDemoCatalogSeedProvider)) return false;
+    final firebase = ref.read(firebaseSyncServiceProvider);
+    final prefs = ref.read(sharedPreferencesProvider);
+    return firebase.isReady &&
+        firebase.currentUser != null &&
+        (prefs.getBool('prisva_sync_watchlist') ?? true);
+  }
+
+  bool _shouldSyncHistory() {
+    if (ref.read(useDemoCatalogSeedProvider)) return false;
+    final firebase = ref.read(firebaseSyncServiceProvider);
+    final prefs = ref.read(sharedPreferencesProvider);
+    return firebase.isReady &&
+        firebase.currentUser != null &&
+        (prefs.getBool('prisva_sync_history') ?? true);
+  }
+
+  String exportBackupJson({
+    List<SourcePluginConfig>? sources,
+    List<PrisvaNotificationItem>? alerts,
+  }) {
+    final payload = {
+      'app': 'Prisva',
+      'version': 2,
+      'exportedAt': DateTime.now().toIso8601String(),
+      'library': state.entries.map(_entryToMap).toList(),
+      'history': state.history.map(_historyToMap).toList(),
+      'historyCount': state.history.length,
+      if (sources != null)
+        'sources': sources
+            .map(
+              (s) => {
+                'id': s.id,
+                'name': s.name,
+                'url': s.url,
+                'kind': s.kind.name,
+                'isEnabled': s.isEnabled,
+                'allowLocalNetwork': s.allowLocalNetwork,
+                'updatedAtMs': s.updatedAtMs,
+              },
+            )
+            .toList(),
+      if (alerts != null)
+        'alerts': alerts
+            .where((a) => a.category == NotificationCategory.upcoming)
+            .map(
+              (a) => {
+                'id': a.id,
+                'mediaId': a.mediaId,
+                'title': a.title,
+                'subtitle': a.subtitle,
+                'timeLabel': a.timeLabel,
+                'isReminderActive': a.isReminderActive,
+                'updatedAtMs': a.updatedAtMs,
+              },
+            )
+            .toList(),
+    };
+    return const JsonEncoder.withIndent('  ').convert(payload);
+  }
+
+  ({
+    bool ok,
+    int restoredLibraryCount,
+    int restoredHistoryCount,
+    List<SourcePluginConfig> sources,
+    List<PrisvaNotificationItem> alerts,
+  })
+  importFullBackupJson(String rawJson) {
+    try {
+      final decoded = jsonDecode(rawJson);
+      if (decoded is! Map<String, dynamic> || decoded['app'] != 'Prisva') {
+        return (
+          ok: false,
+          restoredLibraryCount: 0,
+          restoredHistoryCount: 0,
+          sources: const [],
+          alerts: const [],
+        );
+      }
+      final list = decoded['library'];
+      if (list is! List) {
+        return (
+          ok: false,
+          restoredLibraryCount: 0,
+          restoredHistoryCount: 0,
+          sources: const [],
+          alerts: const [],
+        );
+      }
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final restoredEntries = <LibraryEntry>[...state.entries];
+      final addedEntries = <LibraryEntry>[];
+      for (final raw in list.whereType<Map<String, dynamic>>()) {
+        final parsed = _entryFromMap(raw);
+        if (parsed != null &&
+            !restoredEntries.any((e) => e.mediaId == parsed.mediaId)) {
+          final stamped = parsed.updatedAtMs == 0
+              ? parsed.copyWith(updatedAtMs: nowMs)
+              : parsed;
+          restoredEntries.add(stamped);
+          addedEntries.add(stamped);
+        }
+      }
+
+      final restoredHistory = <WatchHistoryEntry>[...state.history];
+      final addedHistory = <WatchHistoryEntry>[];
+      final rawHistoryList = decoded['history'];
+      if (rawHistoryList is List) {
+        for (final raw in rawHistoryList.whereType<Map<String, dynamic>>()) {
+          final parsed = _historyFromMap(raw);
+          if (parsed != null &&
+              !restoredHistory.any((h) => h.mediaId == parsed.mediaId)) {
+            final stamped = parsed.updatedAtMs == 0
+                ? WatchHistoryEntry(
+                    id: parsed.id,
+                    mediaId: parsed.mediaId,
+                    title: parsed.title,
+                    type: parsed.type,
+                    episodeLabel: parsed.episodeLabel,
+                    stoppedLabel: parsed.stoppedLabel,
+                    dayGroup: parsed.dayGroup,
+                    progressFraction: parsed.progressFraction,
+                    accentColors: parsed.accentColors,
+                    posterUrl: parsed.posterUrl,
+                    updatedAtMs: nowMs,
+                  )
+                : parsed;
+            restoredHistory.add(stamped);
+            addedHistory.add(stamped);
+          }
+        }
+      }
+
+      final parsedSources = <SourcePluginConfig>[];
+      final rawSources = decoded['sources'];
+      if (rawSources is List) {
+        for (final raw in rawSources.whereType<Map<String, dynamic>>()) {
+          final id = (raw['id'] ?? '').toString();
+          final url = (raw['url'] ?? '').toString();
+          if (id.isEmpty || url.isEmpty) continue;
+          parsedSources.add(
+            SourcePluginConfig(
+              id: id,
+              name: (raw['name'] ?? id).toString(),
+              url: url,
+              kind: SourceKind.values.firstWhere(
+                (k) => k.name == raw['kind']?.toString(),
+                orElse: () => SourceKind.json,
+              ),
+              isEnabled: (raw['isEnabled'] as bool?) ?? true,
+              allowLocalNetwork: (raw['allowLocalNetwork'] as bool?) ?? false,
+              updatedAtMs: (raw['updatedAtMs'] as num?)?.toInt() ?? nowMs,
+            ),
+          );
+        }
+      }
+
+      final parsedAlerts = <PrisvaNotificationItem>[];
+      final rawAlerts = decoded['alerts'];
+      if (rawAlerts is List) {
+        for (final raw in rawAlerts.whereType<Map<String, dynamic>>()) {
+          final id = (raw['id'] ?? '').toString();
+          final mediaId = (raw['mediaId'] ?? id).toString();
+          if (id.isEmpty || mediaId.isEmpty) continue;
+          parsedAlerts.add(
+            PrisvaNotificationItem(
+              id: id,
+              mediaId: mediaId,
+              title: (raw['title'] ?? '').toString(),
+              subtitle: (raw['subtitle'] ?? '').toString(),
+              timeLabel: (raw['timeLabel'] ?? 'Upcoming').toString(),
+              isUnread: false,
+              isReleasedNow: false,
+              category: NotificationCategory.upcoming,
+              actionLabel: 'Reminder',
+              isReminderActive: (raw['isReminderActive'] as bool?) ?? true,
+              updatedAtMs: (raw['updatedAtMs'] as num?)?.toInt() ?? nowMs,
+            ),
+          );
+        }
+      }
+
+      state = state.copyWith(
+        entries: restoredEntries,
+        history: restoredHistory,
+      );
+      _persistEntries(restoredEntries);
+      _persistHistory(restoredHistory);
+
+      if (_shouldSyncWatchlist()) {
+        final fb = ref.read(firebaseSyncServiceProvider);
+        for (final entry in addedEntries) {
+          unawaited(fb.upsertLibraryEntry(entry));
+        }
+      }
+      if (_shouldSyncHistory()) {
+        final fb = ref.read(firebaseSyncServiceProvider);
+        for (final h in addedHistory) {
+          unawaited(fb.upsertHistoryEntry(h));
+        }
+      }
+      return (
+        ok: true,
+        restoredLibraryCount: addedEntries.length,
+        restoredHistoryCount: addedHistory.length,
+        sources: parsedSources,
+        alerts: parsedAlerts,
+      );
+    } catch (_) {
+      return (
+        ok: false,
+        restoredLibraryCount: 0,
+        restoredHistoryCount: 0,
+        sources: const [],
+        alerts: const [],
+      );
+    }
+  }
+
+  bool importBackupJson(String rawJson) => importFullBackupJson(rawJson).ok;
+
+  void _persistEntries(List<LibraryEntry> entries) {
+    if (ref.read(useDemoCatalogSeedProvider)) return;
+    final prefs = ref.read(sharedPreferencesProvider);
+    prefs.setString(
+      _entriesKey,
+      jsonEncode(entries.map(_entryToMap).toList()),
+    );
+  }
+
+  void _persistHistory(List<WatchHistoryEntry> history) {
+    if (ref.read(useDemoCatalogSeedProvider)) return;
+    final prefs = ref.read(sharedPreferencesProvider);
+    prefs.setString(
+      _historyKey,
+      jsonEncode(history.map(_historyToMap).toList()),
+    );
+  }
+
+  static List<LibraryEntry> _decodeEntries(String? raw) {
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return decoded
+          .whereType<Map<String, dynamic>>()
+          .map(_entryFromMap)
+          .whereType<LibraryEntry>()
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static List<WatchHistoryEntry> _decodeHistory(String? raw) {
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return decoded
+          .whereType<Map<String, dynamic>>()
+          .map(_historyFromMap)
+          .whereType<WatchHistoryEntry>()
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static Map<String, dynamic> _entryToMap(LibraryEntry e) => {
+    'mediaId': e.mediaId,
+    'title': e.item.title,
+    'type': e.item.type.name,
+    'year': e.item.year,
+    'rating': e.item.rating,
+    'genres': e.item.genres,
+    'qualityBadge': e.item.qualityBadge,
+    'durationLabel': e.item.durationLabel,
+    'releaseDate': e.item.releaseDate?.toIso8601String(),
+    'posterUrl': e.item.posterUrl,
+    'backdropUrl': e.item.backdropUrl,
+    'tmdbId': e.item.tmdbId,
+    'anilistId': e.item.anilistId,
+    'studioOrNetwork': e.item.studioOrNetwork,
+    'synopsis': e.item.synopsis,
+    'status': e.status.name,
+    'score': e.score,
+    'progressLabel': e.progressLabel,
+    'progressFraction': e.progressFraction,
+    'episodesWatched': e.episodesWatched,
+    'totalEpisodes': e.totalEpisodes,
+    'updatedAtMs': e.updatedAtMs,
+  };
+
+  static LibraryEntry? _entryFromMap(Map<String, dynamic> raw) {
+    final mediaId = raw['mediaId']?.toString();
+    if (mediaId == null || mediaId.isEmpty) return null;
+    final statusName = raw['status']?.toString() ?? 'planning';
+    final status = LibraryStatus.values.firstWhere(
+      (s) => s.name == statusName,
+      orElse: () => LibraryStatus.planning,
+    );
+    final type = MediaType.values.firstWhere(
+      (t) => t.name == raw['type']?.toString(),
+      orElse: () => MediaType.movie,
+    );
+    return LibraryEntry(
+      mediaId: mediaId,
+      item: MediaItem(
+        id: mediaId,
+        title: (raw['title'] ?? mediaId).toString(),
+        type: type,
+        year: (raw['year'] as int?) ?? 2025,
+        rating: (raw['rating'] as num?)?.toDouble() ?? 0.0,
+        genres: (raw['genres'] as List? ?? const ['Saved'])
+            .map((g) => g.toString())
+            .toList(),
+        qualityBadge: (raw['qualityBadge'] ?? 'HD').toString(),
+        durationLabel: raw['durationLabel'] as String?,
+        releaseDate: DateTime.tryParse(raw['releaseDate']?.toString() ?? ''),
+        posterUrl: raw['posterUrl'] as String?,
+        backdropUrl: raw['backdropUrl'] as String?,
+        tmdbId: raw['tmdbId'] as int?,
+        anilistId: raw['anilistId'] as int?,
+        studioOrNetwork: raw['studioOrNetwork'] as String?,
+        synopsis: (raw['synopsis'] ?? '').toString(),
+        accentColors: const [Color(0xFF282B36), Color(0xFF101218)],
+      ),
+      status: status,
+      score: (raw['score'] as int?) ?? 0,
+      progressLabel: (raw['progressLabel'] ?? _shortStatusLabel(status))
+          .toString(),
+      progressFraction: (raw['progressFraction'] as num?)?.toDouble() ?? 0.0,
+      episodesWatched: (raw['episodesWatched'] as int?) ?? 0,
+      totalEpisodes: (raw['totalEpisodes'] as int?) ?? 24,
+      updatedAtMs: (raw['updatedAtMs'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  static Map<String, dynamic> _historyToMap(WatchHistoryEntry h) => {
+    'id': h.id,
+    'mediaId': h.mediaId,
+    'title': h.title,
+    'type': h.type.name,
+    'episodeLabel': h.episodeLabel,
+    'stoppedLabel': h.stoppedLabel,
+    'dayGroup': h.dayGroup,
+    'progressFraction': h.progressFraction,
+    'posterUrl': h.posterUrl,
+    'updatedAtMs': h.updatedAtMs,
+  };
+
+  static WatchHistoryEntry? _historyFromMap(Map<String, dynamic> raw) {
+    final mediaId = raw['mediaId']?.toString();
+    if (mediaId == null || mediaId.isEmpty) return null;
+    return WatchHistoryEntry(
+      id: (raw['id'] ?? 'hist-$mediaId').toString(),
+      mediaId: mediaId,
+      title: (raw['title'] ?? '').toString(),
+      type: MediaType.values.firstWhere(
+        (t) => t.name == raw['type']?.toString(),
+        orElse: () => MediaType.movie,
+      ),
+      episodeLabel: (raw['episodeLabel'] ?? 'Played').toString(),
+      stoppedLabel: (raw['stoppedLabel'] ?? '').toString(),
+      dayGroup: (raw['dayGroup'] ?? 'Today').toString(),
+      progressFraction: (raw['progressFraction'] as num?)?.toDouble() ?? 0.1,
+      accentColors: const [Color(0xFF282B36), Color(0xFF101218)],
+      posterUrl: raw['posterUrl'] as String?,
+      updatedAtMs: (raw['updatedAtMs'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  static String _shortStatusLabel(LibraryStatus status) {
+    switch (status) {
+      case LibraryStatus.watching:
+        return 'Watching';
+      case LibraryStatus.planning:
+        return 'Planned';
+      case LibraryStatus.completed:
+        return 'Watched ✓';
+      case LibraryStatus.onHold:
+        return 'On Hold';
+      case LibraryStatus.dropped:
+        return 'Dropped';
+    }
+  }
+
+  static String _fmt(Duration d) {
+    final mins = d.inMinutes.toString().padLeft(2, '0');
+    final secs = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$mins:$secs';
+  }
+}
+
+final libraryControllerProvider =
+    NotifierProvider<LibraryController, LibraryState>(LibraryController.new);

@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Prisva Cinema — Liquid Glass Universal Media &amp; Anime Player</title>
+  <meta name="description" content="Prisva Cinema is an open-source (GPL-3.0) universal Android media & anime player with libmpv, AniList sync, Firebase Cloud backup, and Liquid Glass themes." />
+  <link rel="icon" type="image/png" href="./prisva-icon.png" />
+  <style>
+    :root {
+      --bg: #0b0b0c;
+      --surface: #161618;
+      --surface-hi: #1c1c1e;
+      --border: rgba(255, 255, 255, 0.11);
+      --text: #f2f2f7;
+      --muted: #98989f;
+      --accent: #ebebf5;
+      --on-accent: #0b0b0c;
+      --success: #34d399;
+      --radius-lg: 24px;
+      --radius-md: 16px;
+      --radius-pill: 9999px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background:
+        radial-gradient(900px 520px at 50% -120px, rgba(235, 235, 245, 0.12), transparent 65%),
+        var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .wrap {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 24px 20px 72px;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 8px 0 40px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      text-decoration: none;
+      color: var(--text);
+      font-weight: 700;
+      font-size: 18px;
+      letter-spacing: -0.3px;
+    }
+
+    .brand img {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+
+    nav {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    nav a {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 500;
+    }
+    nav a:hover { color: var(--text); }
+
+    .hero {
+      text-align: center;
+      padding: 28px 16px 40px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: var(--radius-pill);
+      background: rgba(52, 211, 153, 0.12);
+      border: 1px solid rgba(52, 211, 153, 0.28);
+      color: var(--success);
+      font-size: 12px;
+      font-weight: 600;
+      margin-bottom: 20px;
+    }
+
+    h1 {
+      font-size: clamp(32px, 5vw, 52px);
+      line-height: 1.1;
+      letter-spacing: -1.1px;
+      font-weight: 800;
+      max-width: 720px;
+      margin: 0 auto 16px;
+    }
+
+    .lead {
+      color: var(--muted);
+      font-size: 17px;
+      max-width: 620px;
+      margin: 0 auto 30px;
+    }
+
+    .cta-row {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 48px;
+      padding: 0 24px;
+      border-radius: var(--radius-pill);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 15px;
+      transition: transform 0.15s ease, opacity 0.15s ease;
+    }
+    .btn:active { transform: scale(0.97); }
+
+    .btn-primary {
+      background: var(--accent);
+      color: var(--on-accent);
+    }
+
+    .btn-ghost {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .release-meta {
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 14px;
+      margin-top: 36px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+    }
+
+    .card h3 {
+      font-size: 16px;
+      font-weight: 700;
+      margin-bottom: 6px;
+      letter-spacing: -0.2px;
+    }
+
+    .card p {
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    .verify-box {
+      margin-top: 28px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 22px;
+    }
+
+    .verify-box h2 {
+      font-size: 18px;
+      margin-bottom: 8px;
+    }
+
+    .verify-box pre {
+      margin-top: 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      overflow-x: auto;
+      font-size: 13px;
+      color: var(--accent);
+    }
+
+    footer {
+      margin-top: 48px;
+      padding-top: 24px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    footer a { color: var(--text); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <a class="brand" href="#">
+        <img src="./prisva-icon.png" alt="Prisva Cinema icon" />
+        <span>Prisva Cinema</span>
+      </a>
+      <nav>
+        <a id="nav-releases" href="#">Releases</a>
+        <a id="nav-source" href="#">GitHub</a>
+        <a id="nav-license" href="#">GPL-3.0</a>
+      </nav>
+    </header>
+
+    <section class="hero">
+      <div class="pill">
+        <span>Open Source · GNU GPL v3.0 · Android 6.0+</span>
+      </div>
+      <h1>Your Cinema, Pure &amp; Everywhere.</h1>
+      <p class="lead">
+        A Liquid Glass universal player for Movies, Series, Anime, and local MKV/HEVC files.
+        No ads, no built-in piracy sources, encrypted on-device keys, AniList sync, and optional Firebase Cloud backup.
+      </p>
+
+      <div class="cta-row">
+        <a id="download-btn" class="btn btn-primary" href="#">Download Latest APK</a>
+        <a id="source-btn" class="btn btn-ghost" href="#">View Source Code</a>
+      </div>
+      <div id="apk-variants" class="cta-row" style="display: none; margin-top: 8px;"></div>
+      <div id="release-meta" class="release-meta">
+        Loading latest release from GitHub…
+      </div>
+    </section>
+
+    <section class="grid" aria-label="Features">
+      <article class="card">
+        <h3>Universal Hardware Player</h3>
+        <p>Powered by <code>libmpv</code> (<code>media_kit</code>) with MKV, 10-bit HEVC, embedded &amp; external ASS/SRT subtitles, chapters, audio track switching, and VLC handoff.</p>
+      </article>
+      <article class="card">
+        <h3>Live Metadata &amp; AniList Sync</h3>
+        <p>Zero-key AniList GraphQL + Kitsu + Jikan anime catalogs paired with your encrypted TMDB key. Import &amp; sync your AniList watchlist and episode progress.</p>
+      </article>
+      <article class="card">
+        <h3>Guest-First Cloud &amp; JSON Backup</h3>
+        <p>Use 100% locally or sign in with Google/Email for owner-isolated Firestore sync. Export dated <code>Prisva-Backup.json</code> files directly to Downloads.</p>
+      </article>
+      <article class="card">
+        <h3>Device Cinema Library</h3>
+        <p>Automatically matches picked local video files to rich artwork and continues playback seamlessly in Home Up Next.</p>
+      </article>
+    </section>
+
+    <section class="verify-box">
+      <h2>Verify Release Checksums &amp; Open Builds</h2>
+      <p class="release-meta">
+        Every tagged release is compiled cleanly by GitHub Actions with verifiable SHA-256 checksums published alongside the APK.
+      </p>
+      <pre id="release-notes">git clone &amp;&amp; flutter build apk --release</pre>
+    </section>
+
+    <footer>
+      <span>Prisva Cinema · Licensed under GNU GPL v3.0</span>
+      <span><a id="footer-issues" href="#">Report an issue</a></span>
+    </footer>
+  </div>
+
+  <script>
+    // Configured GitHub repository for releases & website updates:
+    const GITHUB_OWNER = 'manojdailycode';
+    const GITHUB_REPO = 'prisva';
+
+    const repoUrl = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}`;
+    const releasesUrl = `${repoUrl}/releases`;
+
+    document.getElementById('nav-releases').href = releasesUrl;
+    document.getElementById('nav-source').href = repoUrl;
+    document.getElementById('nav-license').href = `${repoUrl}/blob/main/LICENSE`;
+    document.getElementById('source-btn').href = repoUrl;
+    document.getElementById('footer-issues').href = `${repoUrl}/issues`;
+    document.getElementById('download-btn').href = releasesUrl;
+
+    async function loadLatestRelease() {
+      const metaEl = document.getElementById('release-meta');
+      const btnEl = document.getElementById('download-btn');
+      const variantsEl = document.getElementById('apk-variants');
+      const notesEl = document.getElementById('release-notes');
+
+      try {
+        const res = await fetch(`https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`, {
+          headers: { Accept: 'application/vnd.github+json' }
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const apks = (data.assets || []).filter(a => (a.name || '').toLowerCase().endsWith('.apk'));
+        const preferred =
+          apks.find(a => a.name.toLowerCase().includes('arm64-v8a')) ||
+          apks.find(a => a.name.toLowerCase().includes('universal')) ||
+          apks[0];
+
+        if (preferred && preferred.browser_download_url) {
+          btnEl.href = preferred.browser_download_url;
+          const mb = preferred.size ? ` · ${(preferred.size / (1024 * 1024)).toFixed(1)} MB` : '';
+          const archTag = preferred.name.toLowerCase().includes('arm64-v8a')
+            ? ' (arm64 Recommended)'
+            : '';
+          btnEl.textContent = `Download ${data.tag_name || 'Latest'} APK${archTag}${mb}`;
+        } else {
+          btnEl.href = data.html_url || releasesUrl;
+        }
+
+        if (apks.length > 1) {
+          variantsEl.style.display = 'flex';
+          variantsEl.innerHTML = apks.map(a => {
+            const lower = a.name.toLowerCase();
+            const label = lower.includes('arm64-v8a')
+              ? 'arm64-v8a'
+              : lower.includes('armeabi-v7a')
+                ? 'armeabi-v7a'
+                : lower.includes('x86_64')
+                  ? 'x86_64'
+                  : 'Universal';
+            const size = a.size ? ` (${(a.size / (1024 * 1024)).toFixed(0)} MB)` : '';
+            return `<a class="btn btn-ghost" style="min-height: 36px; padding: 0 14px; font-size: 13px;" href="${a.browser_download_url}">${label}${size}</a>`;
+          }).join('');
+        }
+
+        const dateStr = data.published_at ? new Date(data.published_at).toLocaleDateString() : '';
+        metaEl.textContent = `${data.tag_name || 'v1.0.0'}${dateStr ? ' · Published ' + dateStr : ''} · Package com.prisva.cinema`;
+        if (data.body && data.body.trim()) {
+          notesEl.textContent = data.body.trim();
+        }
+      } catch (_) {
+        metaEl.textContent = 'v1.0.0 · Package com.prisva.cinema · Direct APK downloads host on GitHub Releases';
+      }
+    }
+
+    loadLatestRelease();
+  </script>
+</body>
+</html>

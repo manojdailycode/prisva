@@ -1,0 +1,477 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (Prisva Cinema — project: prisva-cinema)
+// ===============================================================
+//
+// Collection: users/{userId}
+// Document ID: Firebase Auth UID ({userId})
+// Fields:
+//   - displayName: string (required, 0..120 chars)
+//   - email: string (required, 0..254 chars)
+//   - photoUrl: string | null (optional, 0..1024 chars)
+//   - syncWatchlist: bool (required)
+//   - syncHistory: bool (required)
+//   - syncSources: bool (required)
+//   - updatedAt: timestamp (required)
+//   - createdAt: timestamp | null (optional, immutable once set)
+//   - lastSyncedAt: timestamp | null (optional)
+//
+// Collection: users/{userId}/library/{docId}
+// Document ID: Media entry document ID
+// Fields:
+//   - id: string (required, 1..160 chars, immutable on update)
+//   - title: string (required, 1..300 chars)
+//   - mediaType: string (required, 'movie' | 'series' | 'anime' | 'local')
+//   - posterUrl: string (required, 0..1024 chars)
+//   - year: string (0..32 chars) | int (0..3000) | null (optional)
+//   - rating: number (0..100) | null (optional)
+//   - status: string (1..32 chars, 'watching'|'planning'|'completed'|'onHold'|'dropped') | null (optional)
+//   - score: int (0..100) | null (optional)
+//   - progressLabel: string (0..80 chars) | null (optional)
+//   - progressFraction: number (0..1) | null (optional)
+//   - episodesWatched: int (0..100000) | null (optional)
+//   - totalEpisodes: int (0..100000) | null (optional)
+//   - tmdbId: int (0..100000000) | null (optional)
+//   - anilistId: int (0..100000000) | null (optional)
+//   - backdropUrl: string (0..1024 chars) | null (optional)
+//   - qualityBadge: string (0..32 chars) | null (optional)
+//   - durationLabel: string (0..64 chars) | null (optional)
+//   - studioOrNetwork: string (0..160 chars) | null (optional)
+//   - synopsis: string (0..4000 chars) | null (optional)
+//   - releaseDate: string (0..64 chars) | null (optional)
+//   - genres: list<string (0..64 chars)> (size <= 16) | null (optional)
+//   - updatedAt: timestamp (required)
+//
+// Collection: users/{userId}/history/{docId}
+// Document ID: Playback history entry document ID
+// Fields:
+//   - id: string (required, 1..160 chars, immutable on update)
+//   - title: string (required, 1..300 chars)
+//   - mediaType: string (required, 'movie' | 'series' | 'anime' | 'local')
+//   - posterUrl: string (required, 0..1024 chars)
+//   - positionMs: int (required, >= 0)
+//   - durationMs: int (required, >= 0)
+//   - episodeNumber: int (0..100000) | null (optional)
+//   - seasonNumber: int (0..10000) | null (optional)
+//   - mediaId: string (1..160 chars) | null (optional)
+//   - episodeLabel: string (0..120 chars) | null (optional)
+//   - stoppedLabel: string (0..120 chars) | null (optional)
+//   - dayGroup: string (0..32 chars) | null (optional)
+//   - progressFraction: number (0..1) | null (optional)
+//   - updatedAt: timestamp (required)
+//
+// Collection: users/{userId}/sources/{docId}
+// Document ID: Source extension document ID
+// Fields:
+//   - id: string (required, 1..160 chars, immutable on update)
+//   - name: string (required, 1..160 chars)
+//   - baseUrl: string (required, 0..1024 chars)
+//   - enabled: bool (required)
+//   - category: string (0..64 chars) | null (optional)
+//   - allowLocalNetwork: bool | null (optional)
+//   - updatedAt: timestamp (required)
+//
+// Collection: users/{userId}/alerts/{docId}
+// Document ID: Release alert reminder document ID
+// Fields:
+//   - id: string (required, 1..160 chars, immutable on update)
+//   - title: string (required, 1..300 chars)
+//   - releaseDate: string (required, 0..64 chars)
+//   - posterUrl: string (required, 0..1024 chars)
+//   - enabled: bool (required)
+//   - mediaId: string (1..160 chars) | null (optional)
+//   - subtitle: string (0..300 chars) | null (optional)
+//   - timeLabel: string (0..64 chars) | null (optional)
+//   - isUnread: bool | null (optional)
+//   - isReminderActive: bool | null (optional)
+//   - updatedAt: timestamp (required)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the user-scoped path
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Validate that the document contains only allowed fields
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    // Validate that all required fields exist
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    // Validate required string field and length bounds
+    function isValidString(data, field, minLen, maxLen) {
+      return data[field] is string &&
+             data[field].size() >= minLen &&
+             data[field].size() <= maxLen;
+    }
+
+    // Validate optional string field (omitted, null, or bounded string)
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+             data[field] == null ||
+             (data[field] is string &&
+              data[field].size() >= minLen &&
+              data[field].size() <= maxLen);
+    }
+
+    // Validate optional boolean field (omitted, null, or bool)
+    function isValidOptionalBool(data, field) {
+      return !(field in data) ||
+             data[field] == null ||
+             data[field] is bool;
+    }
+
+    // Validate optional timestamp field (omitted, null, or timestamp)
+    function isValidOptionalTimestamp(data, field) {
+      return !(field in data) ||
+             data[field] == null ||
+             data[field] is timestamp;
+    }
+
+    // Validate optional integer field with bounds (omitted, null, or bounded int)
+    function isValidOptionalInt(data, field, minVal, maxVal) {
+      return !(field in data) ||
+             data[field] == null ||
+             (data[field] is int &&
+              data[field] >= minVal &&
+              data[field] <= maxVal);
+    }
+
+    // Validate optional number (int or float) field with bounds (omitted, null, or bounded number)
+    function isValidOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data) ||
+             data[field] == null ||
+             (data[field] is number &&
+              data[field] >= minVal &&
+              data[field] <= maxVal);
+    }
+
+    // Validate optional year field (omitted, null, bounded string, or bounded int)
+    function isValidOptionalYear(data) {
+      return !('year' in data) ||
+             data.year == null ||
+             (data.year is string && data.year.size() <= 32) ||
+             (data.year is int && data.year >= 0 && data.year <= 3000);
+    }
+
+    // Validate optional library status enum
+    function isValidOptionalLibraryStatus(data) {
+      return !('status' in data) ||
+             data.status == null ||
+             (data.status is string &&
+              data.status.size() >= 1 &&
+              data.status.size() <= 32 &&
+              data.status in ['watching', 'planning', 'completed', 'onHold', 'dropped']);
+    }
+
+    // Validate a single genre list element when present
+    function isValidGenreAt(genres, idx) {
+      return genres.size() <= idx ||
+             (genres[idx] is string &&
+              genres[idx].size() <= 64);
+    }
+
+    // Validate optional genres list (omitted, null, or list of <= 16 bounded strings)
+    function isValidOptionalGenres(data) {
+      return !('genres' in data) ||
+             data.genres == null ||
+             (data.genres is list &&
+              data.genres.size() <= 16 &&
+              isValidGenreAt(data.genres, 0) &&
+              isValidGenreAt(data.genres, 1) &&
+              isValidGenreAt(data.genres, 2) &&
+              isValidGenreAt(data.genres, 3) &&
+              isValidGenreAt(data.genres, 4) &&
+              isValidGenreAt(data.genres, 5) &&
+              isValidGenreAt(data.genres, 6) &&
+              isValidGenreAt(data.genres, 7) &&
+              isValidGenreAt(data.genres, 8) &&
+              isValidGenreAt(data.genres, 9) &&
+              isValidGenreAt(data.genres, 10) &&
+              isValidGenreAt(data.genres, 11) &&
+              isValidGenreAt(data.genres, 12) &&
+              isValidGenreAt(data.genres, 13) &&
+              isValidGenreAt(data.genres, 14) &&
+              isValidGenreAt(data.genres, 15));
+    }
+
+    // Protect createdAt from modification or removal once set
+    function isCreatedAtImmutable() {
+      return !('createdAt' in resource.data) ||
+             resource.data.createdAt == null ||
+             ('createdAt' in request.resource.data &&
+              request.resource.data.createdAt == resource.data.createdAt);
+    }
+
+    // Protect document entity id from modification on update
+    function isIdUnchanged() {
+      return request.resource.data.id == resource.data.id;
+    }
+
+    // ===============================================================
+    // Domain Validators (Called on BOTH create and update)
+    // ===============================================================
+
+    function isValidUserProfile(data) {
+      return hasOnlyAllowedFields(data, [
+               'displayName',
+               'email',
+               'photoUrl',
+               'syncWatchlist',
+               'syncHistory',
+               'syncSources',
+               'updatedAt',
+               'createdAt',
+               'lastSyncedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'displayName',
+               'email',
+               'syncWatchlist',
+               'syncHistory',
+               'syncSources',
+               'updatedAt'
+             ]) &&
+             isValidString(data, 'displayName', 0, 120) &&
+             isValidString(data, 'email', 0, 254) &&
+             isValidOptionalString(data, 'photoUrl', 0, 1024) &&
+             data.syncWatchlist is bool &&
+             data.syncHistory is bool &&
+             data.syncSources is bool &&
+             data.updatedAt is timestamp &&
+             isValidOptionalTimestamp(data, 'createdAt') &&
+             isValidOptionalTimestamp(data, 'lastSyncedAt');
+    }
+
+    function isValidLibraryItem(data) {
+      return hasOnlyAllowedFields(data, [
+               'id',
+               'title',
+               'mediaType',
+               'posterUrl',
+               'year',
+               'rating',
+               'status',
+               'score',
+               'progressLabel',
+               'progressFraction',
+               'episodesWatched',
+               'totalEpisodes',
+               'tmdbId',
+               'anilistId',
+               'backdropUrl',
+               'qualityBadge',
+               'durationLabel',
+               'studioOrNetwork',
+               'synopsis',
+               'releaseDate',
+               'genres',
+               'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'id',
+               'title',
+               'mediaType',
+               'posterUrl',
+               'updatedAt'
+             ]) &&
+             isValidString(data, 'id', 1, 160) &&
+             isValidString(data, 'title', 1, 300) &&
+             data.mediaType in ['movie', 'series', 'anime', 'local'] &&
+             isValidString(data, 'posterUrl', 0, 1024) &&
+             isValidOptionalYear(data) &&
+             isValidOptionalNumber(data, 'rating', 0, 100) &&
+             isValidOptionalLibraryStatus(data) &&
+             isValidOptionalInt(data, 'score', 0, 100) &&
+             isValidOptionalString(data, 'progressLabel', 0, 80) &&
+             isValidOptionalNumber(data, 'progressFraction', 0, 1) &&
+             isValidOptionalInt(data, 'episodesWatched', 0, 100000) &&
+             isValidOptionalInt(data, 'totalEpisodes', 0, 100000) &&
+             isValidOptionalInt(data, 'tmdbId', 0, 100000000) &&
+             isValidOptionalInt(data, 'anilistId', 0, 100000000) &&
+             isValidOptionalString(data, 'backdropUrl', 0, 1024) &&
+             isValidOptionalString(data, 'qualityBadge', 0, 32) &&
+             isValidOptionalString(data, 'durationLabel', 0, 64) &&
+             isValidOptionalString(data, 'studioOrNetwork', 0, 160) &&
+             isValidOptionalString(data, 'synopsis', 0, 4000) &&
+             isValidOptionalString(data, 'releaseDate', 0, 64) &&
+             isValidOptionalGenres(data) &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidHistoryItem(data) {
+      return hasOnlyAllowedFields(data, [
+               'id',
+               'title',
+               'mediaType',
+               'posterUrl',
+               'positionMs',
+               'durationMs',
+               'episodeNumber',
+               'seasonNumber',
+               'mediaId',
+               'episodeLabel',
+               'stoppedLabel',
+               'dayGroup',
+               'progressFraction',
+               'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'id',
+               'title',
+               'mediaType',
+               'posterUrl',
+               'positionMs',
+               'durationMs',
+               'updatedAt'
+             ]) &&
+             isValidString(data, 'id', 1, 160) &&
+             isValidString(data, 'title', 1, 300) &&
+             data.mediaType in ['movie', 'series', 'anime', 'local'] &&
+             isValidString(data, 'posterUrl', 0, 1024) &&
+             data.positionMs is int && data.positionMs >= 0 &&
+             data.durationMs is int && data.durationMs >= 0 &&
+             isValidOptionalInt(data, 'episodeNumber', 0, 100000) &&
+             isValidOptionalInt(data, 'seasonNumber', 0, 10000) &&
+             isValidOptionalString(data, 'mediaId', 1, 160) &&
+             isValidOptionalString(data, 'episodeLabel', 0, 120) &&
+             isValidOptionalString(data, 'stoppedLabel', 0, 120) &&
+             isValidOptionalString(data, 'dayGroup', 0, 32) &&
+             isValidOptionalNumber(data, 'progressFraction', 0, 1) &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidSourceItem(data) {
+      return hasOnlyAllowedFields(data, [
+               'id',
+               'name',
+               'baseUrl',
+               'enabled',
+               'category',
+               'allowLocalNetwork',
+               'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'id',
+               'name',
+               'baseUrl',
+               'enabled',
+               'updatedAt'
+             ]) &&
+             isValidString(data, 'id', 1, 160) &&
+             isValidString(data, 'name', 1, 160) &&
+             isValidString(data, 'baseUrl', 0, 1024) &&
+             data.enabled is bool &&
+             isValidOptionalString(data, 'category', 0, 64) &&
+             isValidOptionalBool(data, 'allowLocalNetwork') &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidAlertItem(data) {
+      return hasOnlyAllowedFields(data, [
+               'id',
+               'title',
+               'releaseDate',
+               'posterUrl',
+               'enabled',
+               'mediaId',
+               'subtitle',
+               'timeLabel',
+               'isUnread',
+               'isReminderActive',
+               'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'id',
+               'title',
+               'releaseDate',
+               'posterUrl',
+               'enabled',
+               'updatedAt'
+             ]) &&
+             isValidString(data, 'id', 1, 160) &&
+             isValidString(data, 'title', 1, 300) &&
+             isValidString(data, 'releaseDate', 0, 64) &&
+             isValidString(data, 'posterUrl', 0, 1024) &&
+             data.enabled is bool &&
+             isValidOptionalString(data, 'mediaId', 1, 160) &&
+             isValidOptionalString(data, 'subtitle', 0, 300) &&
+             isValidOptionalString(data, 'timeLabel', 0, 64) &&
+             isValidOptionalBool(data, 'isUnread') &&
+             isValidOptionalBool(data, 'isReminderActive') &&
+             data.updatedAt is timestamp;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUserProfile(request.resource.data);
+      allow update: if isOwner(userId) &&
+                       isValidUserProfile(request.resource.data) &&
+                       isCreatedAtImmutable();
+      allow delete: if isOwner(userId);
+
+      match /library/{docId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidLibraryItem(request.resource.data);
+        allow update: if isOwner(userId) &&
+                         isValidLibraryItem(request.resource.data) &&
+                         isIdUnchanged();
+        allow delete: if isOwner(userId);
+      }
+
+      match /history/{docId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidHistoryItem(request.resource.data);
+        allow update: if isOwner(userId) &&
+                         isValidHistoryItem(request.resource.data) &&
+                         isIdUnchanged();
+        allow delete: if isOwner(userId);
+      }
+
+      match /sources/{docId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidSourceItem(request.resource.data);
+        allow update: if isOwner(userId) &&
+                         isValidSourceItem(request.resource.data) &&
+                         isIdUnchanged();
+        allow delete: if isOwner(userId);
+      }
+
+      match /alerts/{docId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidAlertItem(request.resource.data);
+        allow update: if isOwner(userId) &&
+                         isValidAlertItem(request.resource.data) &&
+                         isIdUnchanged();
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    // Default deny all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

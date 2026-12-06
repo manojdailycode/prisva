@@ -1,0 +1,160 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'package:prisva_app/domain/entities/media_details.dart';
+import 'package:prisva_app/domain/entities/media_item.dart';
+import 'package:prisva_app/features/offline/offline_controller.dart';
+import 'package:prisva_app/features/player/adaptive_player_screen.dart';
+
+/// Shared helper to launch [AdaptivePlayerScreen] on the **root navigator**
+/// and safely open external video players (VLC / MX Player) via Android
+/// `FileProvider` (`content://`) so local `.mkv`/`.mp4` files never trigger
+/// `FileUriExposedException`.
+class LocalPlayerLauncher {
+  static const MethodChannel _externalPlayerChannel = MethodChannel(
+    'com.prisva.prisva/external_player',
+  );
+
+  static Future<bool> canOpenExternalPlayer() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return true;
+    }
+    try {
+      final supported = await _externalPlayerChannel.invokeMethod<bool>(
+        'canOpenExternalVideo',
+      );
+      return supported ?? false;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<void> openFile(
+    BuildContext context,
+    LocalMediaFile file, {
+    Uri? overrideUri,
+  }) async {
+    final playableUri = overrideUri ?? file.resolvePlayableUri();
+    final localItem = MediaItem(
+      id: 'local-${file.id}',
+      title: file.displayTitle,
+      type: MediaType.local,
+      year: file.year ?? DateTime.now().year,
+      rating: 0,
+      genres: [file.category, 'Local Video'],
+      qualityBadge: file.codecBadge,
+      accentColors: file.accentColors,
+      posterUrl: file.posterUrl,
+      backdropUrl: file.backdropUrl ?? file.posterUrl,
+    );
+    final bundle = MediaDetailBundle(
+      item: localItem,
+      techSummary: '${file.codecBadge} · ${file.sizeLabel}',
+    );
+
+    await Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AdaptivePlayerScreen(
+          request: PlayerLaunchRequest(
+            mode: PlayerMode.local,
+            item: localItem,
+            title: file.displayTitle,
+            episodeLabel: file.year != null ? '${file.year}' : null,
+            bundle: bundle,
+            localFileUri: playableUri,
+          ),
+        ),
+      ),
+    );
+  }
+
+  static Future<void> openLocalByMediaId(
+    BuildContext context,
+    WidgetRef ref, {
+    required String mediaId,
+  }) async {
+    final file = ref
+        .read(offlineControllerProvider.notifier)
+        .findByMediaId(mediaId);
+    if (file == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Local video entry not found. Re-open it from Offline → Device Files.',
+          ),
+        ),
+      );
+      return;
+    }
+    await openFile(context, file);
+  }
+
+  static Future<void> openExternal(
+    BuildContext context,
+    LocalMediaFile file,
+  ) async {
+    final rawPathOrUri = file.resolvePlayableUri()?.toString() ?? file.folderLabel;
+    await openExternalUriString(
+      context,
+      rawPathOrUri,
+      title: file.displayTitle,
+    );
+  }
+
+  static Future<void> openExternalUriString(
+    BuildContext context,
+    String rawUriOrPath, {
+    String title = 'Prisva Video',
+  }) async {
+    final target = rawUriOrPath.trim();
+    if (target.isEmpty) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No valid file path or stream URL available for VLC.'),
+          ),
+        );
+      }
+      return;
+    }
+
+    var launched = false;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        final ok = await _externalPlayerChannel.invokeMethod<bool>(
+          'openExternalVideo',
+          <String, String>{'uri': target, 'title': title},
+        );
+        launched = ok ?? false;
+      } on MissingPluginException {
+        launched = false;
+      } on PlatformException {
+        launched = false;
+      }
+    }
+
+    if (!launched && (target.startsWith('http://') || target.startsWith('https://'))) {
+      final parsed = Uri.tryParse(target);
+      if (parsed != null) {
+        try {
+          launched = await launchUrl(parsed, mode: LaunchMode.externalApplication);
+        } on PlatformException {
+          launched = false;
+        }
+      }
+    }
+
+    if (!launched && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No external video player (VLC / MX Player) could open this media.',
+          ),
+        ),
+      );
+    }
+  }
+}

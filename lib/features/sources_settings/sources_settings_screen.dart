@@ -1,0 +1,605 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:prisva_app/core/config/app_release_config.dart';
+import 'package:prisva_app/core/config/feature_flags.dart';
+import 'package:prisva_app/core/permissions/prisva_permission_service.dart';
+import 'package:prisva_app/core/theme/prisva_tokens.dart';
+import 'package:prisva_app/core/theme/theme_controller.dart';
+import 'package:prisva_app/core/widgets/glass_container.dart';
+import 'package:prisva_app/core/widgets/glass_pill_button.dart';
+import 'package:prisva_app/data/metadata/metadata_credentials_controller.dart';
+import 'package:prisva_app/domain/entities/media_details.dart';
+import 'package:prisva_app/features/sources_settings/sources_account_controller.dart';
+
+/// Opens the Add Source Bottom Sheet (`JSON URL`, `JS Script`, `M3U Playlist`).
+Future<void> showAddSourceSheet(BuildContext context) {
+  final tokens = context.tokens;
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    barrierColor: tokens.scrimTop,
+    builder: (_) => const _AddSourceSheet(),
+  );
+}
+
+class _AddSourceSheet extends ConsumerStatefulWidget {
+  const _AddSourceSheet();
+
+  @override
+  ConsumerState<_AddSourceSheet> createState() => _AddSourceSheetState();
+}
+
+class _AddSourceSheetState extends ConsumerState<_AddSourceSheet> {
+  SourceKind _kind = SourceKind.json;
+  final _nameController = TextEditingController();
+  final _urlController = TextEditingController();
+  bool _allowLocalLan = false;
+  String? _errorMsg;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _urlController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom +
+        MediaQuery.paddingOf(context).bottom;
+
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: GlassContainer(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(tokens.radiusHero),
+          ),
+          fillColor: tokens.surfaceElevated.withValues(
+            alpha: tokens.isDark ? 0.94 : 0.97,
+          ),
+          padding: EdgeInsets.all(tokens.gutterLg),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  margin: EdgeInsets.only(bottom: tokens.gutterMd),
+                  decoration: BoxDecoration(
+                    color: tokens.textMuted.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(tokens.radiusPill),
+                  ),
+                ),
+              ),
+              Text('Add Custom Source', style: tokens.titleSection),
+              SizedBox(height: tokens.gutterMd),
+              GlassContainer(
+                borderRadius: BorderRadius.circular(tokens.radiusPill),
+                padding: const EdgeInsets.all(4),
+                child: Row(
+                  children: SourceKind.values.map((k) {
+                    final active = _kind == k;
+                    return Expanded(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(() => _kind = k);
+                        },
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          constraints: const BoxConstraints(minHeight: 38),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: active
+                                ? tokens.accentPrimary
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(
+                              tokens.radiusPill,
+                            ),
+                          ),
+                          child: Text(
+                            k.name.toUpperCase(),
+                            style: tokens.badgeMicro.copyWith(
+                              color: active
+                                  ? tokens.onAccent
+                                  : tokens.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+              SizedBox(height: tokens.gutterMd),
+              TextField(
+                controller: _nameController,
+                style: tokens.bodyPrimary,
+                decoration: const InputDecoration(
+                  labelText: 'Source Name',
+                  hintText: 'My Cinema JSON',
+                ),
+              ),
+              SizedBox(height: tokens.gutterSm),
+              TextField(
+                controller: _urlController,
+                keyboardType: TextInputType.url,
+                style: tokens.bodyPrimary,
+                decoration: InputDecoration(
+                  labelText: 'Endpoint URL',
+                  hintText: _kind == SourceKind.json
+                      ? 'https://example.com/manifest.json'
+                      : (_kind == SourceKind.js
+                            ? 'https://example.com/extension.js'
+                            : 'https://example.com/playlist.m3u8'),
+                ),
+              ),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  'Allow Local LAN Server (192.168.x.x)',
+                  style: tokens.metaLabel,
+                ),
+                value: _allowLocalLan,
+                onChanged: (v) => setState(() => _allowLocalLan = v),
+              ),
+              if (_errorMsg != null) ...[
+                Text(
+                  _errorMsg!,
+                  style: tokens.metaLabel.copyWith(color: tokens.danger),
+                ),
+                SizedBox(height: tokens.gutterSm),
+              ],
+              SizedBox(
+                width: double.infinity,
+                child: GlassPillButton(
+                  label: 'Validate & Add Source',
+                  isPrimary: true,
+                  onTap: () async {
+                    final err = await ref
+                        .read(sourcesControllerProvider.notifier)
+                        .addValidatedSource(
+                          name: _nameController.text,
+                          rawUrl: _urlController.text,
+                          kind: _kind,
+                          allowLocalNetwork: _allowLocalLan,
+                        );
+                    if (!context.mounted) return;
+                    if (err != null) {
+                      setState(() => _errorMsg = err);
+                    } else {
+                      Navigator.of(context).pop();
+                    }
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Complete Tab 4: Sources, Backends & Settings Hub aligned with `sources_settings_liquid_platinum`.
+class SourcesSettingsScreen extends ConsumerWidget {
+  const SourcesSettingsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tokens = context.tokens;
+    final account = ref.watch(accountSessionProvider);
+    final sources = ref.watch(sourcesControllerProvider);
+    final sourceController = ref.read(sourcesControllerProvider.notifier);
+    final themeState = ref.watch(themeControllerProvider);
+    final creds = ref.watch(metadataCredentialsProvider);
+    final flags = ref.watch(featureFlagsProvider);
+    final topInset = MediaQuery.paddingOf(context).top;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final onlineCount = sources.where((s) => s.isEnabled && s.isOnline).length;
+
+    return Scaffold(
+      backgroundColor: tokens.canvas,
+      body: ListView(
+        padding: EdgeInsets.fromLTRB(
+          tokens.gutterLg,
+          topInset + tokens.gutterMd,
+          tokens.gutterLg,
+          bottomInset + 108,
+        ),
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Sources',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: tokens.displayHero,
+                ),
+              ),
+              Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: tokens.gutterMd,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: tokens.surface,
+                  borderRadius: BorderRadius.circular(tokens.radiusPill),
+                  border: Border.all(color: tokens.borderHairline),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: tokens.success,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '$onlineCount Online',
+                      style: tokens.badgeMicro.copyWith(
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: tokens.gutterLg),
+          // Top Apple Profile Card (Before vs After Login)
+          Material(
+            color: tokens.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(tokens.radiusSheet),
+              side: BorderSide(color: tokens.borderHairline),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => context.push(
+                account.isSignedIn ? '/account-sync' : '/signin',
+              ),
+              child: Padding(
+                padding: EdgeInsets.all(tokens.gutterLg),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 22,
+                      backgroundColor: account.isSignedIn
+                          ? tokens.accentPrimary
+                          : tokens.surfaceLow,
+                      child: account.isSignedIn
+                          ? Text(
+                              account.displayName[0].toUpperCase(),
+                              style: tokens.titleCard.copyWith(
+                                color: tokens.onAccent,
+                              ),
+                            )
+                          : Icon(
+                              Icons.person_outline_rounded,
+                              color: tokens.textPrimary,
+                            ),
+                    ),
+                    SizedBox(width: tokens.gutterMd),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            account.isSignedIn
+                                ? account.displayName
+                                : 'Sign in to Prisva',
+                            style: tokens.titleCard,
+                          ),
+                          Text(
+                            account.isSignedIn
+                                ? '${account.email} · ${account.lastSyncedLabel}'
+                                : 'Sync library, history & sources across devices',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: tokens.metaLabel.copyWith(
+                              color: account.isSignedIn
+                                  ? tokens.success
+                                  : tokens.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      color: tokens.textSecondary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          SizedBox(height: tokens.gutterXl),
+          Row(
+            children: [
+              Expanded(
+                child: Text('Active Sources', style: tokens.titleSection),
+              ),
+              GlassPillButton(
+                label: 'Add Source',
+                icon: Icons.add_rounded,
+                isPrimary: true,
+                minHeight: 38,
+                horizontalPadding: 14,
+                onTap: () => showAddSourceSheet(context),
+              ),
+            ],
+          ),
+          SizedBox(height: tokens.gutterMd),
+          Material(
+            color: tokens.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(tokens.radiusSheet),
+              side: BorderSide(color: tokens.borderHairline),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: sources.isEmpty
+                ? Padding(
+                    padding: EdgeInsets.all(tokens.gutterLg),
+                    child: Column(
+                      children: [
+                        Text(
+                          'No sources added yet. Prisva ships zero demo/copyrighted backends — add your own JSON, JS, or M3U8 endpoint.',
+                          textAlign: TextAlign.center,
+                          style: tokens.metaLabel.copyWith(
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : Column(
+                    children: [
+                      ...sources.map(
+                        (src) => Dismissible(
+                          key: ValueKey('src-tile-${src.id}'),
+                          direction: DismissDirection.horizontal,
+                          onDismissed: (_) =>
+                              sourceController.removeSource(src.id),
+                          background: Container(
+                            color: tokens.danger.withValues(alpha: 0.16),
+                            alignment: Alignment.centerLeft,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: tokens.gutterLg,
+                            ),
+                            child: Icon(
+                              Icons.delete_outline_rounded,
+                              color: tokens.danger,
+                            ),
+                          ),
+                          secondaryBackground: Container(
+                            color: tokens.danger.withValues(alpha: 0.16),
+                            alignment: Alignment.centerRight,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: tokens.gutterLg,
+                            ),
+                            child: Icon(
+                              Icons.delete_outline_rounded,
+                              color: tokens.danger,
+                            ),
+                          ),
+                          child: Column(
+                            children: [
+                              SwitchListTile.adaptive(
+                                title: Text(src.name, style: tokens.titleCard),
+                                subtitle: Text(
+                                  '${src.kind.name.toUpperCase()} · ${src.isOnline ? 'Configured${src.latencyMs > 0 ? ' · ${src.latencyMs}ms' : ''}' : 'Offline'}',
+                                  style: tokens.metaLabel.copyWith(
+                                    color: src.isOnline
+                                        ? tokens.success
+                                        : tokens.textSecondary,
+                                  ),
+                                ),
+                                value: src.isEnabled,
+                                onChanged: (v) =>
+                                    sourceController.toggleSource(src.id, v),
+                              ),
+                              Divider(height: 1, color: tokens.borderHairline),
+                            ],
+                          ),
+                        ),
+                      ),
+                      ListTile(
+                        title: Text(
+                          'Manage & Delete Sources',
+                          style: tokens.titleCard,
+                        ),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () => context.push('/settings/sources'),
+                      ),
+                    ],
+                  ),
+          ),
+          SizedBox(height: tokens.gutterXl),
+          Text(
+            'THEMES & PLAYBACK',
+            style: tokens.badgeMicro.copyWith(
+              color: tokens.textSecondary,
+              letterSpacing: 0.7,
+            ),
+          ),
+          SizedBox(height: tokens.gutterSm),
+          Material(
+            color: tokens.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(tokens.radiusSheet),
+              side: BorderSide(color: tokens.borderHairline),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                _SettingsNavRow(
+                  icon: Icons.palette_outlined,
+                  iconTint: tokens.accentPrimary,
+                  title: 'Appearance & Color Mood',
+                  subtitle: '${themeState.themeMode.name} · ${themeState.mood.label}',
+                  onTap: () => context.push('/settings/appearance'),
+                ),
+                Divider(height: 1, indent: 60, color: tokens.borderHairline),
+                _SettingsNavRow(
+                  icon: Icons.subtitles_outlined,
+                  iconTint: tokens.accentSecondary,
+                  title: 'Player & Subtitles',
+                  subtitle: 'Hardware · .ASS / .SRT',
+                  onTap: () => context.push('/settings/player'),
+                ),
+                Divider(height: 1, indent: 60, color: tokens.borderHairline),
+                _SettingsNavRow(
+                  icon: Icons.key_outlined,
+                  iconTint: tokens.warning,
+                  title: 'Metadata & API Keys',
+                  subtitle: creds.hasTmdbKey
+                      ? (creds.hasValidProxy
+                            ? 'TMDB Proxy Active · AniList Live'
+                            : 'TMDB Active · AniList Live')
+                      : 'AniList Live · Add TMDB Key',
+                  onTap: () => context.push('/settings/metadata'),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(height: tokens.gutterXl),
+          Text(
+            'PRIVACY & PERMISSIONS',
+            style: tokens.badgeMicro.copyWith(
+              color: tokens.textSecondary,
+              letterSpacing: 0.7,
+            ),
+          ),
+          SizedBox(height: tokens.gutterSm),
+          Material(
+            color: tokens.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(tokens.radiusSheet),
+              side: BorderSide(color: tokens.borderHairline),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Consumer(
+              builder: (context, ref, _) {
+                final perms = ref.watch(permissionsStatusProvider).valueOrNull;
+                final allGranted = perms != null &&
+                    perms.values.every((v) => v == PrisvaPermissionAccess.granted);
+                final permSubtitle = perms == null
+                    ? 'Storage & Release Alerts (Just-in-time)'
+                    : (allGranted
+                          ? 'Videos & Alerts Allowed'
+                          : 'Just-in-time · Tap to manage');
+                return Column(
+                  children: [
+                    _SettingsNavRow(
+                      icon: Icons.verified_user_outlined,
+                      iconTint: tokens.success,
+                      title: 'App Permissions',
+                      subtitle: permSubtitle,
+                      onTap: () => context.push('/settings/privacy'),
+                    ),
+                    Divider(height: 1, indent: 60, color: tokens.borderHairline),
+                    _SettingsNavRow(
+                      icon: Icons.shield_outlined,
+                      iconTint: tokens.accentPrimary,
+                      title: 'Privacy & Storage',
+                      subtitle: flags.incognitoMode
+                          ? 'Incognito Active · Local Vault'
+                          : 'History & JSON Backup',
+                      onTap: () => context.push('/settings/privacy'),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+          SizedBox(height: tokens.gutterXl),
+          Text(
+            'OPEN SOURCE & UPDATES',
+            style: tokens.badgeMicro.copyWith(
+              color: tokens.textSecondary,
+              letterSpacing: 0.7,
+            ),
+          ),
+          SizedBox(height: tokens.gutterSm),
+          Material(
+            color: tokens.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(tokens.radiusSheet),
+              side: BorderSide(color: tokens.borderHairline),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: _SettingsNavRow(
+              icon: Icons.auto_awesome_outlined,
+              iconTint: tokens.accentPrimary,
+              title: 'About Prisva & Updates',
+              subtitle:
+                  'v${AppReleaseConfig.appVersion} · ${AppReleaseConfig.licenseName} · GitHub & Website',
+              onTap: () => context.push('/settings/about'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsNavRow extends StatelessWidget {
+  const _SettingsNavRow({
+    required this.icon,
+    required this.iconTint,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color iconTint;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return ListTile(
+      leading: Container(
+        width: 32,
+        height: 32,
+        decoration: BoxDecoration(
+          color: iconTint.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(9),
+        ),
+        child: Icon(icon, size: 18, color: iconTint),
+      ),
+      title: Text(title, style: tokens.titleCard),
+      subtitle: Text(
+        subtitle,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: tokens.metaLabel,
+      ),
+      trailing: Icon(
+        Icons.chevron_right_rounded,
+        color: tokens.textSecondary,
+      ),
+      onTap: onTap,
+    );
+  }
+}
