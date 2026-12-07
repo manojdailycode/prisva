@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -84,13 +85,47 @@ class PrisvaFirebaseService {
       if (Firebase.apps.isEmpty) {
         await Firebase.initializeApp();
       }
+      if (!kIsWeb) {
+        await FirebaseCrashlytics.instance.setCrashlyticsCollectionEnabled(
+          !kDebugMode,
+        );
+        final previousFlutterError = FlutterError.onError;
+        FlutterError.onError = (details) {
+          PrisvaLogger.error(
+            'FlutterError',
+            details.exceptionAsString(),
+            details.exception,
+            details.stack,
+          );
+          if (Firebase.apps.isNotEmpty && !kDebugMode) {
+            FirebaseCrashlytics.instance.recordFlutterFatalError(details);
+          } else {
+            previousFlutterError?.call(details);
+          }
+        };
+        PlatformDispatcher.instance.onError = (error, stack) {
+          PrisvaLogger.error(
+            'AsyncError',
+            'Unhandled async exception',
+            error,
+            stack,
+          );
+          if (Firebase.apps.isNotEmpty && !kDebugMode) {
+            FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
+          }
+          return true;
+        };
+      }
       if (!kIsWeb && !_googleInitialized) {
         await GoogleSignIn.instance.initialize(
           serverClientId: _googleWebClientId,
         );
         _googleInitialized = true;
       }
-      PrisvaLogger.log('Firebase', 'Firebase Core + Google Sign-In ready');
+      PrisvaLogger.log(
+        'Firebase',
+        'Firebase Core, Crashlytics + Google Sign-In ready',
+      );
       return true;
     } catch (e) {
       PrisvaLogger.error(

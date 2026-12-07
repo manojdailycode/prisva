@@ -356,18 +356,29 @@ class OfflineController extends Notifier<OfflineState> {
     try {
       final decoded = jsonDecode(raw);
       if (decoded is! List) return const [];
-      return decoded
-          .whereType<Map<String, dynamic>>()
-          .map((m) {
-            final rawName = (m['fileName'] ?? '').toString();
-            final savedClean = m['cleanTitle']?.toString();
-            final parsed =
-                (savedClean == null || savedClean.trim().isEmpty) &&
-                    rawName.isNotEmpty
-                ? LocalMediaParser.parse(rawName)
-                : null;
-            return LocalMediaFile(
-              id: (m['id'] ?? '').toString(),
+      final files = <LocalMediaFile>[];
+      for (final item in decoded) {
+        if (item is! Map) continue;
+        try {
+          final m = Map<String, dynamic>.from(item);
+          final rawName = (m['fileName'] ?? '').toString();
+          final id = (m['id'] ?? '').toString();
+          if (id.isEmpty || rawName.isEmpty) continue;
+          final savedClean = m['cleanTitle']?.toString();
+          final parsed =
+              (savedClean == null || savedClean.trim().isEmpty) &&
+                  rawName.isNotEmpty
+              ? LocalMediaParser.parse(rawName)
+              : null;
+          final rawYear = m['year'];
+          final parsedYear = rawYear is int
+              ? rawYear
+              : (rawYear is num
+                    ? rawYear.toInt()
+                    : (rawYear is String ? int.tryParse(rawYear.trim()) : null));
+          files.add(
+            LocalMediaFile(
+              id: id,
               fileName: rawName,
               folderLabel: (m['folderLabel'] ?? '').toString(),
               codecBadge: (m['codecBadge'] ?? parsed?.codecBadge ?? 'VIDEO')
@@ -375,17 +386,20 @@ class OfflineController extends Notifier<OfflineState> {
               sizeLabel: (m['sizeLabel'] ?? 'Local').toString(),
               accentColors: const [Color(0xFF282B36), Color(0xFF101218)],
               cleanTitle: savedClean ?? parsed?.cleanTitle,
-              year: (m['year'] as int?) ?? parsed?.year,
+              year: parsedYear ?? parsed?.year,
               category:
                   (m['category']?.toString() ?? parsed?.category ?? 'Movie'),
               fileUri: m['fileUri']?.toString() ?? m['folderLabel']?.toString(),
               posterUrl: m['posterUrl']?.toString(),
               backdropUrl: m['backdropUrl']?.toString(),
               matchedMediaId: m['matchedMediaId']?.toString(),
-            );
-          })
-          .where((f) => f.id.isNotEmpty && f.fileName.isNotEmpty)
-          .toList();
+            ),
+          );
+        } catch (_) {
+          // Skip tampered entry safely.
+        }
+      }
+      return files;
     } catch (_) {
       return const [];
     }

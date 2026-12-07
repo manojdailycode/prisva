@@ -613,11 +613,17 @@ class LibraryController extends Notifier<LibraryState> {
     try {
       final decoded = jsonDecode(raw);
       if (decoded is! List) return const [];
-      return decoded
-          .whereType<Map<String, dynamic>>()
-          .map(_entryFromMap)
-          .whereType<LibraryEntry>()
-          .toList();
+      final out = <LibraryEntry>[];
+      for (final item in decoded) {
+        if (item is! Map) continue;
+        try {
+          final parsed = _entryFromMap(Map<String, dynamic>.from(item));
+          if (parsed != null) out.add(parsed);
+        } catch (_) {
+          // Skip tampered/corrupt entry without wiping valid entries.
+        }
+      }
+      return out;
     } catch (_) {
       return const [];
     }
@@ -628,14 +634,39 @@ class LibraryController extends Notifier<LibraryState> {
     try {
       final decoded = jsonDecode(raw);
       if (decoded is! List) return const [];
-      return decoded
-          .whereType<Map<String, dynamic>>()
-          .map(_historyFromMap)
-          .whereType<WatchHistoryEntry>()
-          .toList();
+      final out = <WatchHistoryEntry>[];
+      for (final item in decoded) {
+        if (item is! Map) continue;
+        try {
+          final parsed = _historyFromMap(Map<String, dynamic>.from(item));
+          if (parsed != null) out.add(parsed);
+        } catch (_) {
+          // Skip tampered/corrupt entry without wiping valid entries.
+        }
+      }
+      return out;
     } catch (_) {
       return const [];
     }
+  }
+
+  static int? _asInt(dynamic v) {
+    if (v is int) return v;
+    if (v is num) return v.toInt();
+    if (v is String) return int.tryParse(v.trim());
+    return null;
+  }
+
+  static double? _asDouble(dynamic v) {
+    if (v is num) return v.toDouble();
+    if (v is String) return double.tryParse(v.trim());
+    return null;
+  }
+
+  static String? _asOptString(dynamic v) {
+    if (v == null) return null;
+    final s = v.toString().trim();
+    return s.isEmpty ? null : s;
   }
 
   static Map<String, dynamic> _entryToMap(LibraryEntry e) => {
@@ -675,36 +706,41 @@ class LibraryController extends Notifier<LibraryState> {
       (t) => t.name == raw['type']?.toString(),
       orElse: () => MediaType.movie,
     );
+    final rawGenres = raw['genres'];
+    final genres = rawGenres is List
+        ? rawGenres.map((g) => g.toString()).where((s) => s.isNotEmpty).toList()
+        : const ['Saved'];
     return LibraryEntry(
       mediaId: mediaId,
       item: MediaItem(
         id: mediaId,
         title: (raw['title'] ?? mediaId).toString(),
         type: type,
-        year: (raw['year'] as int?) ?? 2025,
-        rating: (raw['rating'] as num?)?.toDouble() ?? 0.0,
-        genres: (raw['genres'] as List? ?? const ['Saved'])
-            .map((g) => g.toString())
-            .toList(),
+        year: _asInt(raw['year']) ?? 2025,
+        rating: _asDouble(raw['rating']) ?? 0.0,
+        genres: genres.isEmpty ? const ['Saved'] : genres,
         qualityBadge: (raw['qualityBadge'] ?? 'HD').toString(),
-        durationLabel: raw['durationLabel'] as String?,
+        durationLabel: _asOptString(raw['durationLabel']),
         releaseDate: DateTime.tryParse(raw['releaseDate']?.toString() ?? ''),
-        posterUrl: raw['posterUrl'] as String?,
-        backdropUrl: raw['backdropUrl'] as String?,
-        tmdbId: raw['tmdbId'] as int?,
-        anilistId: raw['anilistId'] as int?,
-        studioOrNetwork: raw['studioOrNetwork'] as String?,
+        posterUrl: _asOptString(raw['posterUrl']),
+        backdropUrl: _asOptString(raw['backdropUrl']),
+        tmdbId: _asInt(raw['tmdbId']),
+        anilistId: _asInt(raw['anilistId']),
+        studioOrNetwork: _asOptString(raw['studioOrNetwork']),
         synopsis: (raw['synopsis'] ?? '').toString(),
         accentColors: const [Color(0xFF282B36), Color(0xFF101218)],
       ),
       status: status,
-      score: (raw['score'] as int?) ?? 0,
+      score: (_asInt(raw['score']) ?? 0).clamp(0, 10),
       progressLabel: (raw['progressLabel'] ?? _shortStatusLabel(status))
           .toString(),
-      progressFraction: (raw['progressFraction'] as num?)?.toDouble() ?? 0.0,
-      episodesWatched: (raw['episodesWatched'] as int?) ?? 0,
-      totalEpisodes: (raw['totalEpisodes'] as int?) ?? 24,
-      updatedAtMs: (raw['updatedAtMs'] as num?)?.toInt() ?? 0,
+      progressFraction: (_asDouble(raw['progressFraction']) ?? 0.0).clamp(
+        0.0,
+        1.0,
+      ),
+      episodesWatched: (_asInt(raw['episodesWatched']) ?? 0).clamp(0, 5000),
+      totalEpisodes: (_asInt(raw['totalEpisodes']) ?? 24).clamp(1, 5000),
+      updatedAtMs: _asInt(raw['updatedAtMs']) ?? 0,
     );
   }
 
@@ -735,10 +771,13 @@ class LibraryController extends Notifier<LibraryState> {
       episodeLabel: (raw['episodeLabel'] ?? 'Played').toString(),
       stoppedLabel: (raw['stoppedLabel'] ?? '').toString(),
       dayGroup: (raw['dayGroup'] ?? 'Today').toString(),
-      progressFraction: (raw['progressFraction'] as num?)?.toDouble() ?? 0.1,
+      progressFraction: (_asDouble(raw['progressFraction']) ?? 0.1).clamp(
+        0.0,
+        1.0,
+      ),
       accentColors: const [Color(0xFF282B36), Color(0xFF101218)],
-      posterUrl: raw['posterUrl'] as String?,
-      updatedAtMs: (raw['updatedAtMs'] as num?)?.toInt() ?? 0,
+      posterUrl: _asOptString(raw['posterUrl']),
+      updatedAtMs: _asInt(raw['updatedAtMs']) ?? 0,
     );
   }
 

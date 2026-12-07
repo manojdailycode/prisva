@@ -38,6 +38,7 @@ class _AddSourceSheetState extends ConsumerState<_AddSourceSheet> {
   final _nameController = TextEditingController();
   final _urlController = TextEditingController();
   bool _allowLocalLan = false;
+  bool _isSubmitting = false;
   String? _errorMsg;
 
   @override
@@ -163,9 +164,14 @@ class _AddSourceSheetState extends ConsumerState<_AddSourceSheet> {
               SizedBox(
                 width: double.infinity,
                 child: GlassPillButton(
-                  label: 'Validate & Add Source',
+                  label: _isSubmitting ? 'Validating…' : 'Validate & Add Source',
                   isPrimary: true,
                   onTap: () async {
+                    if (_isSubmitting) return;
+                    setState(() {
+                      _isSubmitting = true;
+                      _errorMsg = null;
+                    });
                     final err = await ref
                         .read(sourcesControllerProvider.notifier)
                         .addValidatedSource(
@@ -174,9 +180,12 @@ class _AddSourceSheetState extends ConsumerState<_AddSourceSheet> {
                           kind: _kind,
                           allowLocalNetwork: _allowLocalLan,
                         );
-                    if (!context.mounted) return;
+                    if (!mounted || !context.mounted) return;
                     if (err != null) {
-                      setState(() => _errorMsg = err);
+                      setState(() {
+                        _isSubmitting = false;
+                        _errorMsg = err;
+                      });
                     } else {
                       Navigator.of(context).pop();
                     }

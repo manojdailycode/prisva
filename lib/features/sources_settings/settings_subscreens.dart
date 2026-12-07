@@ -581,12 +581,14 @@ class _MetadataKeysScreenState extends ConsumerState<MetadataKeysScreen> {
         );
       }
       final sw = Stopwatch()..start();
-      final items = await tmdb.fetchTrendingAndUpcoming(
-        apiKey: tmdbKey,
-        proxyUrl: proxy,
-        language: creds.metadataLanguage,
-        includeAdult: creds.includeAdult,
-      );
+      final items = await tmdb
+          .fetchTrendingAndUpcoming(
+            apiKey: tmdbKey,
+            proxyUrl: proxy,
+            language: creds.metadataLanguage,
+            includeAdult: creds.includeAdult,
+          )
+          .timeout(const Duration(seconds: 7), onTimeout: () => const []);
       sw.stop();
       if (items.isEmpty) {
         return _ApiProbeResult(
@@ -611,9 +613,12 @@ class _MetadataKeysScreenState extends ConsumerState<MetadataKeysScreen> {
 
     Future<_ApiProbeResult> testAniList() async {
       final sw = Stopwatch()..start();
-      final items = await anilist.fetchTrendingAnime(
-        includeAdult: creds.includeAdult,
-      );
+      final items = await anilist
+          .fetchTrendingAnime(
+            includeAdult: creds.includeAdult,
+            proxyUrl: proxy,
+          )
+          .timeout(const Duration(seconds: 7), onTimeout: () => const []);
       sw.stop();
       if (items.isEmpty) {
         return _ApiProbeResult(

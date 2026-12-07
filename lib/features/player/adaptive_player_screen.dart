@@ -53,7 +53,8 @@ class AdaptivePlayerScreen extends ConsumerStatefulWidget {
       _AdaptivePlayerScreenState();
 }
 
-class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen> {
+class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
+    with WidgetsBindingObserver {
   late final VideoPlayerEngine _engine;
   late final LibraryController _libraryNotifier;
   StreamSubscription<PlayerPlaybackState>? _sub;
@@ -81,6 +82,7 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _enterLandscape();
     _libraryNotifier = ref.read(libraryControllerProvider.notifier);
     _engine = ref.read(videoPlayerEngineFactoryProvider)();
@@ -137,7 +139,20 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _hideHudTimer?.cancel();
+      if (_state.isPlaying) {
+        _engine.pause();
+      }
+      _flushPlaybackProgress(markFinal: false);
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _hideHudTimer?.cancel();
     _sub?.cancel();
     _restorePortrait();
@@ -146,14 +161,17 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen> {
     super.dispose();
   }
 
-  void _recordPlaybackNow() {
+  void _recordPlaybackNow() => _flushPlaybackProgress(markFinal: true);
+
+  void _flushPlaybackProgress({required bool markFinal}) {
     if (_playbackRecorded) return;
-    _playbackRecorded = true;
     final recordPos = _activeEmbedUri != null ? _embedPosition : _state.position;
     final recordDur =
         _activeEmbedUri != null && _embedDuration > Duration.zero
         ? _embedDuration
         : _state.duration;
+    if (!markFinal && recordPos <= const Duration(seconds: 5)) return;
+    if (markFinal) _playbackRecorded = true;
     _libraryNotifier.recordPlayback(
       item: widget.request.item,
       episodeLabel: widget.request.episodeLabel ?? 'Movie',

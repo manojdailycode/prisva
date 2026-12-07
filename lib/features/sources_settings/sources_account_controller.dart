@@ -143,26 +143,45 @@ class SourcesController extends Notifier<List<SourcePluginConfig>> {
     try {
       final decoded = jsonDecode(raw);
       if (decoded is! List) return const [];
-      return decoded
-          .whereType<Map<String, dynamic>>()
-          .map(
-            (m) => SourcePluginConfig(
-              id: (m['id'] ?? '').toString(),
+      final out = <SourcePluginConfig>[];
+      for (final item in decoded) {
+        if (item is! Map) continue;
+        try {
+          final m = Map<String, dynamic>.from(item);
+          final id = (m['id'] ?? '').toString();
+          final url = (m['url'] ?? '').toString();
+          if (id.isEmpty || url.isEmpty) continue;
+          final rawLatency = m['latencyMs'];
+          final latencyMs = rawLatency is num
+              ? rawLatency.toInt()
+              : (rawLatency is String ? int.tryParse(rawLatency) ?? 0 : 0);
+          final rawUpdated = m['updatedAtMs'];
+          final updatedAtMs = rawUpdated is num
+              ? rawUpdated.toInt()
+              : (rawUpdated is String ? int.tryParse(rawUpdated) ?? 0 : 0);
+          out.add(
+            SourcePluginConfig(
+              id: id,
               name: (m['name'] ?? '').toString(),
-              url: (m['url'] ?? '').toString(),
+              url: url,
               kind: SourceKind.values.firstWhere(
                 (k) => k.name == m['kind']?.toString(),
                 orElse: () => SourceKind.json,
               ),
-              isEnabled: (m['isEnabled'] as bool?) ?? true,
-              isOnline: (m['isOnline'] as bool?) ?? true,
-              latencyMs: (m['latencyMs'] as int?) ?? 0,
-              allowLocalNetwork: (m['allowLocalNetwork'] as bool?) ?? false,
-              updatedAtMs: (m['updatedAtMs'] as num?)?.toInt() ?? 0,
+              isEnabled: m['isEnabled'] is bool ? m['isEnabled'] as bool : true,
+              isOnline: m['isOnline'] is bool ? m['isOnline'] as bool : true,
+              latencyMs: latencyMs,
+              allowLocalNetwork: m['allowLocalNetwork'] is bool
+                  ? m['allowLocalNetwork'] as bool
+                  : false,
+              updatedAtMs: updatedAtMs,
             ),
-          )
-          .where((s) => s.id.isNotEmpty && s.url.isNotEmpty)
-          .toList();
+          );
+        } catch (_) {
+          // Skip tampered source entry safely.
+        }
+      }
+      return out;
     } catch (_) {
       return const [];
     }

@@ -65,7 +65,10 @@ class GlassContainer extends ConsumerWidget {
                   ),
                 ],
         ),
-        child: child,
+        child: Material(
+          type: MaterialType.transparency,
+          child: child,
+        ),
       ),
     );
 
