@@ -12,53 +12,52 @@ import 'package:prisva_app/features/notifications/release_alerts_sign_in_sheet.d
 import 'package:prisva_app/features/search/universal_search_screen.dart';
 
 void main() {
-  testWidgets(
-    'Notifications inbox filters and marks all read cleanly',
-    (tester) async {
-      SharedPreferences.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
+  testWidgets('Notifications inbox filters and marks all read cleanly', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
 
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            sharedPreferencesProvider.overrideWithValue(prefs),
-            useDemoCatalogSeedProvider.overrideWithValue(true),
-          ],
-          child: MaterialApp(
-            theme: PrisvaTokens.resolve(
-              brightness: Brightness.dark,
-              mood: PrisvaMood.platinum,
-            ).toThemeData(),
-            home: const NotificationsScreen(),
-          ),
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          useDemoCatalogSeedProvider.overrideWithValue(true),
+        ],
+        child: MaterialApp(
+          theme: PrisvaTokens.resolve(
+            brightness: Brightness.dark,
+            mood: PrisvaMood.platinum,
+          ).toThemeData(),
+          home: const NotificationsScreen(),
         ),
-      );
-      await tester.pumpAndSettle();
+      ),
+    );
+    await tester.pumpAndSettle();
 
-      expect(find.text('2 Unread'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.text('Dune: Part Three'),
-        200,
-        scrollable: find.descendant(
-          of: find.byType(CustomScrollView),
-          matching: find.byType(Scrollable),
-        ),
-      );
-      expect(find.text('Dune: Part Three'), findsOneWidget);
+    expect(find.text('2 Unread'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Dune: Part Three'),
+      200,
+      scrollable: find.descendant(
+        of: find.byType(CustomScrollView),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(find.text('Dune: Part Three'), findsOneWidget);
 
-      await tester.tap(find.text('Releases'));
-      await tester.pumpAndSettle();
-      expect(find.text('Neon Rain · 4K Director\'s Cut'), findsOneWidget);
-      expect(find.text('Dune: Part Three'), findsNothing);
+    await tester.tap(find.text('Releases'));
+    await tester.pumpAndSettle();
+    expect(find.text('Neon Rain · 4K Director\'s Cut'), findsOneWidget);
+    expect(find.text('Dune: Part Three'), findsNothing);
 
-      await tester.tap(find.text('All'));
-      await tester.pumpAndSettle();
+    await tester.tap(find.text('All'));
+    await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Mark All Read'));
-      await tester.pumpAndSettle();
-      expect(find.text('0 Unread'), findsOneWidget);
-    },
-  );
+    await tester.tap(find.text('Mark All Read'));
+    await tester.pumpAndSettle();
+    expect(find.text('0 Unread'), findsOneWidget);
+  });
 
   testWidgets(
     'Release Alerts Sign-In Half-Sheet supports cloud sign-in and device-only alert',
@@ -111,9 +110,7 @@ void main() {
         findsOneWidget,
       );
 
-      await tester.tap(
-        find.text('Remind on this device only (No Cloud Sync)'),
-      );
+      await tester.tap(find.text('Remind on this device only (No Cloud Sync)'));
       await tester.pumpAndSettle();
       expect(find.text('Get Notified on Release Day'), findsNothing);
     },
@@ -148,10 +145,7 @@ void main() {
 
       await tester.tap(find.text('Device Files'));
       await tester.pumpAndSettle();
-      expect(
-        find.text('Dune.Part.Two.2024.2160p.DV.HDR.MKV'),
-        findsOneWidget,
-      );
+      expect(find.text('Dune.Part.Two.2024.2160p.DV.HDR.MKV'), findsOneWidget);
 
       await tester.tap(find.text('All'));
       await tester.pumpAndSettle();

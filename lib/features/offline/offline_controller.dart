@@ -17,10 +17,7 @@ import 'package:prisva_app/features/library/library_controller.dart';
 import 'package:prisva_app/features/offline/local_media_parser.dart';
 
 class OfflineState {
-  const OfflineState({
-    required this.downloads,
-    required this.localFiles,
-  });
+  const OfflineState({required this.downloads, required this.localFiles});
 
   final List<DownloadTask> downloads;
   final List<LocalMediaFile> localFiles;
@@ -138,7 +135,8 @@ class OfflineController extends Notifier<OfflineState> {
             folderLabel: path,
             sizeLabel: sizeLabel,
             codecBadge: parsed.codecBadge,
-            cleanTitle: state.localFiles[existingIdx].cleanTitle ?? parsed.cleanTitle,
+            cleanTitle:
+                state.localFiles[existingIdx].cleanTitle ?? parsed.cleanTitle,
             year: state.localFiles[existingIdx].year ?? parsed.year,
             category: parsed.category,
             fileUri: fileUri ?? path,
@@ -156,10 +154,7 @@ class OfflineController extends Notifier<OfflineState> {
             fileUri: fileUri ?? path,
           );
 
-    final updated = [
-      entry,
-      ...state.localFiles.where((f) => f.id != entry.id),
-    ];
+    final updated = [entry, ...state.localFiles.where((f) => f.id != entry.id)];
     state = state.copyWith(localFiles: updated);
     _persistLocalFiles(updated);
     PrisvaLogger.log(
@@ -181,16 +176,12 @@ class OfflineController extends Notifier<OfflineState> {
         .toList();
     state = state.copyWith(localFiles: updated);
     _persistLocalFiles(updated);
-    ref.read(libraryControllerProvider.notifier).updateMediaAppearance(
-          mediaId: 'local-$fileId',
-          title: trimmed,
-        );
+    ref
+        .read(libraryControllerProvider.notifier)
+        .updateMediaAppearance(mediaId: 'local-$fileId', title: trimmed);
   }
 
-  Future<bool> rematchSingleFile(
-    String fileId, {
-    String? overrideTitle,
-  }) async {
+  Future<bool> rematchSingleFile(String fileId, {String? overrideTitle}) async {
     return _enrichLocalMetadata(fileId, overrideTitle: overrideTitle);
   }
 
@@ -289,7 +280,9 @@ class OfflineController extends Notifier<OfflineState> {
       state = state.copyWith(localFiles: updated);
       _persistLocalFiles(updated);
 
-      ref.read(libraryControllerProvider.notifier).updateMediaAppearance(
+      ref
+          .read(libraryControllerProvider.notifier)
+          .updateMediaAppearance(
             mediaId: 'local-${enriched.id}',
             title: enriched.displayTitle,
             posterUrl: enriched.backdropUrl ?? enriched.posterUrl,
@@ -326,29 +319,32 @@ class OfflineController extends Notifier<OfflineState> {
 
   void _persistLocalFiles(List<LocalMediaFile> files) {
     if (ref.read(useDemoCatalogSeedProvider)) return;
-    ref.read(sharedPreferencesProvider).setString(
-      _filesKey,
-      jsonEncode(
-        files
-            .map(
-              (f) => {
-                'id': f.id,
-                'fileName': f.fileName,
-                'folderLabel': f.folderLabel,
-                'codecBadge': f.codecBadge,
-                'sizeLabel': f.sizeLabel,
-                if (f.cleanTitle != null) 'cleanTitle': f.cleanTitle,
-                if (f.year != null) 'year': f.year,
-                'category': f.category,
-                if (f.fileUri != null) 'fileUri': f.fileUri,
-                if (f.posterUrl != null) 'posterUrl': f.posterUrl,
-                if (f.backdropUrl != null) 'backdropUrl': f.backdropUrl,
-                if (f.matchedMediaId != null) 'matchedMediaId': f.matchedMediaId,
-              },
-            )
-            .toList(),
-      ),
-    );
+    ref
+        .read(sharedPreferencesProvider)
+        .setString(
+          _filesKey,
+          jsonEncode(
+            files
+                .map(
+                  (f) => {
+                    'id': f.id,
+                    'fileName': f.fileName,
+                    'folderLabel': f.folderLabel,
+                    'codecBadge': f.codecBadge,
+                    'sizeLabel': f.sizeLabel,
+                    if (f.cleanTitle != null) 'cleanTitle': f.cleanTitle,
+                    if (f.year != null) 'year': f.year,
+                    'category': f.category,
+                    if (f.fileUri != null) 'fileUri': f.fileUri,
+                    if (f.posterUrl != null) 'posterUrl': f.posterUrl,
+                    if (f.backdropUrl != null) 'backdropUrl': f.backdropUrl,
+                    if (f.matchedMediaId != null)
+                      'matchedMediaId': f.matchedMediaId,
+                  },
+                )
+                .toList(),
+          ),
+        );
   }
 
   static List<LocalMediaFile> _decodeLocalFiles(String? raw) {
@@ -375,7 +371,9 @@ class OfflineController extends Notifier<OfflineState> {
               ? rawYear
               : (rawYear is num
                     ? rawYear.toInt()
-                    : (rawYear is String ? int.tryParse(rawYear.trim()) : null));
+                    : (rawYear is String
+                          ? int.tryParse(rawYear.trim())
+                          : null));
           files.add(
             LocalMediaFile(
               id: id,

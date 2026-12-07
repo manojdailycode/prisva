@@ -51,7 +51,8 @@ class _AddSourceSheetState extends ConsumerState<_AddSourceSheet> {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final bottomInset = MediaQuery.viewInsetsOf(context).bottom +
+    final bottomInset =
+        MediaQuery.viewInsetsOf(context).bottom +
         MediaQuery.paddingOf(context).bottom;
 
     return SafeArea(
@@ -164,7 +165,9 @@ class _AddSourceSheetState extends ConsumerState<_AddSourceSheet> {
               SizedBox(
                 width: double.infinity,
                 child: GlassPillButton(
-                  label: _isSubmitting ? 'Validating…' : 'Validate & Add Source',
+                  label: _isSubmitting
+                      ? 'Validating…'
+                      : 'Validate & Add Source',
                   isPrimary: true,
                   onTap: () async {
                     if (_isSubmitting) return;
@@ -462,7 +465,8 @@ class SourcesSettingsScreen extends ConsumerWidget {
                   icon: Icons.palette_outlined,
                   iconTint: tokens.accentPrimary,
                   title: 'Appearance & Color Mood',
-                  subtitle: '${themeState.themeMode.name} · ${themeState.mood.label}',
+                  subtitle:
+                      '${themeState.themeMode.name} · ${themeState.mood.label}',
                   onTap: () => context.push('/settings/appearance'),
                 ),
                 Divider(height: 1, indent: 60, color: tokens.borderHairline),
@@ -507,8 +511,11 @@ class SourcesSettingsScreen extends ConsumerWidget {
             child: Consumer(
               builder: (context, ref, _) {
                 final perms = ref.watch(permissionsStatusProvider).valueOrNull;
-                final allGranted = perms != null &&
-                    perms.values.every((v) => v == PrisvaPermissionAccess.granted);
+                final allGranted =
+                    perms != null &&
+                    perms.values.every(
+                      (v) => v == PrisvaPermissionAccess.granted,
+                    );
                 final permSubtitle = perms == null
                     ? 'Storage & Release Alerts (Just-in-time)'
                     : (allGranted
@@ -523,7 +530,11 @@ class SourcesSettingsScreen extends ConsumerWidget {
                       subtitle: permSubtitle,
                       onTap: () => context.push('/settings/privacy'),
                     ),
-                    Divider(height: 1, indent: 60, color: tokens.borderHairline),
+                    Divider(
+                      height: 1,
+                      indent: 60,
+                      color: tokens.borderHairline,
+                    ),
                     _SettingsNavRow(
                       icon: Icons.shield_outlined,
                       iconTint: tokens.accentPrimary,
@@ -604,10 +615,7 @@ class _SettingsNavRow extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: tokens.metaLabel,
       ),
-      trailing: Icon(
-        Icons.chevron_right_rounded,
-        color: tokens.textSecondary,
-      ),
+      trailing: Icon(Icons.chevron_right_rounded, color: tokens.textSecondary),
       onTap: onTap,
     );
   }

@@ -220,7 +220,7 @@ class MediaKitVideoPlayerEngine implements VideoPlayerEngine {
   Widget buildVideoSurface({required BoxFit fit}) {
     return Video(
       controller: _videoController,
-      controls: NoVideoControls,
+      controls: (_) => const SizedBox.shrink(),
       fit: fit,
     );
   }

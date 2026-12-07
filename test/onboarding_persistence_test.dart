@@ -55,6 +55,11 @@ void main() {
 
       expect(find.text('Welcome to Prisva'), findsNothing);
       expect(find.text('Up Next'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
     },
   );
 }

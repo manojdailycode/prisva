@@ -6,6 +6,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.0.1] - 2026-12-07
+
+### Added
+- **Jikan Anime Trailer Fallback (`AniListJikanService`):** Resolves YouTube PV/trailer IDs from Jikan `/v4/anime/{malId}/videos` and `/v4/anime/{malId}` whenever AniList omits `trailer` metadata (plus `trailerKey` extraction on Jikan fallback search/top feeds).
+- **True Landscape Trailer Fullscreen (`_FullscreenTrailerScreen`):** Added a dedicated landscape fullscreen trailer route (`DeviceOrientation.landscapeLeft`/`landscapeRight` + `SystemUiMode.immersiveSticky`, restoring `portraitUp` on dispose) and unobstructed top header controls (`Fullscreen`, `YouTube`, `Close`) with `&fs=0` in the embedded iframe.
+- **Notification Poster Artwork (`PrisvaNotificationItem` & `NotificationsScreen`):** Persisted `posterUrl` on release reminders (including Firestore sync and v2 JSON backups) and wired all notification card variants (`_RichReleaseDropCard`, `_EpisodeDropCard`, `_CompactReadCard`, `_UpcomingReminderCard`) cleanly to `PrisvaArtworkSurface`.
+- **Global Memory Leak Verification & Firebase Crashlytics:** Added `test/flutter_test_config.dart` (`leak_tracker_flutter_testing`) across the test suite and release-mode Crashlytics fatal error hooks in `PrisvaFirebaseService`.
+
+### Changed & Refactored
+- **Modular Codebase Architecture:** Decomposed all `>1,000`-line source files into cohesive `widgets/` and parser/mapper `part` files (`media_detail_screen.dart`, `settings_subscreens.dart`, `offline_screen.dart`, `adaptive_player_screen.dart`, `anilist_jikan_service.dart`, `prisva_firebase_service.dart`) and removed UI package imports from `lib/domain/` (`0` domain UI imports across `80` `lib/` files).
+- **Strict Static Analysis & Formatting:** Enabled `strict-casts`, `strict-inference`, `strict-raw-types`, `avoid_print`, `prefer_single_quotes`, `unawaited_futures`, and `use_build_context_synchronously` in `analysis_options.yaml`, formatting all `94` Dart source and test files (`69/69` tests passing).
+
+### Fixed
+- **Trailer HUD Overlap:** Removed the floating `YouTube` badge that covered YouTube's built-in settings gear inside the portrait sheet and prevented two audio streams when opening fullscreen.
+- **Empty Artwork Fallbacks:** Added backdrop fallbacks on Search Bento cards (`_GenreBentoGrid`) and `PosterGridTile` plus safe fallback metadata when opening trailers from Notifications.
+- **Lifecycle & Disposal Leaks:** Fixed `GoRouter` (`ref.onDispose(router.dispose)`), `CurvedAnimation` allocations (`CurveTween` in `app_router.dart` and `splash_screen.dart`), and `AdaptivePlayerScreen` lifecycle background pause + playback progress flush.
+- **R8 Release Minification (`proguard-rules.pro`):** Added Flutter deferred-components Play Core `-dontwarn` rules and `res/raw/keep.xml` so `flutter build apk --release` with `isMinifyEnabled = true` and `isShrinkResources = true` completes cleanly.
+
+### Security
+- **WebView Origin Allowlist (`InAppTrailerSheet`):** Added strict `NavigationDelegate.onNavigationRequest` host allowlisting (`com.prisva.cinema` and HTTPS YouTube embed hosts).
+- **Android Hardening & Clean Git Hygiene:** Removed debug-keystore signing fallback on release builds (`build.gradle.kts`), added `network_security_config.xml` (`cleartextTrafficPermitted="false"`), enforced `android:allowBackup="false"`, untracked `lib.zip`, added least-privilege `permissions:` in `ci.yml`, and enabled `--obfuscate --split-debug-info=build/symbols` in `release-apk.yml`.
+
+---
+
 ## [1.0.0] - 2026-12-06
 
 ### Added

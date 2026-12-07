@@ -30,11 +30,11 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     _scale = Tween<double>(
       begin: 0.90,
       end: 1.0,
-    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic));
+    ).chain(CurveTween(curve: Curves.easeOutCubic)).animate(_controller);
     _opacity = Tween<double>(
       begin: 0.35,
       end: 1.0,
-    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOut));
+    ).chain(CurveTween(curve: Curves.easeOut)).animate(_controller);
 
     _controller.forward();
     _bootstrapAndRoute();

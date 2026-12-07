@@ -74,6 +74,8 @@ ui-debug.log
 *.apk
 *.aab
 *.ipa
+*.zip
+build/symbols/
 .vscode/
 Thumbs.db
 desktop.ini

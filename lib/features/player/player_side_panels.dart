@@ -13,13 +13,13 @@ import 'package:prisva_app/features/player/video_player_engine.dart';
 
 enum PlayerPanelType {
   speedAspectSleep, // PS1 (Common)
-  sources,          // PS2 (Online 3)
-  audioSubsScript,  // PS3 (Movie & Series)
-  chapters,         // PS4 (Movie & Local MKV)
-  seriesEpisodes,   // PS5 (Series)
-  animeEpisodes,    // PS6 (Anime)
-  animeAudioSubs,   // PS7 (Anime)
-  localBoostSync,   // PS8 (Local MKV)
+  sources, // PS2 (Online 3)
+  audioSubsScript, // PS3 (Movie & Series)
+  chapters, // PS4 (Movie & Local MKV)
+  seriesEpisodes, // PS5 (Series)
+  animeEpisodes, // PS6 (Anime)
+  animeAudioSubs, // PS7 (Anime)
+  localBoostSync, // PS8 (Local MKV)
 }
 
 /// Right-anchored floating Liquid Glass side drawer (`PS1`–`PS8`) for Landscape HUD.
@@ -121,9 +121,7 @@ class _PlayerSidePanelState extends ConsumerState<PlayerSidePanel> {
           ),
           SizedBox(height: tokens.gutterSm),
           Expanded(
-            child: SingleChildScrollView(
-              child: _buildPanelBody(context),
-            ),
+            child: SingleChildScrollView(child: _buildPanelBody(context)),
           ),
         ],
       ),
@@ -571,48 +569,54 @@ class _PlayerSidePanelState extends ConsumerState<PlayerSidePanel> {
           ),
           SizedBox(height: tokens.gutterSm),
         ],
-        ...widget.bundle.episodes.where((e) => e.isReleased()).map(
-          (ep) => Padding(
-            padding: EdgeInsets.only(bottom: tokens.gutterXs),
-            child: Material(
-              color: tokens.surface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(tokens.radiusCard),
-                side: BorderSide(color: tokens.borderHairline),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: ListTile(
-                dense: true,
-                title: Text(
-                  'E${ep.episodeNumber.toString().padLeft(2, '0')} · ${ep.title}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: tokens.titleCard,
+        ...widget.bundle.episodes
+            .where((e) => e.isReleased())
+            .map(
+              (ep) => Padding(
+                padding: EdgeInsets.only(bottom: tokens.gutterXs),
+                child: Material(
+                  color: tokens.surface,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(tokens.radiusCard),
+                    side: BorderSide(color: tokens.borderHairline),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    dense: true,
+                    title: Text(
+                      'E${ep.episodeNumber.toString().padLeft(2, '0')} · ${ep.title}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tokens.titleCard,
+                    ),
+                    subtitle: Row(
+                      children: [
+                        Text('${ep.runtimeMinutes}m', style: tokens.badgeMicro),
+                        if (ep.isFiller) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            'FILLER',
+                            style: tokens.badgeMicro.copyWith(
+                              color: tokens.warning,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    trailing: Icon(
+                      ep.isWatched
+                          ? Icons.check_circle_rounded
+                          : Icons.play_arrow_rounded,
+                      size: 18,
+                      color: ep.isWatched
+                          ? tokens.success
+                          : tokens.accentPrimary,
+                    ),
+                    onTap: () => widget.onSeek(Duration.zero),
+                  ),
                 ),
-                subtitle: Row(
-                  children: [
-                    Text('${ep.runtimeMinutes}m', style: tokens.badgeMicro),
-                    if (ep.isFiller) ...[
-                      const SizedBox(width: 6),
-                      Text(
-                        'FILLER',
-                        style: tokens.badgeMicro.copyWith(color: tokens.warning),
-                      ),
-                    ],
-                  ],
-                ),
-                trailing: Icon(
-                  ep.isWatched
-                      ? Icons.check_circle_rounded
-                      : Icons.play_arrow_rounded,
-                  size: 18,
-                  color: ep.isWatched ? tokens.success : tokens.accentPrimary,
-                ),
-                onTap: () => widget.onSeek(Duration.zero),
               ),
             ),
-          ),
-        ),
       ],
     );
   }
@@ -833,7 +837,8 @@ class _PlayerSidePanelState extends ConsumerState<PlayerSidePanel> {
       children: [
         Expanded(child: Text(label, style: tokens.metaLabel)),
         TextButton(
-          onPressed: () => onChanged(double.parse((valueSec - 0.1).toStringAsFixed(1))),
+          onPressed: () =>
+              onChanged(double.parse((valueSec - 0.1).toStringAsFixed(1))),
           child: const Text('−0.1s'),
         ),
         Text(
@@ -841,7 +846,8 @@ class _PlayerSidePanelState extends ConsumerState<PlayerSidePanel> {
           style: tokens.titleCard,
         ),
         TextButton(
-          onPressed: () => onChanged(double.parse((valueSec + 0.1).toStringAsFixed(1))),
+          onPressed: () =>
+              onChanged(double.parse((valueSec + 0.1).toStringAsFixed(1))),
           child: const Text('+0.1s'),
         ),
       ],

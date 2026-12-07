@@ -15,10 +15,7 @@ import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
 
 class LibraryState {
-  const LibraryState({
-    required this.entries,
-    required this.history,
-  });
+  const LibraryState({required this.entries, required this.history});
 
   final List<LibraryEntry> entries;
   final List<WatchHistoryEntry> history;
@@ -102,9 +99,7 @@ class LibraryController extends Notifier<LibraryState> {
 
   void setStatus(MediaItem item, LibraryStatus status, {int? score}) {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final existingIndex = state.entries.indexWhere(
-      (e) => e.mediaId == item.id,
-    );
+    final existingIndex = state.entries.indexWhere((e) => e.mediaId == item.id);
     final updated = List<LibraryEntry>.from(state.entries);
     if (existingIndex >= 0) {
       final current = updated[existingIndex];
@@ -175,9 +170,7 @@ class LibraryController extends Notifier<LibraryState> {
   }
 
   void stepAnimeEpisodeCount(MediaItem item, int delta) {
-    final existingIndex = state.entries.indexWhere(
-      (e) => e.mediaId == item.id,
-    );
+    final existingIndex = state.entries.indexWhere((e) => e.mediaId == item.id);
     if (existingIndex < 0) {
       setStatus(item, LibraryStatus.watching);
     }
@@ -258,7 +251,9 @@ class LibraryController extends Notifier<LibraryState> {
     _persistHistory(nextHistory);
     if (_shouldSyncHistory()) {
       unawaited(
-        ref.read(firebaseSyncServiceProvider).upsertHistoryEntry(
+        ref
+            .read(firebaseSyncServiceProvider)
+            .upsertHistoryEntry(
               newEntry,
               positionMs: position.inMilliseconds,
               durationMs: duration.inMilliseconds,
@@ -298,7 +293,9 @@ class LibraryController extends Notifier<LibraryState> {
       _persistHistory(nextHistory);
       if (updatedItem != null && _shouldSyncHistory()) {
         unawaited(
-          ref.read(firebaseSyncServiceProvider).upsertHistoryEntry(updatedItem!),
+          ref
+              .read(firebaseSyncServiceProvider)
+              .upsertHistoryEntry(updatedItem!),
         );
       }
     }
@@ -421,6 +418,8 @@ class LibraryController extends Notifier<LibraryState> {
                 'subtitle': a.subtitle,
                 'timeLabel': a.timeLabel,
                 'isReminderActive': a.isReminderActive,
+                if (a.posterUrl != null && a.posterUrl!.isNotEmpty)
+                  'posterUrl': a.posterUrl,
                 'updatedAtMs': a.updatedAtMs,
               },
             )
@@ -544,6 +543,10 @@ class LibraryController extends Notifier<LibraryState> {
               isReleasedNow: false,
               category: NotificationCategory.upcoming,
               actionLabel: 'Reminder',
+              posterUrl:
+                  (raw['posterUrl']?.toString().trim().isNotEmpty == true)
+                  ? raw['posterUrl'].toString().trim()
+                  : null,
               isReminderActive: (raw['isReminderActive'] as bool?) ?? true,
               updatedAtMs: (raw['updatedAtMs'] as num?)?.toInt() ?? nowMs,
             ),
@@ -593,10 +596,7 @@ class LibraryController extends Notifier<LibraryState> {
   void _persistEntries(List<LibraryEntry> entries) {
     if (ref.read(useDemoCatalogSeedProvider)) return;
     final prefs = ref.read(sharedPreferencesProvider);
-    prefs.setString(
-      _entriesKey,
-      jsonEncode(entries.map(_entryToMap).toList()),
-    );
+    prefs.setString(_entriesKey, jsonEncode(entries.map(_entryToMap).toList()));
   }
 
   void _persistHistory(List<WatchHistoryEntry> history) {

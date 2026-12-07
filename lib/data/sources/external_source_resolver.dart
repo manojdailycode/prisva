@@ -278,8 +278,8 @@ class ExternalSourceResolver {
     required int latencyMs,
   }) {
     final rawList = data is Map<String, dynamic>
-        ? (data['streams'] as List<dynamic>? ?? const [])
-        : (data is List<dynamic> ? data : const []);
+        ? (data['streams'] as List<dynamic>? ?? const <dynamic>[])
+        : (data is List<dynamic> ? data : const <dynamic>[]);
 
     final results = <StreamCandidate>[];
     for (var i = 0; i < rawList.length; i++) {
@@ -431,8 +431,7 @@ class ExternalSourceResolver {
         if (lower.contains(tok)) score += 1;
       }
       return (entry: entry, score: score);
-    }).toList()
-      ..sort((a, b) => b.score.compareTo(a.score));
+    }).toList()..sort((a, b) => b.score.compareTo(a.score));
 
     return scored.take(12).toList().asMap().entries.map((pair) {
       final idx = pair.key;
@@ -466,14 +465,18 @@ class ExternalSourceResolver {
       r'''(?:const|let|var)\s+extraQuery\s*=\s*["']([^"']*)["']''',
     ).firstMatch(scriptText);
 
-    final baseUrl = (baseMatch?.group(1) ?? '').trim().replaceAll(RegExp(r'/+$'), '');
+    final baseUrl = (baseMatch?.group(1) ?? '').trim().replaceAll(
+      RegExp(r'/+$'),
+      '',
+    );
     final extraQuery = (extraMatch?.group(1) ?? '').trim();
 
     if (baseUrl.isNotEmpty) {
       String path = '';
       if (query.item.type == MediaType.anime && query.item.anilistId != null) {
         path = '/anilist/${query.item.anilistId}/${query.episode}';
-      } else if (query.item.type == MediaType.series && query.item.tmdbId != null) {
+      } else if (query.item.type == MediaType.series &&
+          query.item.tmdbId != null) {
         path = '/tv/${query.item.tmdbId}/${query.season}/${query.episode}';
       } else if (query.item.tmdbId != null) {
         path = '/movie/${query.item.tmdbId}';

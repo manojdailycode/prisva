@@ -12,6 +12,7 @@ import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
 import 'package:prisva_app/data/mock/mock_catalog_repository.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
 import 'package:prisva_app/features/detail/in_app_trailer_sheet.dart';
+import 'package:prisva_app/features/library/library_controller.dart';
 import 'package:prisva_app/features/notifications/notifications_controller.dart';
 import 'package:prisva_app/features/notifications/release_alerts_sign_in_sheet.dart';
 
@@ -30,12 +31,30 @@ class NotificationsScreen extends ConsumerWidget {
         (useDemoSeed
             ? ref.watch(mockCatalogRepositoryProvider).fetchCatalog()
             : const <MediaItem>[]);
+    final libraryEntries = ref.watch(libraryControllerProvider).entries;
+    final mediaById = <String, MediaItem>{
+      for (final e in libraryEntries) e.mediaId: e.item,
+      for (final m in catalog) m.id: m,
+    };
+    String? resolveArtwork(
+      PrisvaNotificationItem item, {
+      bool preferBackdrop = false,
+    }) {
+      final matched = mediaById[item.mediaId];
+      if (preferBackdrop) {
+        return matched?.backdropUrl ?? matched?.posterUrl ?? item.posterUrl;
+      }
+      return matched?.posterUrl ?? matched?.backdropUrl ?? item.posterUrl;
+    }
+
     final ambientBottom = MediaQuery.paddingOf(context).bottom;
 
     final visible = state.filteredItems();
     final unreadItems = visible.where((i) => i.isUnread).toList();
     final readItems = visible
-        .where((i) => !i.isUnread && i.category != NotificationCategory.upcoming)
+        .where(
+          (i) => !i.isUnread && i.category != NotificationCategory.upcoming,
+        )
         .toList();
     final upcomingItems = visible
         .where((i) => i.category == NotificationCategory.upcoming)
@@ -110,23 +129,35 @@ class NotificationsScreen extends ConsumerWidget {
                           ...unreadItems.map(
                             (item) => Padding(
                               padding: EdgeInsets.only(bottom: tokens.gutterMd),
-                              child: item.category ==
-                                      NotificationCategory.releases
+                              child:
+                                  item.category == NotificationCategory.releases
                                   ? _RichReleaseDropCard(
                                       item: item,
+                                      imageUrl: resolveArtwork(
+                                        item,
+                                        preferBackdrop: true,
+                                      ),
                                       onPrimaryTap: () {
                                         controller.markRead(item.id);
                                         context.push('/detail/${item.mediaId}');
                                       },
                                       onTrailerTap: () {
                                         controller.markRead(item.id);
-                                        final matched = catalog
-                                            .cast<MediaItem?>()
-                                            .firstWhere(
-                                              (m) => m?.id == item.mediaId,
-                                              orElse: () => null,
-                                            ) ??
-                                            catalog.first;
+                                        final matched =
+                                            mediaById[item.mediaId] ??
+                                            MediaItem(
+                                              id: item.mediaId,
+                                              title: item.title,
+                                              type: MediaType.movie,
+                                              year: DateTime.now().year,
+                                              rating: 0,
+                                              genres: const [],
+                                              qualityBadge: 'HD',
+                                              durationLabel: 'Preview',
+                                              accentColors: item.accentColors,
+                                              posterUrl: item.posterUrl,
+                                              backdropUrl: item.posterUrl,
+                                            );
                                         showInAppTrailerSheet(
                                           context,
                                           item: matched,
@@ -138,6 +169,7 @@ class NotificationsScreen extends ConsumerWidget {
                                     )
                                   : _EpisodeDropCard(
                                       item: item,
+                                      imageUrl: resolveArtwork(item),
                                       onPlayTap: () {
                                         controller.markRead(item.id);
                                         context.push('/detail/${item.mediaId}');
@@ -200,6 +232,10 @@ class NotificationsScreen extends ConsumerWidget {
                                 ),
                                 child: _CompactReadCard(
                                   item: item,
+                                  imageUrl: resolveArtwork(
+                                    item,
+                                    preferBackdrop: true,
+                                  ),
                                   onTap: () =>
                                       context.push('/detail/${item.mediaId}'),
                                 ),
@@ -215,28 +251,24 @@ class NotificationsScreen extends ConsumerWidget {
                           ),
                           SizedBox(height: tokens.gutterMd),
                           ...upcomingItems.map((item) {
-                            final matchedMedia = catalog
-                                .cast<MediaItem?>()
-                                .firstWhere(
-                                  (m) => m?.id == item.mediaId,
-                                  orElse: () => null,
-                                );
+                            final matchedMedia = mediaById[item.mediaId];
                             final subtitleText =
                                 matchedMedia != null &&
-                                        matchedMedia.isUpcoming()
-                                    ? 'Releases ${matchedMedia.formattedReleaseBadge()} (In ${matchedMedia.daysUntilRelease()} days)'
-                                    : item.subtitle;
+                                    matchedMedia.isUpcoming()
+                                ? 'Releases ${matchedMedia.formattedReleaseBadge()} (In ${matchedMedia.daysUntilRelease()} days)'
+                                : item.subtitle;
 
                             return Padding(
                               padding: EdgeInsets.only(bottom: tokens.gutterMd),
                               child: _UpcomingReminderCard(
                                 item: item,
+                                imageUrl: resolveArtwork(item),
                                 subtitleText: subtitleText,
                                 onToggle: () async {
                                   if (!item.isReminderActive &&
                                       !state.cloudAlertsSignedIn &&
                                       matchedMedia != null) {
-                                    showReleaseAlertsSignInSheet(
+                                    await showReleaseAlertsSignInSheet(
                                       context,
                                       item: matchedMedia,
                                     );
@@ -466,11 +498,13 @@ class _NotificationsHeader extends StatelessWidget {
 class _RichReleaseDropCard extends StatelessWidget {
   const _RichReleaseDropCard({
     required this.item,
+    this.imageUrl,
     required this.onPrimaryTap,
     required this.onTrailerTap,
   });
 
   final PrisvaNotificationItem item;
+  final String? imageUrl;
   final VoidCallback onPrimaryTap;
   final VoidCallback onTrailerTap;
 
@@ -497,6 +531,7 @@ class _RichReleaseDropCard extends StatelessWidget {
                   PrisvaArtworkSurface(
                     colors: item.accentColors,
                     title: item.title,
+                    imageUrl: imageUrl,
                     icon: Icons.local_movies_outlined,
                   ),
                   Positioned(
@@ -608,9 +643,14 @@ class _RichReleaseDropCard extends StatelessWidget {
 }
 
 class _EpisodeDropCard extends StatelessWidget {
-  const _EpisodeDropCard({required this.item, required this.onPlayTap});
+  const _EpisodeDropCard({
+    required this.item,
+    this.imageUrl,
+    required this.onPlayTap,
+  });
 
   final PrisvaNotificationItem item;
+  final String? imageUrl;
   final VoidCallback onPlayTap;
 
   @override
@@ -634,6 +674,9 @@ class _EpisodeDropCard extends StatelessWidget {
               child: PrisvaArtworkSurface(
                 colors: item.accentColors,
                 title: item.title,
+                imageUrl: imageUrl,
+                memCacheWidth: 240,
+                showVignette: false,
                 icon: Icons.auto_awesome_outlined,
               ),
             ),
@@ -692,9 +735,14 @@ class _EpisodeDropCard extends StatelessWidget {
 }
 
 class _CompactReadCard extends StatelessWidget {
-  const _CompactReadCard({required this.item, required this.onTap});
+  const _CompactReadCard({
+    required this.item,
+    this.imageUrl,
+    required this.onTap,
+  });
 
   final PrisvaNotificationItem item;
+  final String? imageUrl;
   final VoidCallback onTap;
 
   @override
@@ -721,6 +769,9 @@ class _CompactReadCard extends StatelessWidget {
                   child: PrisvaArtworkSurface(
                     colors: item.accentColors,
                     title: item.title,
+                    imageUrl: imageUrl,
+                    memCacheWidth: 280,
+                    showVignette: false,
                     icon: Icons.tv_rounded,
                   ),
                 ),
@@ -752,11 +803,13 @@ class _CompactReadCard extends StatelessWidget {
 class _UpcomingReminderCard extends StatelessWidget {
   const _UpcomingReminderCard({
     required this.item,
+    this.imageUrl,
     required this.subtitleText,
     required this.onToggle,
   });
 
   final PrisvaNotificationItem item;
+  final String? imageUrl;
   final String subtitleText;
   final VoidCallback onToggle;
 
@@ -782,6 +835,9 @@ class _UpcomingReminderCard extends StatelessWidget {
               child: PrisvaArtworkSurface(
                 colors: item.accentColors,
                 title: item.title,
+                imageUrl: imageUrl,
+                memCacheWidth: 220,
+                showVignette: false,
                 icon: Icons.event_outlined,
               ),
             ),

@@ -109,10 +109,7 @@ class ResilientDioClient {
   }) {
     return _dio.getUri<List<int>>(
       url,
-      options: Options(
-        responseType: ResponseType.bytes,
-        headers: headers,
-      ),
+      options: Options(responseType: ResponseType.bytes, headers: headers),
     );
   }
 

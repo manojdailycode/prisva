@@ -345,12 +345,12 @@
         }
 
         const dateStr = data.published_at ? new Date(data.published_at).toLocaleDateString() : '';
-        metaEl.textContent = `${data.tag_name || 'v1.0.0'}${dateStr ? ' · Published ' + dateStr : ''} · Package com.prisva.cinema`;
+        metaEl.textContent = `${data.tag_name || 'v1.0.1'}${dateStr ? ' · Published ' + dateStr : ''} · Package com.prisva.cinema`;
         if (data.body && data.body.trim()) {
           notesEl.textContent = data.body.trim();
         }
       } catch (_) {
-        metaEl.textContent = 'v1.0.0 · Package com.prisva.cinema · Direct APK downloads host on GitHub Releases';
+        metaEl.textContent = 'v1.0.1 · Package com.prisva.cinema · Direct APK downloads host on GitHub Releases';
       }
     }
 

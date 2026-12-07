@@ -207,19 +207,21 @@ final mediaDetailProvider = FutureProvider.family<MediaDetailBundle, String>((
   );
 });
 
-final collectionDetailProvider =
-    FutureProvider.family<CollectionDetail?, int>((ref, collectionId) async {
-      final creds = ref.watch(metadataCredentialsProvider);
-      if (!creds.hasTmdbKey) return null;
-      return ref
-          .read(tmdbMetadataServiceProvider)
-          .fetchCollectionDetail(
-            collectionId: collectionId,
-            apiKey: creds.tmdbApiKey,
-            proxyUrl: creds.tmdbProxyUrl,
-            language: creds.metadataLanguage,
-          );
-    });
+final collectionDetailProvider = FutureProvider.family<CollectionDetail?, int>((
+  ref,
+  collectionId,
+) async {
+  final creds = ref.watch(metadataCredentialsProvider);
+  if (!creds.hasTmdbKey) return null;
+  return ref
+      .read(tmdbMetadataServiceProvider)
+      .fetchCollectionDetail(
+        collectionId: collectionId,
+        apiKey: creds.tmdbApiKey,
+        proxyUrl: creds.tmdbProxyUrl,
+        language: creds.metadataLanguage,
+      );
+});
 
 final seriesSeasonEpisodesProvider =
     FutureProvider.family<List<EpisodeItem>, ({int tmdbId, int season})>((
@@ -319,11 +321,8 @@ final voiceActorDetailProvider =
     });
 
 /// Live TMDB/AniList genre preset discover for Search Bento cards (`Sci-Fi`, `Thriller`, `4K HDR`).
-final liveGenreDiscoveryProvider =
-    FutureProvider.autoDispose.family<List<MediaItem>, String>((
-      ref,
-      preset,
-    ) async {
+final liveGenreDiscoveryProvider = FutureProvider.autoDispose
+    .family<List<MediaItem>, String>((ref, preset) async {
       final key = preset.trim();
       if (key.isEmpty) return const [];
       final creds = ref.watch(metadataCredentialsProvider);
@@ -340,7 +339,10 @@ final liveGenreDiscoveryProvider =
                     language: creds.metadataLanguage,
                     includeAdult: creds.includeAdult,
                   )
-                  .timeout(const Duration(seconds: 6), onTimeout: () => const [])
+                  .timeout(
+                    const Duration(seconds: 6),
+                    onTimeout: () => const [],
+                  )
             : Future.value(const <MediaItem>[]),
         if (key.toLowerCase().contains('sci-fi') ||
             key.toLowerCase().contains('action') ||
@@ -365,11 +367,8 @@ final liveGenreDiscoveryProvider =
     });
 
 /// Real-time remote multi-search across TMDB (Direct/DoH/Proxy) + AniList.
-final liveRemoteSearchProvider =
-    FutureProvider.autoDispose.family<List<MediaItem>, String>((
-      ref,
-      rawQuery,
-    ) async {
+final liveRemoteSearchProvider = FutureProvider.autoDispose
+    .family<List<MediaItem>, String>((ref, rawQuery) async {
       final query = rawQuery.trim();
       if (query.length < 2) return const [];
 
@@ -387,38 +386,41 @@ final liveRemoteSearchProvider =
       await debounce.future;
       if (cancelled) return const [];
 
-  final creds = ref.watch(metadataCredentialsProvider);
-  final tmdb = ref.read(tmdbMetadataServiceProvider);
-  final anilist = ref.read(anilistJikanServiceProvider);
+      final creds = ref.watch(metadataCredentialsProvider);
+      final tmdb = ref.read(tmdbMetadataServiceProvider);
+      final anilist = ref.read(anilistJikanServiceProvider);
 
-  final results = await Future.wait([
-    creds.hasTmdbKey
-        ? tmdb
-            .searchMulti(
-              query: query,
-              apiKey: creds.tmdbApiKey,
-              proxyUrl: creds.tmdbProxyUrl,
-              language: creds.metadataLanguage,
+      final results = await Future.wait([
+        creds.hasTmdbKey
+            ? tmdb
+                  .searchMulti(
+                    query: query,
+                    apiKey: creds.tmdbApiKey,
+                    proxyUrl: creds.tmdbProxyUrl,
+                    language: creds.metadataLanguage,
+                    includeAdult: creds.includeAdult,
+                  )
+                  .timeout(
+                    const Duration(seconds: 6),
+                    onTimeout: () => const [],
+                  )
+            : Future.value(const <MediaItem>[]),
+        anilist
+            .searchAnime(
+              query,
               includeAdult: creds.includeAdult,
+              proxyUrl: creds.tmdbProxyUrl,
             )
-            .timeout(const Duration(seconds: 6), onTimeout: () => const [])
-        : Future.value(const <MediaItem>[]),
-    anilist
-        .searchAnime(
-          query,
-          includeAdult: creds.includeAdult,
-          proxyUrl: creds.tmdbProxyUrl,
-        )
-        .timeout(const Duration(seconds: 6), onTimeout: () => const []),
-  ]);
+            .timeout(const Duration(seconds: 6), onTimeout: () => const []),
+      ]);
 
-  final merged = <MediaItem>[];
-  final seen = <String>{};
-  for (final item in [...results[0], ...results[1]]) {
-    if (seen.add(item.id)) merged.add(item);
-  }
-  return merged;
-});
+      final merged = <MediaItem>[];
+      final seen = <String>{};
+      for (final item in [...results[0], ...results[1]]) {
+        if (seen.add(item.id)) merged.add(item);
+      }
+      return merged;
+    });
 
 MediaItem _stubFromMediaId(String mediaId, MockCatalogRepository? mockRepo) {
   if (mediaId.startsWith('al-')) {

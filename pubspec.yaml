@@ -1,7 +1,7 @@
 name: prisva_app
 description: "Prisva — Universal Liquid Glass Media & Cinema Player"
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ^3.10.0
@@ -31,12 +31,14 @@ dependencies:
   cloud_firestore: ^7.2.0
   google_sign_in: ^7.2.0
   firebase_crashlytics: ^6.1.0
+  meta: ^1.16.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
   flutter_launcher_icons: ^0.14.4
+  leak_tracker_flutter_testing: ^3.0.10
 
 flutter_launcher_icons:
   android: true

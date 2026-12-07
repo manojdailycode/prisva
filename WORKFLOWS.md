@@ -104,20 +104,21 @@ flowchart TD
    * Strips HTML tags from third-party API synopses & bios
    * Validates YouTube IDs against `^[A-Za-z0-9_-]{11}$`
    * Redacts `api_key`, `token`, `secret`, `Bearer` headers in logs
-   * Android manifest enforces `android:usesCleartextTraffic="false"`
+   * Android manifest enforces `android:usesCleartextTraffic="false"`, `android:allowBackup="false"`, and `android:networkSecurityConfig="@xml/network_security_config"`, while both WebView players enforce `NavigationDelegate.onNavigationRequest` allowlists.
 
 ---
 
 ## 6. Developer Verification & Release Pipeline
 
 ```powershell
-# 1. Static Analysis (zero issues required)
+# 1. Code Formatting & Strict Static Analysis (zero issues required)
+dart format --output=none --set-exit-if-changed lib test
 flutter analyze
 
-# 2. Automated Test Suite (responsive overflow, contrast, security, persistence, player HUD)
+# 2. Automated Test Suite with Global Leak Tracking (69 tests passing)
 flutter test
 
-# 3. Build Cleanly Named Debug / Release APK
-flutter build apk --debug
-# -> outputs: build/app/outputs/flutter-apk/Prisva-v1.0.0-debug.apk
+# 3. Build Cleanly Named Obfuscated + R8-Shrunk Release APK
+flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols
+# -> outputs: build/app/outputs/flutter-apk/Prisva-v1.0.1-release.apk (plus split-ABI APKs)
 ```

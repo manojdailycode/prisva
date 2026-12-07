@@ -20,52 +20,64 @@ import 'package:prisva_app/features/sources_settings/settings_subscreens.dart';
 import 'package:prisva_app/features/sources_settings/sources_account_controller.dart';
 
 void main() {
-  test('Security Guard blocks SSRF, XSS, invalid keys, and redacts secrets', () {
-    expect(
-      PrisvaSecurityGuard.validateExternalUrl('http://127.0.0.1:8080'),
-      isNull,
-    );
-    expect(
-      PrisvaSecurityGuard.validateExternalUrl('http://169.254.169.254/latest'),
-      isNull,
-    );
-    expect(
-      PrisvaSecurityGuard.validateExternalUrl('javascript:alert(1)'),
-      isNull,
-    );
-    expect(
-      PrisvaSecurityGuard.validateExternalUrl('https://my-worker.workers.dev'),
-      isNotNull,
-    );
-    expect(
-      PrisvaSecurityGuard.validateExternalUrl(
-        'http://192.168.1.50:8096',
-        allowLocalNetwork: true,
-      ),
-      isNotNull,
-    );
-    expect(
-      PrisvaSecurityGuard.sanitizeText('<script>evil()</script>Hello <b>Prisva</b>'),
-      'Hello Prisva',
-    );
-    expect(
-      PrisvaSecurityGuard.redactSecrets('GET /3/movie?api_key=abc123456'),
-      'GET /3/movie?api_key=[REDACTED]',
-    );
-    expect(PrisvaSecurityGuard.sanitizeYouTubeId('Way9Dexny3w'), 'Way9Dexny3w');
-    expect(
-      PrisvaSecurityGuard.sanitizeYouTubeId('https://youtu.be/Way9Dexny3w'),
-      'Way9Dexny3w',
-    );
-    expect(PrisvaSecurityGuard.sanitizeYouTubeId('javascript:bad'), isNull);
-    expect(
-      PrisvaSecurityGuard.isValidTmdbCredential(
-        '0123456789abcdef0123456789abcdef',
-      ),
-      isTrue,
-    );
-    expect(PrisvaSecurityGuard.isValidTmdbCredential('bad-key'), isFalse);
-  });
+  test(
+    'Security Guard blocks SSRF, XSS, invalid keys, and redacts secrets',
+    () {
+      expect(
+        PrisvaSecurityGuard.validateExternalUrl('http://127.0.0.1:8080'),
+        isNull,
+      );
+      expect(
+        PrisvaSecurityGuard.validateExternalUrl(
+          'http://169.254.169.254/latest',
+        ),
+        isNull,
+      );
+      expect(
+        PrisvaSecurityGuard.validateExternalUrl('javascript:alert(1)'),
+        isNull,
+      );
+      expect(
+        PrisvaSecurityGuard.validateExternalUrl(
+          'https://my-worker.workers.dev',
+        ),
+        isNotNull,
+      );
+      expect(
+        PrisvaSecurityGuard.validateExternalUrl(
+          'http://192.168.1.50:8096',
+          allowLocalNetwork: true,
+        ),
+        isNotNull,
+      );
+      expect(
+        PrisvaSecurityGuard.sanitizeText(
+          '<script>evil()</script>Hello <b>Prisva</b>',
+        ),
+        'Hello Prisva',
+      );
+      expect(
+        PrisvaSecurityGuard.redactSecrets('GET /3/movie?api_key=abc123456'),
+        'GET /3/movie?api_key=[REDACTED]',
+      );
+      expect(
+        PrisvaSecurityGuard.sanitizeYouTubeId('Way9Dexny3w'),
+        'Way9Dexny3w',
+      );
+      expect(
+        PrisvaSecurityGuard.sanitizeYouTubeId('https://youtu.be/Way9Dexny3w'),
+        'Way9Dexny3w',
+      );
+      expect(PrisvaSecurityGuard.sanitizeYouTubeId('javascript:bad'), isNull);
+      expect(
+        PrisvaSecurityGuard.isValidTmdbCredential(
+          '0123456789abcdef0123456789abcdef',
+        ),
+        isTrue,
+      );
+      expect(PrisvaSecurityGuard.isValidTmdbCredential('bad-key'), isFalse);
+    },
+  );
 
   testWidgets(
     'Unreleased Movie Detail hides Play/Download and Anime Detail switches tabs cleanly',
@@ -198,8 +210,9 @@ void main() {
       );
       addTearDown(container.dispose);
 
-      final jsonBackup =
-          container.read(libraryControllerProvider.notifier).exportBackupJson();
+      final jsonBackup = container
+          .read(libraryControllerProvider.notifier)
+          .exportBackupJson();
       expect(jsonBackup.contains('"app": "Prisva"'), isTrue);
       expect(
         container

@@ -11,7 +11,7 @@
   <img alt="Flutter" src="https://img.shields.io/badge/Flutter-3.x_%2F_Dart_%5E3.10-2C2C2E?style=for-the-badge&logo=flutter&logoColor=white" />
   <img alt="State" src="https://img.shields.io/badge/State-Riverpod_%2B_GoRouter-7C5515?style=for-the-badge" />
   <img alt="Playback" src="https://img.shields.io/badge/Engine-media__kit_(libmpv)-047857?style=for-the-badge" />
-  <img alt="Tests" src="https://img.shields.io/badge/Tests-33_Passing-C81E45?style=for-the-badge" />
+  <img alt="Tests" src="https://img.shields.io/badge/Tests-69_Passing-C81E45?style=for-the-badge" />
 </p>
 
 <br/>
@@ -66,7 +66,7 @@ Prisva combines **Apple TV+ / Infuse 8 polish**, **zero-clutter anime & cinema t
 
 ---
 
-## Project Architecture (`lib/` — 51 Dart Files)
+## Project Architecture (`lib/` — 80 Dart Files)
 
 ```text
 prisva_app/
@@ -100,7 +100,7 @@ prisva_app/
 │       ├── offline/                       # Local Device Cinema (.mkv/.mp4 picker) & Offline Queue
 │       ├── player/                        # Dark-Locked AdaptivePlayerScreen (media_kit) + PS1-PS8 Drawers
 │       └── sources_settings/              # Sources Hub (swipe-delete, reorder), Auth Sync & Live Diagnostics
-├── test/                                  # 7 test suites (33 automated tests passing)
+├── test/                                  # 14 test files (flutter_test_config + 69 tests passing)
 ├── assets/
 │   ├── icon/                              # App launcher foreground, background, iOS & monochrome icons
 │   └── media/                             # README & documentation showcase PNGs
@@ -126,13 +126,14 @@ prisva_app/
 # 1. Install dependencies
 flutter pub get
 
-# 2. Static analysis & full test suite (0 issues, 33/33 tests passing)
+# 2. Static analysis & full test suite (0 issues, 69/69 tests passing)
+dart format --output=none --set-exit-if-changed lib test
 flutter analyze
 flutter test
 
-# 3. Build cleanly named APK
-flutter build apk --debug
-# -> Outputs: build/app/outputs/flutter-apk/Prisva-v1.0.0-debug.apk
+# 3. Build cleanly named APK (Obfuscated + R8 Shrunk)
+flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols
+# -> Outputs: build/app/outputs/flutter-apk/Prisva-v1.0.1-release.apk
 ```
 
 ### Live Metadata Setup (Inside App)
@@ -144,4 +145,4 @@ flutter build apk --debug
 ## Documentation Inside This Repo
 
 * **[Engineering Workflows (`WORKFLOWS.md`)](WORKFLOWS.md)** — Detailed Mermaid diagrams for Cold Boot, DoH Resolution, Adaptive Light/Dark/Player HUD Theming, Release-Date Guards, Persistence & Security.
-* **[Changelog (`CHANGELOG.md`)](CHANGELOG.md)** — Full v1.0.0 feature, bug-fix, and security hardening log.
+* **[Changelog (`CHANGELOG.md`)](CHANGELOG.md)** — Full v1.0.1 & v1.0.0 feature, bug-fix, and security hardening log.

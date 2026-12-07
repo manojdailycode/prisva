@@ -400,7 +400,8 @@ class _AccountCloudSyncScreenState
         .watch(notificationsControllerProvider)
         .items
         .where(
-          (i) => i.category == NotificationCategory.upcoming && i.isReminderActive,
+          (i) =>
+              i.category == NotificationCategory.upcoming && i.isReminderActive,
         )
         .length;
     final anilist = ref.watch(anilistAccountControllerProvider);
@@ -447,7 +448,9 @@ class _AccountCloudSyncScreenState
                     children: [
                       Text(account.displayName, style: tokens.titleCard),
                       Text(
-                        account.email.isEmpty ? 'Prisva Account' : account.email,
+                        account.email.isEmpty
+                            ? 'Prisva Account'
+                            : account.email,
                         style: tokens.metaLabel.copyWith(
                           color: tokens.textSecondary,
                         ),
@@ -599,7 +602,10 @@ class _AccountCloudSyncScreenState
                     Icons.backup_outlined,
                     color: tokens.accentPrimary,
                   ),
-                  title: Text('Backup & Restore (.json)', style: tokens.titleCard),
+                  title: Text(
+                    'Backup & Restore (.json)',
+                    style: tokens.titleCard,
+                  ),
                   subtitle: Text(
                     'Export or import local library & watch history',
                     style: tokens.metaLabel,
@@ -656,10 +662,7 @@ class _AccountCloudSyncScreenState
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(
-              'Delete',
-              style: TextStyle(color: tokens.danger),
-            ),
+            child: Text('Delete', style: TextStyle(color: tokens.danger)),
           ),
         ],
       ),
@@ -758,7 +761,10 @@ class _AniListConnectSheetState extends ConsumerState<_AniListConnectSheet> {
               Row(
                 children: [
                   Expanded(
-                    child: Text('AniList Account Sync', style: tokens.titleSection),
+                    child: Text(
+                      'AniList Account Sync',
+                      style: tokens.titleSection,
+                    ),
                   ),
                   GlassCircleButton(
                     size: 36,

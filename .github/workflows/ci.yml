@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -22,7 +25,8 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Analyze & Test
+      - name: Format, Analyze & Test
         run: |
+          dart format --output=none --set-exit-if-changed lib test
           flutter analyze
           flutter test

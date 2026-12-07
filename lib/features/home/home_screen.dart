@@ -129,7 +129,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           PrisvaArtworkSurface(
                             colors: heroItem.accentColors,
                             title: heroItem.title,
-                            imageUrl: heroItem.backdropUrl ?? heroItem.posterUrl,
+                            imageUrl:
+                                heroItem.backdropUrl ?? heroItem.posterUrl,
                             memCacheWidth: 1280,
                             showVignette: false,
                             icon: heroItem.type == MediaType.anime
@@ -142,10 +143,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               gradient: LinearGradient(
                                 begin: Alignment.topLeft,
                                 end: Alignment.bottomRight,
-                                colors: [
-                                  tokens.surfaceElevated,
-                                  tokens.canvas,
-                                ],
+                                colors: [tokens.surfaceElevated, tokens.canvas],
                               ),
                             ),
                           ),
@@ -240,8 +238,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 ),
                                 onSelected: (mode) {
                                   ref
-                                      .read(homeModeFilterProvider.notifier)
-                                      .state = mode;
+                                          .read(homeModeFilterProvider.notifier)
+                                          .state =
+                                      mode;
                                   setState(() => _categoryExpanded = false);
                                 },
                               ),
@@ -383,7 +382,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
                 if (catalogAsync.isLoading && allItems.isEmpty)
                   SliverPadding(
-                    padding: EdgeInsets.symmetric(vertical: tokens.gutterXl * 2),
+                    padding: EdgeInsets.symmetric(
+                      vertical: tokens.gutterXl * 2,
+                    ),
                     sliver: SliverToBoxAdapter(
                       child: Center(
                         child: CircularProgressIndicator(
@@ -587,8 +588,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     if (item.backdropUrl != null && item.backdropUrl!.isNotEmpty) {
       score += 4.0;
     }
-    if (!includeAdult &&
-        item.genres.any((g) => g.toLowerCase() == 'ecchi')) {
+    if (!includeAdult && item.genres.any((g) => g.toLowerCase() == 'ecchi')) {
       score -= 8.0;
     }
     if (item.rating > 0 && item.rating < 6.5) {

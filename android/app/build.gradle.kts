@@ -56,10 +56,14 @@ android {
 
     buildTypes {
         release {
-            signingConfig = if (keystorePropertiesFile.exists()) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            if (keystorePropertiesFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
             }
         }
     }
@@ -82,7 +86,7 @@ flutter {
 
 // Also export cleanly named Prisva-v<version>-<type>.apk alongside Flutter's standard APK.
 afterEvaluate {
-    val version = android.defaultConfig.versionName ?: "1.0.0"
+    val version = android.defaultConfig.versionName ?: "1.0.1"
     val apkDir = layout.buildDirectory.dir("outputs/flutter-apk")
     listOf("Debug" to "debug", "Release" to "release").forEach { (cap, lower) ->
         tasks.findByName("assemble$cap")?.doLast {

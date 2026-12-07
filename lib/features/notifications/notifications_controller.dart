@@ -95,29 +95,33 @@ class NotificationsController extends Notifier<NotificationsState> {
 
   void _persist(List<PrisvaNotificationItem> list) {
     if (ref.read(useDemoCatalogSeedProvider)) return;
-    ref.read(sharedPreferencesProvider).setString(
-      _itemsKey,
-      jsonEncode(
-        list
-            .map(
-              (n) => {
-                'id': n.id,
-                'mediaId': n.mediaId,
-                'title': n.title,
-                'subtitle': n.subtitle,
-                'timeLabel': n.timeLabel,
-                'isUnread': n.isUnread,
-                'isReleasedNow': n.isReleasedNow,
-                'category': n.category.name,
-                'actionLabel': n.actionLabel,
-                'hasTrailer': n.hasTrailer,
-                'isReminderActive': n.isReminderActive,
-                'updatedAtMs': n.updatedAtMs,
-              },
-            )
-            .toList(),
-      ),
-    );
+    ref
+        .read(sharedPreferencesProvider)
+        .setString(
+          _itemsKey,
+          jsonEncode(
+            list
+                .map(
+                  (n) => {
+                    'id': n.id,
+                    'mediaId': n.mediaId,
+                    'title': n.title,
+                    'subtitle': n.subtitle,
+                    'timeLabel': n.timeLabel,
+                    'isUnread': n.isUnread,
+                    'isReleasedNow': n.isReleasedNow,
+                    'category': n.category.name,
+                    'actionLabel': n.actionLabel,
+                    'hasTrailer': n.hasTrailer,
+                    'isReminderActive': n.isReminderActive,
+                    if (n.posterUrl != null && n.posterUrl!.isNotEmpty)
+                      'posterUrl': n.posterUrl,
+                    'updatedAtMs': n.updatedAtMs,
+                  },
+                )
+                .toList(),
+          ),
+        );
   }
 
   static List<PrisvaNotificationItem> _decodeItems(String? raw) {
@@ -143,6 +147,9 @@ class NotificationsController extends Notifier<NotificationsState> {
               actionLabel: (m['actionLabel'] ?? 'Watch').toString(),
               hasTrailer: (m['hasTrailer'] as bool?) ?? false,
               isReminderActive: (m['isReminderActive'] as bool?) ?? true,
+              posterUrl: (m['posterUrl'] as String?)?.trim().isNotEmpty == true
+                  ? (m['posterUrl'] as String).trim()
+                  : null,
               accentColors: const [Color(0xFF202B38), Color(0xFF101319)],
               updatedAtMs: (m['updatedAtMs'] as num?)?.toInt() ?? 0,
             ),
@@ -170,9 +177,8 @@ class NotificationsController extends Notifier<NotificationsState> {
   void markRead(String notificationId) {
     final next = state.items
         .map(
-          (item) => item.id == notificationId
-              ? item.copyWith(isUnread: false)
-              : item,
+          (item) =>
+              item.id == notificationId ? item.copyWith(isUnread: false) : item,
         )
         .toList();
     state = state.copyWith(items: next);
@@ -210,9 +216,11 @@ class NotificationsController extends Notifier<NotificationsState> {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final updated = List<PrisvaNotificationItem>.from(state.items);
     late final PrisvaNotificationItem savedAlert;
+    final resolvedPoster = item.posterUrl ?? item.backdropUrl;
     if (existingIdx >= 0) {
       savedAlert = updated[existingIdx].copyWith(
         isReminderActive: true,
+        posterUrl: resolvedPoster,
         subtitle:
             'Releases ${item.formattedReleaseBadge()} (${withCloudSync ? 'Cloud Sync' : 'Device Only'})',
         updatedAtMs: nowMs,
@@ -231,6 +239,7 @@ class NotificationsController extends Notifier<NotificationsState> {
         category: NotificationCategory.upcoming,
         actionLabel: 'Reminder',
         isReminderActive: true,
+        posterUrl: resolvedPoster,
         accentColors: item.accentColors,
         updatedAtMs: nowMs,
       );

@@ -30,7 +30,8 @@ class DohResolver {
   /// onto any [HttpClient] (used by both [ResilientDioClient] and image caches).
   static HttpClient configureHttpClient(HttpClient client) {
     client.connectionTimeout = const Duration(seconds: 7);
-    client.connectionFactory = (Uri uri, String? proxyHost, int? proxyPort) async {
+    client
+        .connectionFactory = (Uri uri, String? proxyHost, int? proxyPort) async {
       final host = uri.host;
       String? targetIp;
       if (proxyHost == null && uri.scheme == 'https' && shouldUseDoh(host)) {

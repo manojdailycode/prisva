@@ -7,8 +7,7 @@ import 'package:prisva_app/core/security/prisva_security_guard.dart';
 import 'package:prisva_app/core/security/secure_vault_service.dart';
 import 'package:prisva_app/core/theme/theme_controller.dart';
 
-class MetadataCredentialsController
-    extends Notifier<MetadataCredentialsState> {
+class MetadataCredentialsController extends Notifier<MetadataCredentialsState> {
   static const _vaultKeyTmdb = 'prisva_tmdb_api_credential';
   static const _prefProxyUrl = 'prisva_tmdb_proxy_url';
   static const _prefLanguage = 'prisva_metadata_language';
@@ -88,7 +87,8 @@ class MetadataCredentialsController
       final base = buildTmdbApiBase(proxy);
       final isV4 = PrisvaSecurityGuard.isTmdbV4Token(key);
       final uri = base.replace(
-        path: '${base.path.endsWith('/') ? base.path : '${base.path}/'}configuration',
+        path:
+            '${base.path.endsWith('/') ? base.path : '${base.path}/'}configuration',
         queryParameters: isV4 ? null : {'api_key': key},
       );
       final response = await client.getJson(
@@ -149,8 +149,8 @@ class MetadataCredentialsController
     if (trimmed.isNotEmpty) {
       final parsed = PrisvaSecurityGuard.validateExternalUrl(trimmed);
       if (parsed != null) {
-        final normalizedPath = parsed.path.endsWith('/3') ||
-                parsed.path.endsWith('/3/')
+        final normalizedPath =
+            parsed.path.endsWith('/3') || parsed.path.endsWith('/3/')
             ? parsed.path
             : '${parsed.path.endsWith('/') ? parsed.path.substring(0, parsed.path.length - 1) : parsed.path}/3';
         return parsed.replace(path: normalizedPath);

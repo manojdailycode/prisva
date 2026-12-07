@@ -189,26 +189,28 @@ class SourcesController extends Notifier<List<SourcePluginConfig>> {
 
   void _persist(List<SourcePluginConfig> list) {
     if (ref.read(useDemoCatalogSeedProvider)) return;
-    ref.read(sharedPreferencesProvider).setString(
-      _storageKey,
-      jsonEncode(
-        list
-            .map(
-              (s) => {
-                'id': s.id,
-                'name': s.name,
-                'url': s.url,
-                'kind': s.kind.name,
-                'isEnabled': s.isEnabled,
-                'isOnline': s.isOnline,
-                'latencyMs': s.latencyMs,
-                'allowLocalNetwork': s.allowLocalNetwork,
-                'updatedAtMs': s.updatedAtMs,
-              },
-            )
-            .toList(),
-      ),
-    );
+    ref
+        .read(sharedPreferencesProvider)
+        .setString(
+          _storageKey,
+          jsonEncode(
+            list
+                .map(
+                  (s) => {
+                    'id': s.id,
+                    'name': s.name,
+                    'url': s.url,
+                    'kind': s.kind.name,
+                    'isEnabled': s.isEnabled,
+                    'isOnline': s.isOnline,
+                    'latencyMs': s.latencyMs,
+                    'allowLocalNetwork': s.allowLocalNetwork,
+                    'updatedAtMs': s.updatedAtMs,
+                  },
+                )
+                .toList(),
+          ),
+        );
   }
 
   void toggleSource(String id, bool enabled) {
@@ -248,7 +250,10 @@ class SourcesController extends Notifier<List<SourcePluginConfig>> {
     if (restored.isEmpty) return;
     final existingUrls = state.map((s) => s.url).toSet();
     final added = restored
-        .where((s) => !existingUrls.contains(s.url) && !state.any((x) => x.id == s.id))
+        .where(
+          (s) =>
+              !existingUrls.contains(s.url) && !state.any((x) => x.id == s.id),
+        )
         .toList();
     if (added.isEmpty) return;
     final next = [...state, ...added];
@@ -431,10 +436,7 @@ class AccountSessionController extends Notifier<UserAccountSession> {
     return ref.read(firebaseSyncServiceProvider).sendPasswordReset(email);
   }
 
-  Future<void> signIn({
-    required String name,
-    required String email,
-  }) async {
+  Future<void> signIn({required String name, required String email}) async {
     final safeName = PrisvaSecurityGuard.sanitizeText(name, maxLength: 60);
     final safeEmail = PrisvaSecurityGuard.sanitizeText(email, maxLength: 80);
     final resolvedName = safeName.isEmpty ? 'Prisva Member' : safeName;
@@ -514,7 +516,9 @@ class AccountSessionController extends Notifier<UserAccountSession> {
       }
 
       if (snapshot.syncWatchlist == true || snapshot.syncHistory == true) {
-        ref.read(libraryControllerProvider.notifier).applyCloudSnapshot(
+        ref
+            .read(libraryControllerProvider.notifier)
+            .applyCloudSnapshot(
               library: snapshot.syncWatchlist == true ? snapshot.library : null,
               history: snapshot.syncHistory == true ? snapshot.history : null,
             );
@@ -529,7 +533,9 @@ class AccountSessionController extends Notifier<UserAccountSession> {
           .applyCloudAlerts(snapshot.alerts);
 
       if (ref.read(anilistAccountControllerProvider).isConnected) {
-        await ref.read(anilistAccountControllerProvider.notifier).syncAnimeList();
+        await ref
+            .read(anilistAccountControllerProvider.notifier)
+            .syncAnimeList();
       }
 
       final prefs = ref.read(sharedPreferencesProvider);

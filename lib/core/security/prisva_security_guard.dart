@@ -119,7 +119,10 @@ class PrisvaSecurityGuard {
   static String sanitizeText(String raw, {int maxLength = 2000}) {
     var cleaned = raw
         .replaceAll(_controlCharsRegex, '')
-        .replaceAll(RegExp(r'<script[^>]*>.*?</script>', caseSensitive: false), '')
+        .replaceAll(
+          RegExp(r'<script[^>]*>.*?</script>', caseSensitive: false),
+          '',
+        )
         .replaceAll(_htmlTagRegex, ' ')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();

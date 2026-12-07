@@ -241,7 +241,8 @@ class AniListAccountService {
             'mediaId': anilistId,
             'status': _toAniListStatus(status),
             'progress': ?progress,
-            if (score != null && score > 0) 'scoreRaw': (score * 10).clamp(0, 100),
+            if (score != null && score > 0)
+              'scoreRaw': (score * 10).clamp(0, 100),
           },
         },
       );
@@ -296,10 +297,12 @@ class AniListAccountService {
         durationLabel: media['duration'] != null
             ? '${media['duration']}m/ep'
             : null,
-        posterUrl: PrisvaSecurityGuard.validateMediaUri(poster ?? '')
-            ?.toString(),
-        backdropUrl: PrisvaSecurityGuard.validateMediaUri(banner ?? '')
-            ?.toString(),
+        posterUrl: PrisvaSecurityGuard.validateMediaUri(
+          poster ?? '',
+        )?.toString(),
+        backdropUrl: PrisvaSecurityGuard.validateMediaUri(
+          banner ?? '',
+        )?.toString(),
         studioOrNetwork: studio,
         synopsis: (media['description'] ?? '').toString(),
         accentColors: const [Color(0xFF282B36), Color(0xFF101218)],
@@ -475,7 +478,8 @@ class AniListAccountController extends Notifier<AniListAccountState> {
       state = state.copyWith(
         isSyncing: false,
         syncedAnimeCount: entries.length,
-        lastSyncMessage: 'Synced ${entries.length} anime from @${state.username}',
+        lastSyncMessage:
+            'Synced ${entries.length} anime from @${state.username}',
       );
       return entries.length;
     } catch (e) {
@@ -490,12 +494,15 @@ class AniListAccountController extends Notifier<AniListAccountState> {
 
   /// Pushes an update to AniList if the user linked a write-enabled OAuth token.
   Future<void> pushEntryUpdateIfConnected(LibraryEntry entry) async {
-    final alId = entry.item.anilistId ??
+    final alId =
+        entry.item.anilistId ??
         (entry.mediaId.startsWith('al-')
             ? int.tryParse(entry.mediaId.split('-').last)
             : null);
     if (!state.isConnected || _cachedToken.isEmpty || alId == null) return;
-    await ref.read(anilistAccountServiceProvider).saveMediaListEntry(
+    await ref
+        .read(anilistAccountServiceProvider)
+        .saveMediaListEntry(
           accessToken: _cachedToken,
           anilistId: alId,
           status: entry.status,

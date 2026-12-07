@@ -1,4 +1,6 @@
-import 'package:material_ui/material_ui.dart';
+import 'dart:ui' show Color;
+
+import 'package:meta/meta.dart' show immutable;
 
 enum MediaType { all, movie, series, anime, local }
 
@@ -270,6 +272,7 @@ class PrisvaNotificationItem {
     this.actionLabel = 'Watch',
     this.hasTrailer = false,
     this.isReminderActive = true,
+    this.posterUrl,
     this.accentColors = const [Color(0xFF202B38), Color(0xFF101319)],
     this.updatedAtMs = 0,
   });
@@ -285,6 +288,7 @@ class PrisvaNotificationItem {
   final String actionLabel;
   final bool hasTrailer;
   final bool isReminderActive;
+  final String? posterUrl;
   final List<Color> accentColors;
   final int updatedAtMs;
 
@@ -292,6 +296,7 @@ class PrisvaNotificationItem {
     bool? isUnread,
     bool? isReminderActive,
     String? subtitle,
+    String? posterUrl,
     int? updatedAtMs,
   }) {
     return PrisvaNotificationItem(
@@ -306,6 +311,7 @@ class PrisvaNotificationItem {
       actionLabel: actionLabel,
       hasTrailer: hasTrailer,
       isReminderActive: isReminderActive ?? this.isReminderActive,
+      posterUrl: posterUrl ?? this.posterUrl,
       accentColors: accentColors,
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
     );

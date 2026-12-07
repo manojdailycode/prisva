@@ -48,10 +48,7 @@ class CollectionDetailScreen extends ConsumerWidget {
                       color: tokens.textSecondary,
                     ),
                     SizedBox(height: tokens.gutterMd),
-                    Text(
-                      'Collection unavailable',
-                      style: tokens.titleSection,
-                    ),
+                    Text('Collection unavailable', style: tokens.titleSection),
                     SizedBox(height: tokens.gutterSm),
                     Text(
                       'Check your TMDB API key or internet connection in Sources.',
@@ -63,8 +60,9 @@ class CollectionDetailScreen extends ConsumerWidget {
                     SizedBox(height: tokens.gutterMd),
                     GlassPillButton(
                       label: 'Go Back',
-                      onTap: () =>
-                          context.canPop() ? context.pop() : context.go('/home'),
+                      onTap: () => context.canPop()
+                          ? context.pop()
+                          : context.go('/home'),
                     ),
                   ],
                 ),

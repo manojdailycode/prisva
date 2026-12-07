@@ -60,7 +60,10 @@ class AboutPrisvaScreen extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(AppReleaseConfig.appName, style: tokens.titleSection),
+                      Text(
+                        AppReleaseConfig.appName,
+                        style: tokens.titleSection,
+                      ),
                       const SizedBox(height: 2),
                       Text(
                         'Version ${AppReleaseConfig.appVersion} (Build ${AppReleaseConfig.buildNumber})',
@@ -131,7 +134,8 @@ class AboutPrisvaScreen extends ConsumerWidget {
                               updateState.message ??
                                   'Checks GitHub Releases for newer signed builds.',
                               style: tokens.metaLabel.copyWith(
-                                color: updateState.status ==
+                                color:
+                                    updateState.status ==
                                         UpdateCheckStatus.updateAvailable
                                     ? tokens.success
                                     : tokens.textSecondary,
@@ -368,10 +372,7 @@ class _StatusPill extends StatelessWidget {
         borderRadius: BorderRadius.circular(tokens.radiusPill),
         border: Border.all(color: color.withValues(alpha: 0.30)),
       ),
-      child: Text(
-        label,
-        style: tokens.badgeMicro.copyWith(color: color),
-      ),
+      child: Text(label, style: tokens.badgeMicro.copyWith(color: color)),
     );
   }
 }
@@ -401,10 +402,7 @@ class _LinkTile extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: tokens.metaLabel.copyWith(color: tokens.textSecondary),
       ),
-      trailing: Icon(
-        Icons.chevron_right_rounded,
-        color: tokens.textSecondary,
-      ),
+      trailing: Icon(Icons.chevron_right_rounded, color: tokens.textSecondary),
       onTap: onTap,
     );
   }

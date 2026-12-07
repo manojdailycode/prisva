@@ -71,77 +71,80 @@ void main() {
     },
   );
 
-  test('Library, History, and Sources persist to SharedPreferences and delete cleanly', () async {
-    SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
-    final vault = InMemorySecureVault();
+  test(
+    'Library, History, and Sources persist to SharedPreferences and delete cleanly',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final vault = InMemorySecureVault();
 
-    final container1 = ProviderContainer(
-      overrides: [
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        secureVaultProvider.overrideWithValue(vault),
-      ],
-    );
-    expect(container1.read(sourcesControllerProvider), isEmpty);
-    expect(container1.read(offlineControllerProvider).downloads, isEmpty);
+      final container1 = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          secureVaultProvider.overrideWithValue(vault),
+        ],
+      );
+      expect(container1.read(sourcesControllerProvider), isEmpty);
+      expect(container1.read(offlineControllerProvider).downloads, isEmpty);
 
-    const sampleItem = MediaItem(
-      id: 'tmdb-movie-999',
-      tmdbId: 999,
-      title: 'Live Persist Test',
-      type: MediaType.movie,
-      year: 2026,
-      rating: 8.5,
-      genres: ['Sci-Fi'],
-      qualityBadge: '4K',
-      accentColors: MediaItem.defaultArtworkColors,
-    );
+      const sampleItem = MediaItem(
+        id: 'tmdb-movie-999',
+        tmdbId: 999,
+        title: 'Live Persist Test',
+        type: MediaType.movie,
+        year: 2026,
+        rating: 8.5,
+        genres: ['Sci-Fi'],
+        qualityBadge: '4K',
+        accentColors: MediaItem.defaultArtworkColors,
+      );
 
-    container1
-        .read(libraryControllerProvider.notifier)
-        .setStatus(sampleItem, LibraryStatus.watching);
-    container1
-        .read(libraryControllerProvider.notifier)
-        .recordPlayback(
-          item: sampleItem,
-          episodeLabel: 'Movie',
-          position: const Duration(minutes: 12),
-          duration: const Duration(minutes: 90),
-        );
-    final err = await container1
-        .read(sourcesControllerProvider.notifier)
-        .addValidatedSource(
-          name: 'My Real JSON',
-          rawUrl: 'https://example.com/manifest.json',
-          kind: SourceKind.json,
-        );
-    expect(err, isNull);
-    container1.dispose();
+      container1
+          .read(libraryControllerProvider.notifier)
+          .setStatus(sampleItem, LibraryStatus.watching);
+      container1
+          .read(libraryControllerProvider.notifier)
+          .recordPlayback(
+            item: sampleItem,
+            episodeLabel: 'Movie',
+            position: const Duration(minutes: 12),
+            duration: const Duration(minutes: 90),
+          );
+      final err = await container1
+          .read(sourcesControllerProvider.notifier)
+          .addValidatedSource(
+            name: 'My Real JSON',
+            rawUrl: 'https://example.com/manifest.json',
+            kind: SourceKind.json,
+          );
+      expect(err, isNull);
+      container1.dispose();
 
-    // Fresh container reads persisted Library, History & Sources cleanly
-    final container2 = ProviderContainer(
-      overrides: [
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        secureVaultProvider.overrideWithValue(vault),
-      ],
-    );
-    addTearDown(container2.dispose);
+      // Fresh container reads persisted Library, History & Sources cleanly
+      final container2 = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          secureVaultProvider.overrideWithValue(vault),
+        ],
+      );
+      addTearDown(container2.dispose);
 
-    final lib2 = container2.read(libraryControllerProvider);
-    expect(lib2.entries.length, 1);
-    expect(lib2.entries.first.item.title, 'Live Persist Test');
-    expect(lib2.history.length, 1);
-    expect(lib2.history.first.title, 'Live Persist Test');
+      final lib2 = container2.read(libraryControllerProvider);
+      expect(lib2.entries.length, 1);
+      expect(lib2.entries.first.item.title, 'Live Persist Test');
+      expect(lib2.history.length, 1);
+      expect(lib2.history.first.title, 'Live Persist Test');
 
-    final sources2 = container2.read(sourcesControllerProvider);
-    expect(sources2.length, 1);
-    expect(sources2.first.name, 'My Real JSON');
+      final sources2 = container2.read(sourcesControllerProvider);
+      expect(sources2.length, 1);
+      expect(sources2.first.name, 'My Real JSON');
 
-    container2
-        .read(sourcesControllerProvider.notifier)
-        .removeSource(sources2.first.id);
-    expect(container2.read(sourcesControllerProvider), isEmpty);
-  });
+      container2
+          .read(sourcesControllerProvider.notifier)
+          .removeSource(sources2.first.id);
+      expect(container2.read(sourcesControllerProvider), isEmpty);
+    },
+  );
 
   testWidgets(
     'AdaptivePlayerScreen locks HUD to Dark Cinema glass even under Light app theme',

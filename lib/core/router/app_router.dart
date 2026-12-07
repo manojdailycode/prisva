@@ -27,10 +27,7 @@ Page<void> _appleSlidePage(GoRouterState state, Widget child) {
     reverseTransitionDuration: const Duration(milliseconds: 220),
     child: child,
     transitionsBuilder: (context, animation, secondaryAnimation, child) {
-      final curved = CurvedAnimation(
-        parent: animation,
-        curve: Curves.easeOutCubic,
-      );
+      final curved = animation.drive(CurveTween(curve: Curves.easeOutCubic));
       return FadeTransition(
         opacity: curved,
         child: SlideTransition(
@@ -46,7 +43,7 @@ Page<void> _appleSlidePage(GoRouterState state, Widget child) {
 }
 
 final appRouterProvider = Provider<GoRouter>((ref) {
-  return GoRouter(
+  final router = GoRouter(
     initialLocation: '/splash',
     routes: [
       GoRoute(
@@ -201,6 +198,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+  ref.onDispose(router.dispose);
+  return router;
 });
 
 class _PrisvaShellScaffold extends StatelessWidget {

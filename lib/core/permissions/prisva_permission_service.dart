@@ -35,12 +35,7 @@ enum PrisvaPermissionScope {
   final String subtitle;
 }
 
-enum PrisvaPermissionAccess {
-  granted,
-  denied,
-  permanentlyDenied,
-  restricted,
-}
+enum PrisvaPermissionAccess { granted, denied, permanentlyDenied, restricted }
 
 /// Abstract gateway around OS permission calls so tests can swap cleanly.
 abstract class PermissionGateway {
@@ -160,21 +155,21 @@ final prisvaPermissionServiceProvider = Provider<PrisvaPermissionService>((
 
 /// Live status map used in Settings -> Permissions.
 final permissionsStatusProvider =
-    FutureProvider.autoDispose<Map<PrisvaPermissionScope, PrisvaPermissionAccess>>(
-      (ref) async {
-        final service = ref.watch(prisvaPermissionServiceProvider);
-        final media = await service.checkStatus(
-          PrisvaPermissionScope.mediaStorage,
-        );
-        final notif = await service.checkStatus(
-          PrisvaPermissionScope.notifications,
-        );
-        return {
-          PrisvaPermissionScope.mediaStorage: media,
-          PrisvaPermissionScope.notifications: notif,
-        };
-      },
-    );
+    FutureProvider.autoDispose<
+      Map<PrisvaPermissionScope, PrisvaPermissionAccess>
+    >((ref) async {
+      final service = ref.watch(prisvaPermissionServiceProvider);
+      final media = await service.checkStatus(
+        PrisvaPermissionScope.mediaStorage,
+      );
+      final notif = await service.checkStatus(
+        PrisvaPermissionScope.notifications,
+      );
+      return {
+        PrisvaPermissionScope.mediaStorage: media,
+        PrisvaPermissionScope.notifications: notif,
+      };
+    });
 
 /// Coordinates just-in-time first-time pre-permission rationale sheets and
 /// OS permission prompts strictly when a user initiates a requiring action.

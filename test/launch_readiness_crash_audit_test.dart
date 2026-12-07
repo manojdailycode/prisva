@@ -65,11 +65,7 @@ void main() {
         ]),
         'prisva_watch_history_v1': '{invalid-json',
         'prisva_offline_files_v1': jsonEncode([
-          {
-            'id': 'f1',
-            'fileName': 'Frieren.S01E01.1080p.mkv',
-            'year': '2023',
-          },
+          {'id': 'f1', 'fileName': 'Frieren.S01E01.1080p.mkv', 'year': '2023'},
           42,
         ]),
         'prisva_user_sources_v1': jsonEncode([
@@ -131,7 +127,9 @@ void main() {
       expect(trending, isEmpty);
       expect(search, isEmpty);
 
-      final updateTimeout = await AppUpdateService(timeoutClient).checkForUpdates();
+      final updateTimeout = await AppUpdateService(
+        timeoutClient,
+      ).checkForUpdates();
       expect(updateTimeout.status, UpdateCheckStatus.error);
       expect(updateTimeout.message, isNotEmpty);
 

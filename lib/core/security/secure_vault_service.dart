@@ -13,9 +13,7 @@ abstract class SecureVault {
 
 class KeystoreSecureVault implements SecureVault {
   KeystoreSecureVault()
-    : _storage = const FlutterSecureStorage(
-        aOptions: AndroidOptions(),
-      );
+    : _storage = const FlutterSecureStorage(aOptions: AndroidOptions());
 
   final FlutterSecureStorage _storage;
 

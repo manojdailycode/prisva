@@ -206,7 +206,9 @@ class _PersonDetailScreenState extends ConsumerState<PersonDetailScreen> {
                             child: GestureDetector(
                               onTap: () => setState(() => _filter = f),
                               child: Container(
-                                constraints: const BoxConstraints(minHeight: 36),
+                                constraints: const BoxConstraints(
+                                  minHeight: 36,
+                                ),
                                 padding: EdgeInsets.symmetric(
                                   horizontal: tokens.gutterMd,
                                   vertical: 7,
@@ -220,7 +222,9 @@ class _PersonDetailScreenState extends ConsumerState<PersonDetailScreen> {
                                   ),
                                   border: active
                                       ? null
-                                      : Border.all(color: tokens.borderHairline),
+                                      : Border.all(
+                                          color: tokens.borderHairline,
+                                        ),
                                 ),
                                 child: Text(
                                   f,

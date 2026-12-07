@@ -78,7 +78,7 @@ class AppUpdateService {
         return const AppUpdateState(
           status: UpdateCheckStatus.error,
           message:
-              'No GitHub Release published yet. Push tag v1.0.0 to go live.',
+              'No GitHub Release published yet. Push tag v1.0.1 to go live.',
         );
       }
 
@@ -144,8 +144,9 @@ class AppUpdateService {
         apkUrl = validated.toString();
         apkName = name;
         final sizeBytes = (rawAsset['size'] as num?)?.toDouble();
-        apkSizeMb =
-            (sizeBytes != null && sizeBytes > 0) ? sizeBytes / (1024 * 1024) : null;
+        apkSizeMb = (sizeBytes != null && sizeBytes > 0)
+            ? sizeBytes / (1024 * 1024)
+            : null;
       }
     }
 
@@ -164,7 +165,11 @@ class AppUpdateService {
   @visibleForTesting
   static bool isRemoteVersionNewer(String current, String remoteTag) {
     List<int> parseParts(String raw) {
-      final cleaned = raw.trim().replaceFirst(RegExp(r'^[vV]'), '').split('-').first;
+      final cleaned = raw
+          .trim()
+          .replaceFirst(RegExp(r'^[vV]'), '')
+          .split('-')
+          .first;
       return cleaned
           .split('.')
           .map((part) => int.tryParse(part.trim()) ?? 0)

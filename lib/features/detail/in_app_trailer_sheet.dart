@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -75,41 +76,74 @@ class _InAppTrailerSheetState extends State<_InAppTrailerSheet> {
   void initState() {
     super.initState();
     final safeId = _safeYoutubeId;
-    if (safeId != null && WebViewPlatform.instance != null) {
-      try {
-        final ctrl = WebViewController()
-          ..setJavaScriptMode(JavaScriptMode.unrestricted)
-          ..setBackgroundColor(Colors.black)
-          ..addJavaScriptChannel(
-            'PrisvaTrailerBridge',
-            onMessageReceived: (msg) {
-              try {
-                final data = jsonDecode(msg.message);
-                if (data is Map && data['event'] == 'onError') {
-                  if (mounted) setState(() => _embedFailed = true);
-                }
-              } catch (_) {}
+    if (safeId != null) {
+      final ctrl = _createYouTubeWebController(
+        videoId: safeId,
+        onError: () {
+          if (mounted) setState(() => _embedFailed = true);
+        },
+      );
+      _webController = ctrl;
+      _useLiveEmbed = ctrl != null;
+    }
+  }
+
+  static WebViewController? _createYouTubeWebController({
+    required String videoId,
+    required VoidCallback onError,
+  }) {
+    if (WebViewPlatform.instance == null) return null;
+    try {
+      return WebViewController()
+        ..setJavaScriptMode(JavaScriptMode.unrestricted)
+        ..setBackgroundColor(Colors.black)
+        ..addJavaScriptChannel(
+          'PrisvaTrailerBridge',
+          onMessageReceived: (msg) {
+            try {
+              final data = jsonDecode(msg.message);
+              if (data is Map && data['event'] == 'onError') {
+                onError();
+              }
+            } catch (_) {}
+          },
+        )
+        ..setNavigationDelegate(
+          NavigationDelegate(
+            onNavigationRequest: (request) {
+              if (!request.isMainFrame) return NavigationDecision.navigate;
+              final uri = Uri.tryParse(request.url);
+              if (uri == null) return NavigationDecision.prevent;
+              if (request.url == 'about:blank' ||
+                  request.url.startsWith(_appOriginHost)) {
+                return NavigationDecision.navigate;
+              }
+              if (uri.scheme != 'https') return NavigationDecision.prevent;
+              final host = uri.host.toLowerCase();
+              const allowedHosts = {
+                'www.youtube.com',
+                'youtube.com',
+                'm.youtube.com',
+                'www.youtube-nocookie.com',
+                'youtube-nocookie.com',
+              };
+              return allowedHosts.contains(host)
+                  ? NavigationDecision.navigate
+                  : NavigationDecision.prevent;
             },
-          )
-          ..setNavigationDelegate(
-            NavigationDelegate(
-              onWebResourceError: (err) {
-                if ((err.isForMainFrame ?? false) && mounted) {
-                  setState(() => _embedFailed = true);
-                }
-              },
-            ),
-          )
-          ..loadHtmlString(
-            _buildYouTubeEmbedHtml(safeId),
-            baseUrl: _appOriginHost,
-          );
-        _webController = ctrl;
-        _useLiveEmbed = true;
-      } catch (_) {
-        _webController = null;
-        _useLiveEmbed = false;
-      }
+            onWebResourceError: (err) {
+              if (err.isForMainFrame ?? false) {
+                onError();
+              }
+            },
+          ),
+        )
+        ..loadHtmlString(
+          _buildYouTubeEmbedHtml(videoId),
+          baseUrl: _appOriginHost,
+        );
+    } catch (_) {
+      return null;
     }
   }
 
@@ -129,10 +163,9 @@ class _InAppTrailerSheetState extends State<_InAppTrailerSheet> {
 <body>
   <iframe
     id="ytplayer"
-    src="https://www.youtube.com/embed/$videoId?enablejsapi=1&autoplay=1&playsinline=1&rel=0&modestbranding=1&origin=$safeOrigin&widget_referrer=$safeOrigin"
+    src="https://www.youtube.com/embed/$videoId?enablejsapi=1&autoplay=1&playsinline=1&rel=0&modestbranding=1&fs=0&origin=$safeOrigin&widget_referrer=$safeOrigin"
     referrerpolicy="strict-origin-when-cross-origin"
-    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-    allowfullscreen>
+    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share">
   </iframe>
   <script>
     window.addEventListener('message', function(e) {
@@ -162,26 +195,38 @@ class _InAppTrailerSheetState extends State<_InAppTrailerSheet> {
     await launchUrl(ytUri, mode: LaunchMode.externalApplication);
   }
 
+  Future<void> _openLandscapeFullscreen(String safeYtId) async {
+    if (_isPlaying) {
+      _sendYouTubeCommand('pauseVideo');
+      setState(() => _isPlaying = false);
+    }
+    await Navigator.of(context, rootNavigator: true).push<void>(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => _FullscreenTrailerScreen(
+          youtubeId: safeYtId,
+          title:
+              widget.trailerTitle ?? '${widget.item.title} · Official Preview',
+          onOpenInYouTube: () => _openInYouTubeApp(safeYtId),
+        ),
+      ),
+    );
+  }
+
+  void _sendYouTubeCommand(String func) {
+    _webController?.runJavaScript(
+      "document.getElementById('ytplayer')?.contentWindow?.postMessage(JSON.stringify({event:'command',func:'$func',args:''}),'*');",
+    );
+  }
+
   void _togglePlayPause() {
     setState(() => _isPlaying = !_isPlaying);
-    final ctrl = _webController;
-    if (ctrl != null) {
-      final func = _isPlaying ? 'playVideo' : 'pauseVideo';
-      ctrl.runJavaScript(
-        "document.getElementById('ytplayer')?.contentWindow?.postMessage(JSON.stringify({event:'command',func:'$func',args:''}),'*');",
-      );
-    }
+    _sendYouTubeCommand(_isPlaying ? 'playVideo' : 'pauseVideo');
   }
 
   void _toggleMute() {
     setState(() => _isMuted = !_isMuted);
-    final ctrl = _webController;
-    if (ctrl != null) {
-      final func = _isMuted ? 'mute' : 'unMute';
-      ctrl.runJavaScript(
-        "document.getElementById('ytplayer')?.contentWindow?.postMessage(JSON.stringify({event:'command',func:'$func',args:''}),'*');",
-      );
-    }
+    _sendYouTubeCommand(_isMuted ? 'mute' : 'unMute');
   }
 
   @override
@@ -222,9 +267,27 @@ class _InAppTrailerSheetState extends State<_InAppTrailerSheet> {
                     upcoming
                         ? 'Teaser Trailer · ${widget.item.formattedReleaseBadge()}'
                         : 'Official Trailer',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: tokens.titleSection,
                   ),
                 ),
+                if (safeYtId != null) ...[
+                  GlassCircleButton(
+                    size: 36,
+                    icon: Icons.fullscreen_rounded,
+                    semanticLabel: 'Fullscreen landscape trailer',
+                    onTap: () => _openLandscapeFullscreen(safeYtId),
+                  ),
+                  SizedBox(width: tokens.gutterXs),
+                  GlassCircleButton(
+                    size: 36,
+                    icon: Icons.open_in_new_rounded,
+                    semanticLabel: 'Watch in YouTube',
+                    onTap: () => _openInYouTubeApp(safeYtId),
+                  ),
+                  SizedBox(width: tokens.gutterXs),
+                ],
                 GlassCircleButton(
                   size: 36,
                   icon: Icons.close_rounded,
@@ -303,43 +366,6 @@ class _InAppTrailerSheetState extends State<_InAppTrailerSheet> {
                             ],
                           ),
                         ),
-                      if (safeYtId != null)
-                        Positioned(
-                          top: tokens.gutterSm,
-                          right: tokens.gutterSm,
-                          child: GestureDetector(
-                            onTap: () => _openInYouTubeApp(safeYtId),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: _hudDarkFill,
-                                borderRadius: BorderRadius.circular(
-                                  tokens.radiusPill,
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(
-                                    Icons.open_in_new_rounded,
-                                    size: 13,
-                                    color: Colors.white,
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    'YouTube',
-                                    style: tokens.badgeMicro.copyWith(
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
                       if (!_useLiveEmbed || _embedFailed)
                         Positioned(
                           left: tokens.gutterMd,
@@ -404,6 +430,128 @@ class _InAppTrailerSheetState extends State<_InAppTrailerSheet> {
                   ),
                 ),
               ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FullscreenTrailerScreen extends StatefulWidget {
+  const _FullscreenTrailerScreen({
+    required this.youtubeId,
+    required this.title,
+    required this.onOpenInYouTube,
+  });
+
+  final String youtubeId;
+  final String title;
+  final VoidCallback onOpenInYouTube;
+
+  @override
+  State<_FullscreenTrailerScreen> createState() =>
+      _FullscreenTrailerScreenState();
+}
+
+class _FullscreenTrailerScreenState extends State<_FullscreenTrailerScreen> {
+  WebViewController? _webController;
+  bool _embedFailed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    SystemChrome.setPreferredOrientations(const [
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+    _webController = _InAppTrailerSheetState._createYouTubeWebController(
+      videoId: widget.youtubeId,
+      onError: () {
+        if (mounted) setState(() => _embedFailed = true);
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: tokens.gutterMd,
+                vertical: 6,
+              ),
+              child: Row(
+                children: [
+                  GlassCircleButton(
+                    size: 36,
+                    icon: Icons.fullscreen_exit_rounded,
+                    semanticLabel: 'Exit fullscreen trailer',
+                    fillColor: _InAppTrailerSheetState._hudDarkFill,
+                    iconColor: Colors.white,
+                    onTap: () => Navigator.of(context).pop(),
+                  ),
+                  SizedBox(width: tokens.gutterSm),
+                  Expanded(
+                    child: Text(
+                      widget.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tokens.metaLabel.copyWith(
+                        color: Colors.white.withValues(alpha: 0.9),
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: tokens.gutterSm),
+                  GlassCircleButton(
+                    size: 36,
+                    icon: Icons.open_in_new_rounded,
+                    semanticLabel: 'Watch in YouTube',
+                    fillColor: _InAppTrailerSheetState._hudDarkFill,
+                    iconColor: Colors.white,
+                    onTap: widget.onOpenInYouTube,
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: _webController != null && !_embedFailed
+                  ? WebViewWidget(controller: _webController!)
+                  : Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            widget.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: tokens.titleSection.copyWith(
+                              color: Colors.white,
+                            ),
+                          ),
+                          SizedBox(height: tokens.gutterMd),
+                          GlassPillButton(
+                            label: 'Watch in YouTube',
+                            icon: Icons.open_in_new_rounded,
+                            isPrimary: true,
+                            onTap: widget.onOpenInYouTube,
+                          ),
+                        ],
+                      ),
+                    ),
             ),
           ],
         ),

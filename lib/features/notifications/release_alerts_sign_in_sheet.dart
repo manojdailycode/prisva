@@ -153,7 +153,9 @@ class _ReleaseAlertsSignInSheet extends ConsumerWidget {
                       ? 'Save \'${item.title}\' ($releaseDateText) to your Prisva Cloud account (${account.email.isEmpty ? account.displayName : account.email}) across all devices.'
                       : 'Sign in with Prisva Cloud to receive push notifications the moment \'${item.title}\' releases on $releaseDateText.',
                   textAlign: TextAlign.center,
-                  style: tokens.bodyPrimary.copyWith(color: tokens.textSecondary),
+                  style: tokens.bodyPrimary.copyWith(
+                    color: tokens.textSecondary,
+                  ),
                 ),
               ),
               SizedBox(height: tokens.gutterXl),
@@ -170,8 +172,9 @@ class _ReleaseAlertsSignInSheet extends ConsumerWidget {
                   onTap: () async {
                     final messenger = ScaffoldMessenger.maybeOf(context);
                     final firebase = ref.read(firebaseSyncServiceProvider);
-                    final isSignedIn =
-                        ref.read(accountSessionProvider).isSignedIn;
+                    final isSignedIn = ref
+                        .read(accountSessionProvider)
+                        .isSignedIn;
                     if (!isSignedIn && firebase.isReady) {
                       final outcome = await ref
                           .read(accountSessionProvider.notifier)
@@ -182,7 +185,8 @@ class _ReleaseAlertsSignInSheet extends ConsumerWidget {
                           PrisvaToast.showWithMessenger(
                             messenger,
                             tokens: tokens,
-                            message: outcome.errorMessage ??
+                            message:
+                                outcome.errorMessage ??
                                 'Google Sign-In failed.',
                             icon: Icons.error_outline_rounded,
                             isError: true,

@@ -165,7 +165,8 @@ class _PosterCardState extends State<PosterCard> {
                     PrisvaArtworkSurface(
                       colors: widget.item.accentColors,
                       title: widget.item.title,
-                      imageUrl: widget.item.posterUrl,
+                      imageUrl:
+                          widget.item.posterUrl ?? widget.item.backdropUrl,
                       icon: widget.item.type == MediaType.anime
                           ? Icons.auto_awesome_outlined
                           : Icons.movie_outlined,
@@ -185,7 +186,9 @@ class _PosterCardState extends State<PosterCard> {
                             color: highlightUpcoming
                                 ? tokens.accentPrimary
                                 : tokens.scrimTop,
-                            borderRadius: BorderRadius.circular(tokens.radiusSm),
+                            borderRadius: BorderRadius.circular(
+                              tokens.radiusSm,
+                            ),
                             border: highlightUpcoming
                                 ? null
                                 : Border.all(
@@ -219,8 +222,10 @@ class _PosterCardState extends State<PosterCard> {
                           color: tokens.scrimTop,
                           alignment: Alignment.centerLeft,
                           child: FractionallySizedBox(
-                            widthFactor:
-                                widget.progressFraction!.clamp(0.05, 1.0),
+                            widthFactor: widget.progressFraction!.clamp(
+                              0.05,
+                              1.0,
+                            ),
                             child: Container(color: tokens.accentPrimary),
                           ),
                         ),

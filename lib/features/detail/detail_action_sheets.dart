@@ -36,11 +36,31 @@ class _LibraryStatusSheet extends ConsumerWidget {
   final MediaItem item;
 
   static const _options = [
-    (status: LibraryStatus.watching, label: 'Watching', icon: Icons.play_circle_outline_rounded),
-    (status: LibraryStatus.planning, label: 'Planning to Watch', icon: Icons.bookmark_outline_rounded),
-    (status: LibraryStatus.completed, label: 'Completed', icon: Icons.check_circle_outline_rounded),
-    (status: LibraryStatus.onHold, label: 'On Hold', icon: Icons.pause_circle_outline_rounded),
-    (status: LibraryStatus.dropped, label: 'Dropped', icon: Icons.cancel_outlined),
+    (
+      status: LibraryStatus.watching,
+      label: 'Watching',
+      icon: Icons.play_circle_outline_rounded,
+    ),
+    (
+      status: LibraryStatus.planning,
+      label: 'Planning to Watch',
+      icon: Icons.bookmark_outline_rounded,
+    ),
+    (
+      status: LibraryStatus.completed,
+      label: 'Completed',
+      icon: Icons.check_circle_outline_rounded,
+    ),
+    (
+      status: LibraryStatus.onHold,
+      label: 'On Hold',
+      icon: Icons.pause_circle_outline_rounded,
+    ),
+    (
+      status: LibraryStatus.dropped,
+      label: 'Dropped',
+      icon: Icons.cancel_outlined,
+    ),
   ];
 
   @override
@@ -114,7 +134,10 @@ class _LibraryStatusSheet extends ConsumerWidget {
                       ),
                       title: Text(opt.label, style: tokens.titleCard),
                       trailing: selected
-                          ? Icon(Icons.check_rounded, color: tokens.accentPrimary)
+                          ? Icon(
+                              Icons.check_rounded,
+                              color: tokens.accentPrimary,
+                            )
                           : null,
                       onTap: () {
                         ref
@@ -190,7 +213,10 @@ class _DownloadOptionsSheetState extends ConsumerState<_DownloadOptionsSheet> {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
-    final enabledSources = ref.watch(sourcesControllerProvider).where((s) => s.isEnabled).toList();
+    final enabledSources = ref
+        .watch(sourcesControllerProvider)
+        .where((s) => s.isEnabled)
+        .toList();
 
     return SafeArea(
       top: false,
@@ -277,7 +303,8 @@ class _DownloadOptionsSheetState extends ConsumerState<_DownloadOptionsSheet> {
                         },
                       )
                     : GlassPillButton(
-                        label: 'Save to Offline Queue (${_tiers[_selectedIdx].size})',
+                        label:
+                            'Save to Offline Queue (${_tiers[_selectedIdx].size})',
                         icon: Icons.download_rounded,
                         isPrimary: true,
                         onTap: () async {
@@ -401,35 +428,37 @@ Future<void> showStreamPickerSheet(
                   )
                 else
                   ...bundle.streams.map(
-                  (stream) => Padding(
-                    padding: EdgeInsets.only(bottom: tokens.gutterSm),
-                    child: Material(
-                      color: tokens.surface,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(tokens.radiusCard),
-                        side: BorderSide(color: tokens.borderHairline),
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: ListTile(
-                        title: Text(stream.label, style: tokens.titleCard),
-                        subtitle: Text(
-                          '${stream.sourceName} · ${stream.format} · ${stream.latencyMs}ms',
-                          style: tokens.metaLabel.copyWith(
-                            color: tokens.textSecondary,
+                    (stream) => Padding(
+                      padding: EdgeInsets.only(bottom: tokens.gutterSm),
+                      child: Material(
+                        color: tokens.surface,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(
+                            tokens.radiusCard,
                           ),
+                          side: BorderSide(color: tokens.borderHairline),
                         ),
-                        trailing: Icon(
-                          Icons.play_arrow_rounded,
-                          color: tokens.accentPrimary,
+                        clipBehavior: Clip.antiAlias,
+                        child: ListTile(
+                          title: Text(stream.label, style: tokens.titleCard),
+                          subtitle: Text(
+                            '${stream.sourceName} · ${stream.format} · ${stream.latencyMs}ms',
+                            style: tokens.metaLabel.copyWith(
+                              color: tokens.textSecondary,
+                            ),
+                          ),
+                          trailing: Icon(
+                            Icons.play_arrow_rounded,
+                            color: tokens.accentPrimary,
+                          ),
+                          onTap: () {
+                            Navigator.of(ctx).pop();
+                            onSelectStream(stream);
+                          },
                         ),
-                        onTap: () {
-                          Navigator.of(ctx).pop();
-                          onSelectStream(stream);
-                        },
                       ),
                     ),
                   ),
-                ),
                 SizedBox(height: tokens.gutterSm),
                 if (bundle.streams.isNotEmpty)
                   Center(

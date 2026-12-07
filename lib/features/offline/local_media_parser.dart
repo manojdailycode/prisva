@@ -56,7 +56,9 @@ class LocalMediaParser {
     } else if (lower.contains('720p')) {
       tokens.add('720p');
     }
-    if (lower.contains('hevc') || lower.contains('x265') || lower.contains('h265')) {
+    if (lower.contains('hevc') ||
+        lower.contains('x265') ||
+        lower.contains('h265')) {
       tokens.add('HEVC');
     } else if (lower.contains('av1')) {
       tokens.add('AV1');
@@ -65,7 +67,9 @@ class LocalMediaParser {
     }
     if (lower.contains('atmos')) {
       tokens.add('Atmos');
-    } else if (lower.contains('dd+5.1') || lower.contains('ddp5.1') || lower.contains('eac3')) {
+    } else if (lower.contains('dd+5.1') ||
+        lower.contains('ddp5.1') ||
+        lower.contains('eac3')) {
       tokens.add('DD+5.1');
     } else if (lower.contains('flac')) {
       tokens.add('FLAC');

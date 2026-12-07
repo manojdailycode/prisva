@@ -96,7 +96,8 @@ class LocalPlayerLauncher {
     BuildContext context,
     LocalMediaFile file,
   ) async {
-    final rawPathOrUri = file.resolvePlayableUri()?.toString() ?? file.folderLabel;
+    final rawPathOrUri =
+        file.resolvePlayableUri()?.toString() ?? file.folderLabel;
     await openExternalUriString(
       context,
       rawPathOrUri,
@@ -114,7 +115,9 @@ class LocalPlayerLauncher {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('No valid file path or stream URL available for VLC.'),
+            content: Text(
+              'No valid file path or stream URL available for VLC.',
+            ),
           ),
         );
       }
@@ -136,11 +139,15 @@ class LocalPlayerLauncher {
       }
     }
 
-    if (!launched && (target.startsWith('http://') || target.startsWith('https://'))) {
+    if (!launched &&
+        (target.startsWith('http://') || target.startsWith('https://'))) {
       final parsed = Uri.tryParse(target);
       if (parsed != null) {
         try {
-          launched = await launchUrl(parsed, mode: LaunchMode.externalApplication);
+          launched = await launchUrl(
+            parsed,
+            mode: LaunchMode.externalApplication,
+          );
         } on PlatformException {
           launched = false;
         }

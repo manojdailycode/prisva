@@ -1,4 +1,6 @@
-import 'package:material_ui/material_ui.dart';
+import 'dart:ui' show Color;
+
+import 'package:meta/meta.dart' show immutable;
 
 import 'package:prisva_app/domain/entities/media_item.dart';
 
@@ -140,6 +142,9 @@ class WatchOrderNode {
     required this.year,
     required this.type,
     this.posterUrl,
+    this.formatLabel,
+    this.episodeCount,
+    this.isCurrent = false,
   });
 
   final String mediaId;
@@ -148,6 +153,9 @@ class WatchOrderNode {
   final int year;
   final MediaType type;
   final String? posterUrl;
+  final String? formatLabel;
+  final int? episodeCount;
+  final bool isCurrent;
 }
 
 @immutable

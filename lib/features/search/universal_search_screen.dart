@@ -61,8 +61,8 @@ class _UniversalSearchScreenState extends ConsumerState<UniversalSearchScreen> {
     final localFiles = ref.watch(offlineControllerProvider).localFiles;
 
     final normalizedQuery = state.query.trim().toLowerCase();
-    final remoteAsync = normalizedQuery.length >= 2 &&
-            state.filter != MediaType.local
+    final remoteAsync =
+        normalizedQuery.length >= 2 && state.filter != MediaType.local
         ? ref.watch(liveRemoteSearchProvider(state.query.trim()))
         : (_activeGenrePreset != null && state.filter != MediaType.local
               ? ref.watch(liveGenreDiscoveryProvider(_activeGenrePreset!))
@@ -112,8 +112,8 @@ class _UniversalSearchScreenState extends ConsumerState<UniversalSearchScreen> {
             }
             if (normalizedQuery.isEmpty) return false;
             final tokensQuery = normalizedQuery.split(RegExp(r'\s+'));
-            final haystack =
-                '${f.fileName} ${f.folderLabel} ${f.codecBadge}'.toLowerCase();
+            final haystack = '${f.fileName} ${f.folderLabel} ${f.codecBadge}'
+                .toLowerCase();
             return tokensQuery.every(haystack.contains);
           }).toList()
         : const <LocalMediaFile>[];
@@ -188,12 +188,17 @@ class _UniversalSearchScreenState extends ConsumerState<UniversalSearchScreen> {
                         ),
                         SizedBox(height: tokens.gutterXl),
                       ],
-                      Text('Browse by Mood & Genre', style: tokens.titleSection),
+                      Text(
+                        'Browse by Mood & Genre',
+                        style: tokens.titleSection,
+                      ),
                       SizedBox(height: tokens.gutterMd),
                       _GenreBentoGrid(
                         gradients: repo.searchBentoGradients(),
                         catalog: catalog,
-                        localFiles: ref.watch(offlineControllerProvider).localFiles,
+                        localFiles: ref
+                            .watch(offlineControllerProvider)
+                            .localFiles,
                         onGenreTap: ({String? preset, MediaType? filter}) {
                           setState(() => _activeGenrePreset = preset);
                           if (filter != null) {
@@ -221,7 +226,10 @@ class _UniversalSearchScreenState extends ConsumerState<UniversalSearchScreen> {
                               color: tokens.textSecondary,
                             ),
                             SizedBox(height: tokens.gutterMd),
-                            Text('No matches found', style: tokens.titleSection),
+                            Text(
+                              'No matches found',
+                              style: tokens.titleSection,
+                            ),
                             SizedBox(height: tokens.gutterXs),
                             Text(
                               'Try another title, genre, or switch filter pills.',
@@ -577,12 +585,7 @@ class _RecentSearchChip extends StatelessWidget {
     final tokens = context.tokens;
     return GlassContainer(
       borderRadius: BorderRadius.circular(tokens.radiusPill),
-      padding: EdgeInsets.fromLTRB(
-        tokens.gutterMd,
-        6,
-        tokens.gutterSm,
-        6,
-      ),
+      padding: EdgeInsets.fromLTRB(tokens.gutterMd, 6, tokens.gutterSm, 6),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -657,6 +660,11 @@ class _GenreBentoGrid extends StatelessWidget {
         return url;
       }
     }
+    if (catalog.isNotEmpty) {
+      final candidate = catalog[fallbackIdx % catalog.length];
+      final url = candidate.backdropUrl ?? candidate.posterUrl;
+      if (url != null && url.isNotEmpty) return url;
+    }
     return null;
   }
 
@@ -693,6 +701,7 @@ class _GenreBentoGrid extends StatelessWidget {
         break;
       }
     }
+    localImg ??= _pickBackdrop(fallbackIdx: 4, usedUrls: usedUrls);
 
     return Column(
       children: [
@@ -940,7 +949,10 @@ class _LocalFileResultCard extends StatelessWidget {
                   ],
                 ),
               ),
-              Icon(Icons.play_circle_outline_rounded, color: tokens.accentPrimary),
+              Icon(
+                Icons.play_circle_outline_rounded,
+                color: tokens.accentPrimary,
+              ),
             ],
           ),
         ),

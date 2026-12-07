@@ -102,9 +102,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                             constraints: const BoxConstraints(maxWidth: 152),
                             child: MediaQuery(
                               data: MediaQuery.of(context).copyWith(
-                                textScaler: PrisvaLayout.clampedChromeTextScaler(
-                                  context,
-                                ),
+                                textScaler:
+                                    PrisvaLayout.clampedChromeTextScaler(
+                                      context,
+                                    ),
                               ),
                               child: GestureDetector(
                                 onTap: () => context.push(
@@ -460,7 +461,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                 color: tokens.accentPrimary,
               ),
               SizedBox(height: tokens.gutterMd),
-              Text(title, style: tokens.titleSection, textAlign: TextAlign.center),
+              Text(
+                title,
+                style: tokens.titleSection,
+                textAlign: TextAlign.center,
+              ),
               SizedBox(height: tokens.gutterXs),
               Text(
                 subtitle,
@@ -548,10 +553,7 @@ class _HistoryRowCard extends StatelessWidget {
                   ],
                 ),
               ),
-              Icon(
-                Icons.play_arrow_rounded,
-                color: tokens.accentPrimary,
-              ),
+              Icon(Icons.play_arrow_rounded, color: tokens.accentPrimary),
             ],
           ),
         ),

@@ -7,8 +7,8 @@ class AppReleaseConfig {
   AppReleaseConfig._();
 
   static const String appName = 'Prisva Cinema';
-  static const String appVersion = '1.0.0';
-  static const int buildNumber = 1;
+  static const String appVersion = '1.0.1';
+  static const int buildNumber = 2;
   static const String packageId = 'com.prisva.cinema';
   static const String licenseName = 'GNU GPL v3.0';
 

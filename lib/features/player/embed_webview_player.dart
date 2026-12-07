@@ -8,14 +8,16 @@ import 'package:prisva_app/core/logging/prisva_logger.dart';
 import 'package:prisva_app/core/security/prisva_security_guard.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
 
-typedef EmbedProgressCallback = void Function(Duration position, Duration duration);
-typedef EmbedPlayerWidgetBuilder = Widget Function(
-  BuildContext context, {
-  required Uri embedUri,
-  required EmbedProgressCallback onProgress,
-  required VoidCallback onEnded,
-  required ValueChanged<String> onError,
-});
+typedef EmbedProgressCallback =
+    void Function(Duration position, Duration duration);
+typedef EmbedPlayerWidgetBuilder =
+    Widget Function(
+      BuildContext context, {
+      required Uri embedUri,
+      required EmbedProgressCallback onProgress,
+      required VoidCallback onEnded,
+      required ValueChanged<String> onError,
+    });
 
 /// Overridable builder so unit/widget tests run cleanly without native WebView channels.
 final embedWebViewBuilderProvider = Provider<EmbedPlayerWidgetBuilder>((ref) {
@@ -248,9 +250,7 @@ class _EmbedWebViewPlayerState extends State<EmbedWebViewPlayer> {
       children: [
         WebViewWidget(controller: _controller!),
         if (_isLoading)
-          Center(
-            child: CircularProgressIndicator(color: tokens.accentPrimary),
-          ),
+          Center(child: CircularProgressIndicator(color: tokens.accentPrimary)),
         if (_blockedRedirects > 0)
           Positioned(
             bottom: 16,
@@ -264,7 +264,9 @@ class _EmbedWebViewPlayerState extends State<EmbedWebViewPlayer> {
               ),
               child: Text(
                 'Blocked $_blockedRedirects popup(s)',
-                style: tokens.badgeMicro.copyWith(color: tokens.heroTextSecondary),
+                style: tokens.badgeMicro.copyWith(
+                  color: tokens.heroTextSecondary,
+                ),
               ),
             ),
           ),

@@ -37,16 +37,17 @@ class PrewarmService {
     final prefs = _ref.read(sharedPreferencesProvider);
 
     // Run lightweight startup pre-warm concurrently with 1.5s guard (zero demo data).
-    final results = await Future.wait<dynamic>([
-      Future<bool>.value(prefs.getBool(kHasSeenOnboardingKey) ?? false),
-      Future<void>.delayed(minSplashDuration),
-    ]).timeout(
-      const Duration(milliseconds: 1500),
-      onTimeout: () => [
-        prefs.getBool(kHasSeenOnboardingKey) ?? false,
-        null,
-      ],
-    );
+    final results =
+        await Future.wait<dynamic>([
+          Future<bool>.value(prefs.getBool(kHasSeenOnboardingKey) ?? false),
+          Future<void>.delayed(minSplashDuration),
+        ]).timeout(
+          const Duration(milliseconds: 1500),
+          onTimeout: () => [
+            prefs.getBool(kHasSeenOnboardingKey) ?? false,
+            null,
+          ],
+        );
 
     stopwatch.stop();
     PrisvaLogger.log(

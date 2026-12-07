@@ -83,7 +83,9 @@ void main() {
             expect(
               err,
               isNull,
-              reason: recorded.isNotEmpty ? recorded.join('\n') : err?.toString(),
+              reason: recorded.isNotEmpty
+                  ? recorded.join('\n')
+                  : err?.toString(),
             );
           }
 
@@ -106,7 +108,9 @@ void main() {
           await pumpWithScale(const UniversalSearchScreen());
           await pumpWithScale(const MediaDetailScreen(mediaId: 'dune-2'));
           await pumpWithScale(const MediaDetailScreen(mediaId: 'frieren'));
-          await pumpWithScale(const PersonDetailScreen(personId: 'p-villeneuve'));
+          await pumpWithScale(
+            const PersonDetailScreen(personId: 'p-villeneuve'),
+          );
           await pumpWithScale(
             const AnimeCharacterDetailScreen(characterId: 'char-frieren'),
           );

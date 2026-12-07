@@ -7,15 +7,23 @@ import 'package:prisva_app/core/firebase/prisva_firebase_service.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/theme/theme_controller.dart';
 import 'package:prisva_app/core/updates/app_update_service.dart';
+import 'package:prisva_app/core/widgets/media_cards.dart';
 import 'package:prisva_app/data/metadata/anilist_account_service.dart';
+import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
 import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
 import 'package:prisva_app/features/library/library_controller.dart';
 import 'package:prisva_app/features/notifications/notifications_controller.dart';
+import 'package:prisva_app/features/notifications/notifications_screen.dart';
 import 'package:prisva_app/features/notifications/release_alerts_sign_in_sheet.dart';
 import 'package:prisva_app/features/sources_settings/about_update_screen.dart';
 import 'package:prisva_app/features/sources_settings/auth_sync_screens.dart';
 import 'package:prisva_app/features/sources_settings/sources_account_controller.dart';
+
+class _EmptyLiveCatalogNotifier extends LiveCatalogNotifier {
+  @override
+  Future<List<MediaItem>> build() async => const <MediaItem>[];
+}
 
 void main() {
   test(
@@ -100,10 +108,7 @@ void main() {
 
       final result = PrisvaFirebaseService.mergeByTimestamp<LibraryEntry>(
         local: [newerLocalEdit, localOnlyItem],
-        remoteById: {
-          'dune-2': olderRemote,
-          'frieren': cloudOnlyItem,
-        },
+        remoteById: {'dune-2': olderRemote, 'frieren': cloudOnlyItem},
         idOf: (e) => e.mediaId,
         updatedAtOf: (e) => e.updatedAtMs,
       );
@@ -114,10 +119,10 @@ void main() {
       expect(mergedDune.status, LibraryStatus.completed);
       expect(mergedDune.score, 9);
       // Both newerLocalEdit and localOnlyItem should be scheduled to push to Firestore
-      expect(
-        result.toPush.map((e) => e.mediaId).toSet(),
-        {'dune-2', 'severance'},
-      );
+      expect(result.toPush.map((e) => e.mediaId).toSet(), {
+        'dune-2',
+        'severance',
+      });
     },
   );
 
@@ -457,7 +462,8 @@ void main() {
       final info = AppUpdateService.parseReleasePayload({
         'tag_name': 'v1.0.1',
         'body': '- Improved AniList two-way sync',
-        'html_url': 'https://github.com/prisva-cinema/prisva/releases/tag/v1.0.1',
+        'html_url':
+            'https://github.com/prisva-cinema/prisva/releases/tag/v1.0.1',
         'assets': [
           {
             'name': 'SHA256SUMS.txt',
@@ -495,39 +501,118 @@ void main() {
     },
   );
 
-  testWidgets('AboutPrisvaScreen renders Open Source, Update Checker & License tiles cleanly', (
-    tester,
-  ) async {
-    SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
+  testWidgets(
+    'AboutPrisvaScreen renders Open Source, Update Checker & License tiles cleanly',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
-        child: MaterialApp(
-          theme: PrisvaTokens.resolve(
-            brightness: Brightness.dark,
-            mood: PrisvaMood.platinum,
-          ).toThemeData(),
-          home: const AboutPrisvaScreen(),
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          child: MaterialApp(
+            theme: PrisvaTokens.resolve(
+              brightness: Brightness.dark,
+              mood: PrisvaMood.platinum,
+            ).toThemeData(),
+            home: const AboutPrisvaScreen(),
+          ),
         ),
-      ),
-    );
+      );
 
-    expect(find.text('About & Updates'), findsOneWidget);
-    expect(find.text('Check for App Updates'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('Source Code (GitHub)'),
-      240,
-      scrollable: find.byType(Scrollable),
-    );
-    expect(find.text('Source Code (GitHub)'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('Open Source License (GNU GPL v3.0)'),
-      240,
-      scrollable: find.byType(Scrollable),
-    );
-    expect(find.text('Open Source License (GNU GPL v3.0)'), findsOneWidget);
-    expect(find.text('Third-Party Packages & Attribution'), findsNothing);
-  });
+      expect(find.text('About & Updates'), findsOneWidget);
+      expect(find.text('Check for App Updates'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Source Code (GitHub)'),
+        240,
+        scrollable: find.byType(Scrollable),
+      );
+      expect(find.text('Source Code (GitHub)'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Open Source License (GNU GPL v3.0)'),
+        240,
+        scrollable: find.byType(Scrollable),
+      );
+      expect(find.text('Open Source License (GNU GPL v3.0)'), findsOneWidget);
+      expect(find.text('Third-Party Packages & Attribution'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'NotificationsController persists reminder posterUrl and NotificationsScreen renders artwork',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
+      final futureItem = MediaItem(
+        id: 'tmdb-movie-doomsday',
+        title: 'Avengers: Doomsday',
+        type: MediaType.movie,
+        year: 2026,
+        rating: 0,
+        genres: const ['Action', 'Sci-Fi'],
+        qualityBadge: 'IMAX',
+        accentColors: MediaItem.defaultArtworkColors,
+        posterUrl: 'https://image.tmdb.org/t/p/w500/doomsday.jpg',
+        releaseDate: DateTime.now().add(const Duration(days: 10)),
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          useDemoCatalogSeedProvider.overrideWithValue(false),
+          liveCatalogProvider.overrideWith(_EmptyLiveCatalogNotifier.new),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container
+          .read(notificationsControllerProvider.notifier)
+          .enableReminder(futureItem, withCloudSync: false);
+
+      final savedItems = container.read(notificationsControllerProvider).items;
+      expect(savedItems, hasLength(1));
+      expect(
+        savedItems.first.posterUrl,
+        'https://image.tmdb.org/t/p/w500/doomsday.jpg',
+      );
+
+      final rehydrated = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          useDemoCatalogSeedProvider.overrideWithValue(false),
+          liveCatalogProvider.overrideWith(_EmptyLiveCatalogNotifier.new),
+        ],
+      );
+      addTearDown(rehydrated.dispose);
+      expect(
+        rehydrated.read(notificationsControllerProvider).items.first.posterUrl,
+        'https://image.tmdb.org/t/p/w500/doomsday.jpg',
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: rehydrated,
+          child: MaterialApp(
+            theme: PrisvaTokens.resolve(
+              brightness: Brightness.dark,
+              mood: PrisvaMood.platinum,
+            ).toThemeData(),
+            home: const NotificationsScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Avengers: Doomsday'), findsOneWidget);
+      final artwork = tester.widget<PrisvaArtworkSurface>(
+        find.byType(PrisvaArtworkSurface),
+      );
+      expect(artwork.imageUrl, 'https://image.tmdb.org/t/p/w500/doomsday.jpg');
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+    },
+  );
 }

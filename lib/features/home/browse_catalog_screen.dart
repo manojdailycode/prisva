@@ -60,7 +60,9 @@ class _BrowseCatalogScreenState extends ConsumerState<BrowseCatalogScreen> {
       case 'anime':
         filtered = all.where((i) => i.type == MediaType.anime);
       case 'upcoming':
-        filtered = all.where((i) => i.isUpcoming() || i.nextEpisodeDate != null);
+        filtered = all.where(
+          (i) => i.isUpcoming() || i.nextEpisodeDate != null,
+        );
       default:
         filtered = all;
     }
@@ -155,10 +157,22 @@ class _BrowseCatalogScreenState extends ConsumerState<BrowseCatalogScreen> {
                           scrollDirection: Axis.horizontal,
                           child: Row(
                             children: [
-                              _sortChip(tokens, 'Trending', _BrowseSort.trending),
-                              _sortChip(tokens, 'Top Rated', _BrowseSort.topRated),
+                              _sortChip(
+                                tokens,
+                                'Trending',
+                                _BrowseSort.trending,
+                              ),
+                              _sortChip(
+                                tokens,
+                                'Top Rated',
+                                _BrowseSort.topRated,
+                              ),
                               _sortChip(tokens, 'Newest', _BrowseSort.newest),
-                              _sortChip(tokens, 'Upcoming', _BrowseSort.upcoming),
+                              _sortChip(
+                                tokens,
+                                'Upcoming',
+                                _BrowseSort.upcoming,
+                              ),
                             ],
                           ),
                         ),
@@ -236,7 +250,10 @@ class _BrowseCatalogScreenState extends ConsumerState<BrowseCatalogScreen> {
                               color: tokens.textSecondary,
                             ),
                             SizedBox(height: tokens.gutterMd),
-                            Text('No items available', style: tokens.titleSection),
+                            Text(
+                              'No items available',
+                              style: tokens.titleSection,
+                            ),
                             SizedBox(height: tokens.gutterXs),
                             Text(
                               'Pull to refresh or switch sort options.',
@@ -263,18 +280,20 @@ class _BrowseCatalogScreenState extends ConsumerState<BrowseCatalogScreen> {
                       crossAxisCount: columns,
                       crossAxisSpacing: tokens.gutterMd,
                       mainAxisSpacing: tokens.gutterLg,
-                      mainAxisExtent: _posterExtent(context, maxWidth, columns, tokens),
+                      mainAxisExtent: _posterExtent(
+                        context,
+                        maxWidth,
+                        columns,
+                        tokens,
+                      ),
                     ),
-                    delegate: SliverChildBuilderDelegate(
-                      (context, index) {
-                        final item = items[index];
-                        return PosterCard(
-                          item: item,
-                          onTap: () => context.push('/detail/${item.id}'),
-                        );
-                      },
-                      childCount: items.length,
-                    ),
+                    delegate: SliverChildBuilderDelegate((context, index) {
+                      final item = items[index];
+                      return PosterCard(
+                        item: item,
+                        onTap: () => context.push('/detail/${item.id}'),
+                      );
+                    }, childCount: items.length),
                   ),
                 ),
             ],

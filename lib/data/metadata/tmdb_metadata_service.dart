@@ -47,10 +47,7 @@ class TmdbMetadataService {
         'movie/upcoming',
         apiKey: apiKey,
         proxyUrl: proxyUrl,
-        params: {
-          'language': language,
-          'page': '1',
-        },
+        params: {'language': language, 'page': '1'},
       );
 
       final responses = await Future.wait([
@@ -317,12 +314,18 @@ class TmdbMetadataService {
       );
       if (data.isEmpty) return null;
       final rawParts = data['parts'] as List? ?? const [];
-      final parts = rawParts
-          .whereType<Map<String, dynamic>>()
-          .map((m) => _mapSummary({'media_type': 'movie', ...m}, proxyUrl: proxyUrl))
-          .whereType<MediaItem>()
-          .toList()
-        ..sort((a, b) => a.year.compareTo(b.year));
+      final parts =
+          rawParts
+              .whereType<Map<String, dynamic>>()
+              .map(
+                (m) => _mapSummary({
+                  'media_type': 'movie',
+                  ...m,
+                }, proxyUrl: proxyUrl),
+              )
+              .whereType<MediaItem>()
+              .toList()
+            ..sort((a, b) => a.year.compareTo(b.year));
 
       return CollectionDetail(
         id: collectionId,
@@ -456,10 +459,7 @@ class TmdbMetadataService {
       query['api_key'] = apiKey;
     }
     final cleanBase = base.path.endsWith('/') ? base.path : '${base.path}/';
-    final uri = base.replace(
-      path: '$cleanBase$path',
-      queryParameters: query,
-    );
+    final uri = base.replace(path: '$cleanBase$path', queryParameters: query);
     final response = await _client.getJson(
       uri,
       headers: isV4 ? {'Authorization': 'Bearer $apiKey'} : null,
@@ -470,13 +470,11 @@ class TmdbMetadataService {
     return const <String, dynamic>{};
   }
 
-  MediaItem? _mapSummary(
-    Map<String, dynamic> raw, {
-    required String proxyUrl,
-  }) {
+  MediaItem? _mapSummary(Map<String, dynamic> raw, {required String proxyUrl}) {
     final idNum = raw['id'] as int?;
     if (idNum == null) return null;
-    final mediaTypeRaw = (raw['media_type'] as String?) ??
+    final mediaTypeRaw =
+        (raw['media_type'] as String?) ??
         (raw.containsKey('first_air_date') ? 'tv' : 'movie');
     if (mediaTypeRaw != 'movie' && mediaTypeRaw != 'tv') return null;
 
@@ -614,7 +612,7 @@ class TmdbMetadataService {
     }
   }
 
-  static List<String> _mapGenreIds(List? rawIds, MediaType type) {
+  static List<String> _mapGenreIds(List<dynamic>? rawIds, MediaType type) {
     const tmdbGenres = <int, String>{
       28: 'Action',
       12: 'Adventure',

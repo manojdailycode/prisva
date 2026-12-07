@@ -76,9 +76,7 @@ class _PermissionSheetBody extends ConsumerWidget {
         : Icons.notifications_active_rounded;
     final title = isSettingsFallback
         ? 'Allow ${scope.title} in Settings'
-        : (isMedia
-              ? 'Access Your Device Videos'
-              : 'Stay Updated on Releases');
+        : (isMedia ? 'Access Your Device Videos' : 'Stay Updated on Releases');
     final body = isSettingsFallback
         ? 'System access for ${scope.title.toLowerCase()} is currently turned off. Enable it in Settings so Prisva can ${isMedia ? 'open your local videos and subtitles' : 'deliver release-day and download alerts'}.'
         : (isMedia
@@ -190,7 +188,9 @@ class _PermissionSheetBody extends ConsumerWidget {
                 child: Text(
                   isSettingsFallback
                       ? 'SYSTEM SETTINGS'
-                      : (isFirstTime ? 'FIRST-TIME PERMISSION' : 'PERMISSION REQUIRED'),
+                      : (isFirstTime
+                            ? 'FIRST-TIME PERMISSION'
+                            : 'PERMISSION REQUIRED'),
                   style: tokens.badgeMicro.copyWith(
                     color: tokens.accentPrimary,
                     letterSpacing: 0.6,
@@ -259,7 +259,9 @@ class _PermissionSheetBody extends ConsumerWidget {
                 child: GlassPillButton(
                   label: isSettingsFallback
                       ? 'Open System Settings'
-                      : (isMedia ? 'Allow Video Access' : 'Allow Notifications'),
+                      : (isMedia
+                            ? 'Allow Video Access'
+                            : 'Allow Notifications'),
                   icon: isSettingsFallback
                       ? Icons.settings_outlined
                       : Icons.check_circle_outline_rounded,

@@ -52,7 +52,10 @@ class UniversalSearchController extends Notifier<UniversalSearchState> {
         (item) => item.toLowerCase() != trimmed.toLowerCase(),
       ),
     ];
-    state = state.copyWith(query: trimmed, recentSearches: next.take(6).toList());
+    state = state.copyWith(
+      query: trimmed,
+      recentSearches: next.take(6).toList(),
+    );
   }
 
   void setFilter(MediaType filter) {

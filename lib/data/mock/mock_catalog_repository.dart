@@ -222,20 +222,30 @@ class MockCatalogRepository {
         id: 's1',
         sourceName: 'Cinema JSON Backend',
         label: 'Server 1 · 1080p HEVC',
-        url: 'https://flutter.github.io/assets-for-api-docs/assets/videos/bee.mp4',
+        url:
+            'https://flutter.github.io/assets-for-api-docs/assets/videos/bee.mp4',
         quality: '1080p',
         format: 'MP4 · HEVC',
         latencyMs: 38,
         subtitles: [
-          SubtitleOption(id: 'sub-en', label: 'English (.SRT)', languageCode: 'en'),
-          SubtitleOption(id: 'sub-ja', label: 'Japanese (.ASS)', languageCode: 'ja'),
+          SubtitleOption(
+            id: 'sub-en',
+            label: 'English (.SRT)',
+            languageCode: 'en',
+          ),
+          SubtitleOption(
+            id: 'sub-ja',
+            label: 'Japanese (.ASS)',
+            languageCode: 'ja',
+          ),
         ],
       ),
       StreamCandidate(
         id: 's2',
         sourceName: 'Backup Mirror',
         label: 'Server 2 · 720p HLS',
-        url: 'https://flutter.github.io/assets-for-api-docs/assets/videos/butterfly.mp4',
+        url:
+            'https://flutter.github.io/assets-for-api-docs/assets/videos/butterfly.mp4',
         quality: '720p',
         format: 'M3U8',
         latencyMs: 64,
@@ -329,6 +339,9 @@ class MockCatalogRepository {
             title: item.title,
             year: item.year,
             type: MediaType.anime,
+            formatLabel: 'TV',
+            episodeCount: 28,
+            isCurrent: true,
           ),
           const WatchOrderNode(
             mediaId: 'frieren',
@@ -336,6 +349,8 @@ class MockCatalogRepository {
             title: 'Season 2 · Cour 2',
             year: 2026,
             type: MediaType.anime,
+            formatLabel: 'TV',
+            episodeCount: 15,
           ),
           const WatchOrderNode(
             mediaId: 'eclipse-blade',
@@ -343,6 +358,7 @@ class MockCatalogRepository {
             title: 'The Movie: Eclipse Zero',
             year: 2025,
             type: MediaType.anime,
+            formatLabel: 'MOVIE',
           ),
         ],
         characters: fetchCharacters(),
@@ -350,7 +366,10 @@ class MockCatalogRepository {
         streams: sampleStreams,
         chapters: chapters,
         dialogueLines: lines,
-        ostList: const ['OP · Yusha — YOASOBI', 'ED · Anytime Anywhere — milet'],
+        ostList: const [
+          'OP · Yusha — YOASOBI',
+          'ED · Anytime Anywhere — milet',
+        ],
         trailerYouTubeId: 'ZEkwCGJ3o7M',
         trailerTitle: '${item.title} · Official Anime PV',
       );
