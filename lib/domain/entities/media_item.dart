@@ -30,6 +30,7 @@ class MediaItem {
     this.posterUrl,
     this.backdropUrl,
     this.tmdbId,
+    this.imdbId,
     this.anilistId,
     this.studioOrNetwork,
     this.ageRating,
@@ -56,6 +57,7 @@ class MediaItem {
   final String? posterUrl;
   final String? backdropUrl;
   final int? tmdbId;
+  final String? imdbId;
   final int? anilistId;
   final String? studioOrNetwork;
   final String? ageRating;
@@ -102,7 +104,7 @@ class MediaItem {
     return '${months[releaseDate!.month - 1]} ${releaseDate!.day}';
   }
 
-  MediaItem copyWith({bool? isInWatchlist, bool? isReminded}) {
+  MediaItem copyWith({bool? isInWatchlist, bool? isReminded, String? imdbId}) {
     return MediaItem(
       id: id,
       title: title,
@@ -122,6 +124,7 @@ class MediaItem {
       posterUrl: posterUrl,
       backdropUrl: backdropUrl,
       tmdbId: tmdbId,
+      imdbId: imdbId ?? this.imdbId,
       anilistId: anilistId,
       studioOrNetwork: studioOrNetwork,
       ageRating: ageRating,

@@ -6,12 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:prisva_app/core/firebase/prisva_firebase_service.dart';
 import 'package:prisva_app/core/logging/prisva_logger.dart';
-import 'package:prisva_app/core/network/resilient_dio_client.dart';
 import 'package:prisva_app/core/security/prisva_security_guard.dart';
 import 'package:prisva_app/core/theme/theme_controller.dart';
 import 'package:prisva_app/data/metadata/anilist_account_service.dart';
 import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
 import 'package:prisva_app/data/mock/mock_catalog_repository.dart';
+import 'package:prisva_app/data/sources/external_source_resolver.dart';
 import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/features/library/library_controller.dart';
 import 'package:prisva_app/features/notifications/notifications_controller.dart';
@@ -131,6 +131,8 @@ final playerPreferencesProvider =
 
 class SourcesController extends Notifier<List<SourcePluginConfig>> {
   static const _storageKey = 'prisva_user_sources_v1';
+  static const int maxSavedSources = 50;
+  static const int recommendedMaxEnabledSources = 15;
 
   @override
   List<SourcePluginConfig> build() {
@@ -277,11 +279,35 @@ class SourcesController extends Notifier<List<SourcePluginConfig>> {
   }
 
   void reorder(int oldIndex, int newIndex) {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
     final list = List<SourcePluginConfig>.from(state);
-    final moved = list.removeAt(oldIndex);
+    final moved = list.removeAt(oldIndex).copyWith(updatedAtMs: nowMs);
     list.insert(newIndex.clamp(0, list.length), moved);
     state = list;
     _persist(list);
+  }
+
+  Duration? cooldownRemaining(String sourceId) {
+    return ref.read(externalSourceResolverProvider).cooldownRemaining(sourceId);
+  }
+
+  Future<void> retrySource(String sourceId) async {
+    final resolver = ref.read(externalSourceResolverProvider);
+    resolver.resetCooldown(sourceId);
+    final idx = state.indexWhere((s) => s.id == sourceId);
+    if (idx < 0) return;
+    final src = state[idx];
+    final ping = await resolver.pingSource(src);
+    final updated = List<SourcePluginConfig>.from(state);
+    updated[idx] = src.copyWith(
+      name: ping.discoveredName ?? src.name,
+      isOnline: ping.isOnline,
+      latencyMs: ping.latencyMs,
+      types: ping.supportedTypes,
+      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    state = updated;
+    _persist(updated);
   }
 
   Future<String?> addValidatedSource({
@@ -290,6 +316,9 @@ class SourcesController extends Notifier<List<SourcePluginConfig>> {
     required SourceKind kind,
     bool allowLocalNetwork = false,
   }) async {
+    if (state.length >= maxSavedSources) {
+      return 'Source limit ($maxSavedSources) reached. Remove an unused source first.';
+    }
     final safeUri = PrisvaSecurityGuard.validateExternalUrl(
       rawUrl,
       allowLocalNetwork: allowLocalNetwork,
@@ -324,31 +353,19 @@ class SourcesController extends Notifier<List<SourcePluginConfig>> {
   }
 
   Future<void> pingAllSources() async {
-    final client = ref.read(resilientDioClientProvider);
+    final resolver = ref.read(externalSourceResolverProvider);
+    resolver.resetAllCooldowns();
     final updated = <SourcePluginConfig>[];
     for (final src in state) {
-      final uri = PrisvaSecurityGuard.validateExternalUrl(
-        src.url,
-        allowLocalNetwork: src.allowLocalNetwork,
+      final ping = await resolver.pingSource(src);
+      updated.add(
+        src.copyWith(
+          name: ping.discoveredName ?? src.name,
+          isOnline: ping.isOnline,
+          latencyMs: ping.latencyMs,
+          types: ping.supportedTypes,
+        ),
       );
-      if (uri == null) {
-        updated.add(src.copyWith(isOnline: false, latencyMs: 0));
-        continue;
-      }
-      final sw = Stopwatch()..start();
-      try {
-        final res = await client.getJson(uri, maxRetries: 0);
-        sw.stop();
-        updated.add(
-          src.copyWith(
-            isOnline: res.statusCode != null && res.statusCode! < 400,
-            latencyMs: sw.elapsedMilliseconds,
-          ),
-        );
-      } catch (_) {
-        sw.stop();
-        updated.add(src.copyWith(isOnline: false, latencyMs: 0));
-      }
     }
     state = updated;
     _persist(updated);

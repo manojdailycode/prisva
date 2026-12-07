@@ -8,6 +8,13 @@ class ManageAllSourcesScreen extends ConsumerWidget {
     final tokens = context.tokens;
     final sources = ref.watch(sourcesControllerProvider);
     final controller = ref.read(sourcesControllerProvider.notifier);
+    final priorityMode = ref.watch(
+      featureFlagsProvider.select((f) => f.sourcePriorityMode),
+    );
+    final flagsCtrl = ref.read(featureFlagsProvider.notifier);
+    final enabledCount = sources.where((s) => s.isEnabled).length;
+    final overRecommended =
+        enabledCount > SourcesController.recommendedMaxEnabledSources;
 
     return Scaffold(
       backgroundColor: tokens.canvas,
@@ -31,9 +38,62 @@ class ManageAllSourcesScreen extends ConsumerWidget {
               horizontal: tokens.gutterLg,
               vertical: tokens.gutterSm,
             ),
-            child: Text(
-              'Swipe right/left or tap trash to delete. Drag handles to set priority order.',
-              style: tokens.metaLabel.copyWith(color: tokens.textSecondary),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                GlassContainer(
+                  borderRadius: BorderRadius.circular(tokens.radiusPill),
+                  padding: const EdgeInsets.all(4),
+                  child: Row(
+                    children: [
+                      _priorityPill(
+                        tokens,
+                        label: 'Auto Best Quality',
+                        active:
+                            priorityMode == SourcePriorityMode.autoBestQuality,
+                        onTap: () => flagsCtrl.setSourcePriorityMode(
+                          SourcePriorityMode.autoBestQuality,
+                        ),
+                      ),
+                      _priorityPill(
+                        tokens,
+                        label: 'My Drag Order',
+                        active:
+                            priorityMode == SourcePriorityMode.strictUserOrder,
+                        onTap: () => flagsCtrl.setSourcePriorityMode(
+                          SourcePriorityMode.strictUserOrder,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(height: tokens.gutterXs),
+                Text(
+                  'Swipe right/left or tap trash to delete. Drag handles set priority order.',
+                  style: tokens.metaLabel.copyWith(color: tokens.textSecondary),
+                ),
+                if (overRecommended) ...[
+                  SizedBox(height: tokens.gutterXs),
+                  Container(
+                    width: double.infinity,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: tokens.gutterMd,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: tokens.warning.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(tokens.radiusCard),
+                      border: Border.all(
+                        color: tokens.warning.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Text(
+                      '$enabledCount active sources enabled. Keep <=${SourcesController.recommendedMaxEnabledSources} enabled for fastest play.',
+                      style: tokens.badgeMicro.copyWith(color: tokens.warning),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
           Expanded(
@@ -127,16 +187,44 @@ class ManageAllSourcesScreen extends ConsumerWidget {
                               ),
                               title: Text(src.name, style: tokens.titleCard),
                               subtitle: Text(
-                                '${src.kind.name.toUpperCase()} · ${src.isOnline ? 'Online${src.latencyMs > 0 ? ' · ${src.latencyMs}ms' : ''}' : 'Offline'}',
+                                () {
+                                  final cooldown = controller.cooldownRemaining(
+                                    src.id,
+                                  );
+                                  if (cooldown != null) {
+                                    final mins = (cooldown.inMinutes + 1).clamp(
+                                      1,
+                                      10,
+                                    );
+                                    return '${src.kind.name.toUpperCase()} · Cooldown (${mins}m)';
+                                  }
+                                  return '${src.kind.name.toUpperCase()} · ${src.isOnline ? 'Online${src.latencyMs > 0 ? ' · ${src.latencyMs}ms' : ''}' : 'Offline'}';
+                                }(),
                                 style: tokens.badgeMicro.copyWith(
-                                  color: src.isOnline
-                                      ? tokens.success
-                                      : tokens.warning,
+                                  color:
+                                      controller.cooldownRemaining(src.id) !=
+                                          null
+                                      ? tokens.danger
+                                      : (src.isOnline
+                                            ? tokens.success
+                                            : tokens.warning),
                                 ),
                               ),
                               trailing: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
+                                  if (controller.cooldownRemaining(src.id) !=
+                                      null)
+                                    TextButton(
+                                      onPressed: () =>
+                                          controller.retrySource(src.id),
+                                      child: Text(
+                                        'Retry',
+                                        style: tokens.badgeMicro.copyWith(
+                                          color: tokens.accentPrimary,
+                                        ),
+                                      ),
+                                    ),
                                   Switch.adaptive(
                                     value: src.isEnabled,
                                     onChanged: (v) =>
@@ -175,6 +263,37 @@ class ManageAllSourcesScreen extends ConsumerWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _priorityPill(
+    PrisvaTokens tokens, {
+    required String label,
+    required bool active,
+    required VoidCallback onTap,
+  }) {
+    return Expanded(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          constraints: const BoxConstraints(minHeight: 36),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: active ? tokens.accentPrimary : Colors.transparent,
+            borderRadius: BorderRadius.circular(tokens.radiusPill),
+          ),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: tokens.badgeMicro.copyWith(
+              color: active ? tokens.onAccent : tokens.textSecondary,
+            ),
+          ),
+        ),
       ),
     );
   }

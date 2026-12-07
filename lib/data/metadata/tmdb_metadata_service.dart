@@ -133,7 +133,7 @@ class TmdbMetadataService {
         proxyUrl: proxyUrl,
         params: {
           'language': language,
-          'append_to_response': 'credits,videos,recommendations',
+          'append_to_response': 'credits,videos,recommendations,external_ids',
         },
       );
       if (data.isEmpty) return null;
@@ -183,10 +183,16 @@ class TmdbMetadataService {
           : null;
 
       final collection = data['belongs_to_collection'] as Map<String, dynamic>?;
+      final externalIds = data['external_ids'] as Map<String, dynamic>?;
+      final rawImdbId = externalIds?['imdb_id']?.toString().trim() ?? '';
+      final imdbId = RegExp(r'^tt\d+$').hasMatch(rawImdbId)
+          ? rawImdbId
+          : baseItem.imdbId;
       final updatedItem = baseItem.copyWith().copyWith();
       final merged = MediaItem(
         id: baseItem.id,
         tmdbId: tmdbId,
+        imdbId: imdbId,
         type: baseItem.type,
         title: PrisvaSecurityGuard.sanitizeText(
           (data['title'] ?? data['name'] ?? baseItem.title).toString(),

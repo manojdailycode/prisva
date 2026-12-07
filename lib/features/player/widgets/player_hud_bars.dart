@@ -10,6 +10,9 @@ class PlayerLaunchRequest {
     this.initialStream,
     this.localFileUri,
     this.skipToEndPreview = false,
+    this.seasonNumber = 1,
+    this.episodeNumber = 1,
+    this.isDub = false,
   });
 
   final PlayerMode mode;
@@ -20,6 +23,9 @@ class PlayerLaunchRequest {
   final StreamCandidate? initialStream;
   final Uri? localFileUri;
   final bool skipToEndPreview;
+  final int seasonNumber;
+  final int episodeNumber;
+  final bool isDub;
 }
 
 const _playerHudFill = Color(0xBD141418);

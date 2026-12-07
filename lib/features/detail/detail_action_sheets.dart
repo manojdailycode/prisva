@@ -3,12 +3,14 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:prisva_app/core/config/feature_flags.dart';
 import 'package:prisva_app/core/permissions/prisva_permission_service.dart';
 import 'package:prisva_app/core/security/prisva_security_guard.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/widgets/glass_container.dart';
 import 'package:prisva_app/core/widgets/glass_pill_button.dart';
 import 'package:prisva_app/core/widgets/prisva_toast.dart';
+import 'package:prisva_app/data/sources/external_source_resolver.dart';
 import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
 import 'package:prisva_app/features/library/library_controller.dart';
@@ -174,10 +176,15 @@ class _LibraryStatusSheet extends ConsumerWidget {
   }
 }
 
-/// Before-Download Quality & Track Options Bottom Sheet.
+/// Offline Download Mirror & Subtitle Selection Bottom Sheet.
 Future<void> showDownloadOptionsSheet(
   BuildContext context, {
   required MediaItem item,
+  List<StreamCandidate> streams = const [],
+  String? episodeLabel,
+  int seasonNumber = 1,
+  int episodeNumber = 1,
+  bool isDub = false,
 }) {
   final tokens = context.tokens;
   return showModalBottomSheet<void>(
@@ -185,14 +192,33 @@ Future<void> showDownloadOptionsSheet(
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
     barrierColor: tokens.scrimTop,
-    builder: (ctx) => _DownloadOptionsSheet(item: item),
+    builder: (ctx) => _DownloadOptionsSheet(
+      item: item,
+      initialStreams: streams,
+      episodeLabel: episodeLabel,
+      seasonNumber: seasonNumber,
+      episodeNumber: episodeNumber,
+      isDub: isDub,
+    ),
   );
 }
 
 class _DownloadOptionsSheet extends ConsumerStatefulWidget {
-  const _DownloadOptionsSheet({required this.item});
+  const _DownloadOptionsSheet({
+    required this.item,
+    required this.initialStreams,
+    this.episodeLabel,
+    this.seasonNumber = 1,
+    this.episodeNumber = 1,
+    this.isDub = false,
+  });
 
   final MediaItem item;
+  final List<StreamCandidate> initialStreams;
+  final String? episodeLabel;
+  final int seasonNumber;
+  final int episodeNumber;
+  final bool isDub;
 
   @override
   ConsumerState<_DownloadOptionsSheet> createState() =>
@@ -200,14 +226,66 @@ class _DownloadOptionsSheet extends ConsumerStatefulWidget {
 }
 
 class _DownloadOptionsSheetState extends ConsumerState<_DownloadOptionsSheet> {
-  int _selectedIdx = 1;
+  int _selectedIdx = 0;
   bool _includeSubtitles = true;
+  bool _isResolving = false;
+  bool _isEnqueuing = false;
+  late List<StreamCandidate> _streams;
 
-  static const _tiers = [
-    (label: 'Best Available Source Quality', size: 'Auto'),
-    (label: '1080p Full HD (When Source Supports)', size: 'Est. ~1.2 GB'),
-    (label: '720p Compact (Data Saver)', size: 'Est. ~600 MB'),
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _streams = widget.initialStreams;
+    if (_streams.isEmpty) {
+      Future.microtask(_resolveMirrorsIfNeeded);
+    }
+  }
+
+  Future<void> _resolveMirrorsIfNeeded() async {
+    if (!mounted) return;
+    final enabledSources = ref
+        .read(sourcesControllerProvider)
+        .where((s) => s.isEnabled)
+        .toList();
+    if (enabledSources.isEmpty) return;
+
+    setState(() => _isResolving = true);
+    try {
+      final mode = ref.read(featureFlagsProvider).sourcePriorityMode;
+      final resolved = await ref
+          .read(externalSourceResolverProvider)
+          .resolveStreams(
+            sources: enabledSources,
+            priorityMode: mode,
+            query: StreamResolutionQuery(
+              item: widget.item,
+              season: widget.seasonNumber,
+              episode: widget.episodeNumber,
+              isDub: widget.isDub,
+            ),
+          );
+      if (!mounted) return;
+      setState(() {
+        _streams = resolved;
+        _selectedIdx = 0;
+        _isResolving = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isResolving = false);
+    }
+  }
+
+  static String _sizeLabelFor(StreamCandidate s) {
+    final bytes = s.sizeBytes;
+    if (bytes != null && bytes > 0) {
+      if (bytes >= 1024 * 1024 * 1024) {
+        return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
+      }
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(0)} MB';
+    }
+    return s.format.toUpperCase();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -217,6 +295,11 @@ class _DownloadOptionsSheetState extends ConsumerState<_DownloadOptionsSheet> {
         .watch(sourcesControllerProvider)
         .where((s) => s.isEnabled)
         .toList();
+    final downloadable = _streams.where((s) => s.isDownloadable).toList();
+    final selectedStream =
+        downloadable.isNotEmpty && _selectedIdx < downloadable.length
+        ? downloadable[_selectedIdx]
+        : null;
 
     return SafeArea(
       top: false,
@@ -249,46 +332,130 @@ class _DownloadOptionsSheetState extends ConsumerState<_DownloadOptionsSheet> {
                   ),
                 ),
               ),
-              Text('Download Options (Preview)', style: tokens.titleSection),
+              Text('Download for Offline', style: tokens.titleSection),
               Text(
-                enabledSources.isEmpty
-                    ? '${widget.item.title} · Requires active stream source (Download engine Phase 2)'
-                    : '${widget.item.title} · Source: ${enabledSources.first.name}',
+                widget.episodeLabel != null
+                    ? '${widget.item.title} · ${widget.episodeLabel}'
+                    : widget.item.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: tokens.metaLabel.copyWith(color: tokens.textSecondary),
               ),
               SizedBox(height: tokens.gutterMd),
-              ...List.generate(_tiers.length, (i) {
-                final tier = _tiers[i];
-                final active = _selectedIdx == i;
-                return Padding(
-                  padding: EdgeInsets.only(bottom: tokens.gutterXs),
-                  child: Material(
-                    color: active
-                        ? tokens.accentPrimary.withValues(alpha: 0.14)
-                        : tokens.surface,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(tokens.radiusCard),
-                      side: BorderSide(
-                        color: active
-                            ? tokens.accentPrimary
-                            : tokens.borderHairline,
-                      ),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: ListTile(
-                      title: Text(tier.label, style: tokens.titleCard),
-                      trailing: Text(tier.size, style: tokens.metaLabel),
-                      onTap: () => setState(() => _selectedIdx = i),
+              if (enabledSources.isEmpty)
+                Container(
+                  width: double.infinity,
+                  padding: EdgeInsets.all(tokens.gutterMd),
+                  decoration: BoxDecoration(
+                    color: tokens.surface,
+                    borderRadius: BorderRadius.circular(tokens.radiusCard),
+                    border: Border.all(color: tokens.borderHairline),
+                  ),
+                  child: Text(
+                    'Add an enabled JSON or M3U streaming source first to save movies, episodes, or HLS streams offline.',
+                    style: tokens.metaLabel.copyWith(
+                      color: tokens.textSecondary,
                     ),
                   ),
-                );
-              }),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                title: Text('Include Subtitle Tracks', style: tokens.titleCard),
-                value: _includeSubtitles,
-                onChanged: (v) => setState(() => _includeSubtitles = v),
-              ),
+                )
+              else if (_isResolving)
+                Padding(
+                  padding: EdgeInsets.symmetric(vertical: tokens.gutterMd),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: tokens.accentPrimary,
+                        ),
+                      ),
+                      SizedBox(width: tokens.gutterMd),
+                      Expanded(
+                        child: Text(
+                          'Checking active sources for downloadable MP4, MKV, or HLS streams…',
+                          style: tokens.metaLabel.copyWith(
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else if (downloadable.isEmpty)
+                Container(
+                  width: double.infinity,
+                  padding: EdgeInsets.all(tokens.gutterMd),
+                  decoration: BoxDecoration(
+                    color: tokens.surface,
+                    borderRadius: BorderRadius.circular(tokens.radiusCard),
+                    border: Border.all(color: tokens.borderHairline),
+                  ),
+                  child: Text(
+                    'No downloadable stream found. WebView embed pages and magnet links can only be streamed or opened externally.',
+                    style: tokens.metaLabel.copyWith(
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                )
+              else ...[
+                ...List.generate(downloadable.length, (i) {
+                  final candidate = downloadable[i];
+                  final active = _selectedIdx == i;
+                  return Padding(
+                    padding: EdgeInsets.only(bottom: tokens.gutterXs),
+                    child: Material(
+                      color: active
+                          ? tokens.accentPrimary.withValues(alpha: 0.14)
+                          : tokens.surface,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(tokens.radiusCard),
+                        side: BorderSide(
+                          color: active
+                              ? tokens.accentPrimary
+                              : tokens.borderHairline,
+                        ),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: ListTile(
+                        title: Text(
+                          candidate.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: tokens.titleCard,
+                        ),
+                        subtitle: Text(
+                          '${candidate.sourceName} · ${candidate.quality}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: tokens.metaLabel.copyWith(
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                        trailing: Text(
+                          _sizeLabelFor(candidate),
+                          style: tokens.badgeMicro.copyWith(
+                            color: active
+                                ? tokens.accentPrimary
+                                : tokens.textSecondary,
+                          ),
+                        ),
+                        onTap: () => setState(() => _selectedIdx = i),
+                      ),
+                    ),
+                  );
+                }),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    'Include Subtitle Tracks',
+                    style: tokens.titleCard,
+                  ),
+                  value: _includeSubtitles,
+                  onChanged: (v) => setState(() => _includeSubtitles = v),
+                ),
+              ],
               SizedBox(height: tokens.gutterMd),
               SizedBox(
                 width: double.infinity,
@@ -302,37 +469,55 @@ class _DownloadOptionsSheetState extends ConsumerState<_DownloadOptionsSheet> {
                           context.push('/settings/sources');
                         },
                       )
-                    : GlassPillButton(
-                        label:
-                            'Save to Offline Queue (${_tiers[_selectedIdx].size})',
-                        icon: Icons.download_rounded,
-                        isPrimary: true,
-                        onTap: () async {
-                          await ref
-                              .read(prisvaPermissionServiceProvider)
-                              .ensurePermission(
-                                context,
-                                PrisvaPermissionScope.notifications,
-                                optionalFeature: true,
-                              );
-                          ref.invalidate(permissionsStatusProvider);
-                          if (!context.mounted) return;
-                          final tier = _tiers[_selectedIdx];
-                          ref
-                              .read(offlineControllerProvider.notifier)
-                              .enqueueDownload(
-                                widget.item,
-                                quality: tier.label,
-                                sizeLabel: tier.size,
-                              );
-                          Navigator.of(context).pop();
-                          PrisvaToast.show(
-                            context,
-                            'Saved ${widget.item.title} to Offline queue',
-                            icon: Icons.download_done_rounded,
-                          );
-                        },
-                      ),
+                    : (downloadable.isEmpty
+                          ? GlassPillButton(
+                              label: _isResolving
+                                  ? 'Checking Sources…'
+                                  : 'Close',
+                              isPrimary: false,
+                              onTap: () => Navigator.of(context).pop(),
+                            )
+                          : GlassPillButton(
+                              label: _isEnqueuing
+                                  ? 'Starting Download…'
+                                  : 'Download Offline (${selectedStream != null ? _sizeLabelFor(selectedStream) : ''})',
+                              icon: Icons.download_rounded,
+                              isPrimary: true,
+                              onTap: () async {
+                                if (_isEnqueuing || selectedStream == null) {
+                                  return;
+                                }
+                                setState(() => _isEnqueuing = true);
+                                await ref
+                                    .read(prisvaPermissionServiceProvider)
+                                    .ensurePermission(
+                                      context,
+                                      PrisvaPermissionScope.notifications,
+                                      optionalFeature: true,
+                                    );
+                                ref.invalidate(permissionsStatusProvider);
+                                final result = await ref
+                                    .read(offlineControllerProvider.notifier)
+                                    .enqueueStreamDownload(
+                                      item: widget.item,
+                                      stream: selectedStream,
+                                      includeSubtitles: _includeSubtitles,
+                                      episodeLabel: widget.episodeLabel,
+                                    );
+                                if (!context.mounted) return;
+                                Navigator.of(context).pop();
+                                PrisvaToast.show(
+                                  context,
+                                  result.ok
+                                      ? 'Downloading ${widget.item.title} offline'
+                                      : (result.errorMessage ??
+                                            'Download unavailable for this mirror'),
+                                  icon: result.ok
+                                      ? Icons.download_done_rounded
+                                      : Icons.info_outline_rounded,
+                                );
+                              },
+                            )),
               ),
             ],
           ),

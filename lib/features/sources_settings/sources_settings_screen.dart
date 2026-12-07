@@ -195,6 +195,244 @@ class _AddSourceSheetState extends ConsumerState<_AddSourceSheet> {
                   },
                 ),
               ),
+              SizedBox(height: tokens.gutterSm),
+              SizedBox(
+                width: double.infinity,
+                child: GlassPillButton(
+                  label: 'Backend JSON / Worker Template',
+                  icon: Icons.code_rounded,
+                  isPrimary: false,
+                  onTap: () => showBackendTemplateSheet(context),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shows copyable starter schemas for Prisva Manifest v2, Cloudflare Workers, and Stremio addons.
+Future<void> showBackendTemplateSheet(BuildContext context) {
+  final tokens = context.tokens;
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    barrierColor: tokens.scrimTop,
+    builder: (_) => const _BackendTemplateSheet(),
+  );
+}
+
+enum _BackendTemplateTab { prisvaJson, workerJs, stremioAddon }
+
+class _BackendTemplateSheet extends StatefulWidget {
+  const _BackendTemplateSheet();
+
+  @override
+  State<_BackendTemplateSheet> createState() => _BackendTemplateSheetState();
+}
+
+class _BackendTemplateSheetState extends State<_BackendTemplateSheet> {
+  _BackendTemplateTab _tab = _BackendTemplateTab.prisvaJson;
+  bool _copied = false;
+
+  static const String _prisvaJsonTemplate = '''{
+  "id": "my-prisva-source",
+  "name": "My Private Media Server",
+  "version": "2.0.0",
+  "types": ["movie", "series", "anime"],
+  "streams": [
+    {
+      "id": "cdn-4k",
+      "label": "Main CDN · 4K HDR",
+      "url": "https://cdn.example.com/movie/master.m3u8",
+      "quality": "4K",
+      "format": "m3u8",
+      "canDownload": true,
+      "sizeBytes": 2450000000,
+      "audioLanguages": ["en", "ja"],
+      "headers": { "Referer": "https://cdn.example.com/" },
+      "subtitles": [
+        { "lang": "en", "label": "English", "url": "https://cdn.example.com/en.vtt" }
+      ]
+    }
+  ]
+}''';
+
+  static const String _workerJsTemplate = '''export default {
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname.endsWith("/manifest.json")) {
+      return Response.json({
+        id: "prisva-cf-worker",
+        name: "My Worker Source",
+        version: "2.0.0",
+        types: ["movie", "series", "anime"]
+      });
+    }
+    // Called as /streams/{movie|series|anime}/{id}.json?tmdbId=...&imdbId=...
+    return Response.json({
+      streams: [{
+        id: "direct-1080",
+        label: "Worker CDN 1080p",
+        url: "https://your-r2-cdn.example.com/video.mp4",
+        quality: "1080p",
+        format: "mp4",
+        canDownload: true
+      }]
+    });
+  }
+};''';
+
+  static const String _stremioTemplate =
+      '''// Paste any standard Stremio addon manifest.json URL:
+// https://your-addon.example.com/manifest.json
+// Prisva auto-detects Stremio manifests and queries:
+//   Movies: /stream/movie/{imdbId}.json
+//   Series: /stream/series/{imdbId}:{season}:{episode}.json
+{
+  "id": "org.example.addon",
+  "name": "Stremio Addon",
+  "resources": ["stream"],
+  "types": ["movie", "series", "anime"],
+  "idPrefixes": ["tt", "tmdb:"]
+}''';
+
+  String get _activeCode => switch (_tab) {
+    _BackendTemplateTab.prisvaJson => _prisvaJsonTemplate,
+    _BackendTemplateTab.workerJs => _workerJsTemplate,
+    _BackendTemplateTab.stremioAddon => _stremioTemplate,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.78;
+
+    return SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        child: GlassContainer(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(tokens.radiusHero),
+          ),
+          fillColor: tokens.surfaceElevated.withValues(
+            alpha: tokens.isDark ? 0.96 : 0.98,
+          ),
+          padding: EdgeInsets.fromLTRB(
+            tokens.gutterLg,
+            tokens.gutterMd,
+            tokens.gutterLg,
+            tokens.gutterLg + bottomInset,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  margin: EdgeInsets.only(bottom: tokens.gutterMd),
+                  decoration: BoxDecoration(
+                    color: tokens.textMuted.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(tokens.radiusPill),
+                  ),
+                ),
+              ),
+              Text('Backend & Addon Templates', style: tokens.titleSection),
+              SizedBox(height: tokens.gutterXs),
+              Text(
+                'Expose /streams/{type}/{id}.json or any Stremio /manifest.json addon. '
+                'Set canDownload: true for offline saves.',
+                style: tokens.metaLabel.copyWith(color: tokens.textSecondary),
+              ),
+              SizedBox(height: tokens.gutterMd),
+              GlassContainer(
+                borderRadius: BorderRadius.circular(tokens.radiusPill),
+                padding: const EdgeInsets.all(4),
+                child: Row(
+                  children: [
+                    for (final entry in const [
+                      (_BackendTemplateTab.prisvaJson, 'JSON v2'),
+                      (_BackendTemplateTab.workerJs, 'Worker'),
+                      (_BackendTemplateTab.stremioAddon, 'Stremio'),
+                    ])
+                      Expanded(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            setState(() {
+                              _tab = entry.$1;
+                              _copied = false;
+                            });
+                          },
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            constraints: const BoxConstraints(minHeight: 36),
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: _tab == entry.$1
+                                  ? tokens.accentPrimary
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(
+                                tokens.radiusPill,
+                              ),
+                            ),
+                            child: Text(
+                              entry.$2,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: tokens.badgeMicro.copyWith(
+                                color: _tab == entry.$1
+                                    ? tokens.onAccent
+                                    : tokens.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              SizedBox(height: tokens.gutterMd),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: GlassContainer(
+                    borderRadius: BorderRadius.circular(tokens.radiusCard),
+                    padding: EdgeInsets.all(tokens.gutterMd),
+                    fillColor: tokens.surfaceElevated.withValues(
+                      alpha: tokens.isDark ? 0.55 : 0.72,
+                    ),
+                    child: SelectableText(
+                      _activeCode,
+                      style: tokens.metaLabel.copyWith(
+                        fontFamily: 'monospace',
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(height: tokens.gutterMd),
+              SizedBox(
+                width: double.infinity,
+                child: GlassPillButton(
+                  label: _copied ? 'Copied Template' : 'Copy Template',
+                  icon: _copied ? Icons.check_rounded : Icons.copy_rounded,
+                  isPrimary: true,
+                  onTap: () async {
+                    await Clipboard.setData(ClipboardData(text: _activeCode));
+                    if (!mounted) return;
+                    setState(() => _copied = true);
+                  },
+                ),
+              ),
             ],
           ),
         ),
@@ -434,9 +672,19 @@ class SourcesSettingsScreen extends ConsumerWidget {
                       ),
                       ListTile(
                         title: Text(
-                          'Manage & Delete Sources',
+                          'Manage & Priority (${flags.sourcePriorityMode == SourcePriorityMode.autoBestQuality ? 'Auto Best' : 'My Order'})',
                           style: tokens.titleCard,
                         ),
+                        subtitle:
+                            sources.where((s) => s.isEnabled).length >
+                                SourcesController.recommendedMaxEnabledSources
+                            ? Text(
+                                '${sources.where((s) => s.isEnabled).length} active — <=15 recommended for fastest play',
+                                style: tokens.badgeMicro.copyWith(
+                                  color: tokens.warning,
+                                ),
+                              )
+                            : null,
                         trailing: const Icon(Icons.chevron_right_rounded),
                         onTap: () => context.push('/settings/sources'),
                       ),

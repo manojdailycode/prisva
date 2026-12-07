@@ -4,8 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:prisva_app/core/security/prisva_security_guard.dart';
 import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
+import 'package:prisva_app/features/offline/loopback_header_proxy.dart';
 import 'package:prisva_app/features/offline/offline_controller.dart';
 import 'package:prisva_app/features/player/adaptive_player_screen.dart';
 
@@ -109,8 +111,9 @@ class LocalPlayerLauncher {
     BuildContext context,
     String rawUriOrPath, {
     String title = 'Prisva Video',
+    Map<String, String> headers = const {},
   }) async {
-    final target = rawUriOrPath.trim();
+    var target = rawUriOrPath.trim();
     if (target.isEmpty) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -122,6 +125,23 @@ class LocalPlayerLauncher {
         );
       }
       return;
+    }
+
+    if (headers.isNotEmpty &&
+        (target.startsWith('http://') || target.startsWith('https://'))) {
+      final parsedUpstream = PrisvaSecurityGuard.validateMediaUri(
+        target,
+        allowHttpStream: true,
+      );
+      if (parsedUpstream != null) {
+        final proxy = await LoopbackHeaderProxy.start(
+          targetUri: parsedUpstream,
+          headers: headers,
+        );
+        if (proxy != null) {
+          target = proxy.entryUri.toString();
+        }
+      }
     }
 
     var launched = false;
@@ -160,6 +180,40 @@ class LocalPlayerLauncher {
           content: Text(
             'No external video player (VLC / MX Player) could open this media.',
           ),
+        ),
+      );
+    }
+  }
+
+  /// Launches an external torrent client cleanly for explicit `magnet:` links.
+  static Future<void> openMagnetIntent(
+    BuildContext context,
+    String rawMagnetUri,
+  ) async {
+    final safeMagnet = PrisvaSecurityGuard.validateMagnetUri(rawMagnetUri);
+    if (safeMagnet == null) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Invalid or unsupported magnet link.')),
+        );
+      }
+      return;
+    }
+
+    var launched = false;
+    try {
+      launched = await launchUrl(
+        safeMagnet,
+        mode: LaunchMode.externalApplication,
+      );
+    } on PlatformException {
+      launched = false;
+    }
+
+    if (!launched && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No torrent app installed — try Flud or LibreTorrent.'),
         ),
       );
     }

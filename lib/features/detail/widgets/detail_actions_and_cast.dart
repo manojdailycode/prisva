@@ -81,6 +81,10 @@ extension _DetailSheetsAndCast on _MediaDetailScreenState {
                   ? 'S1 · E1'
                   : (mode == PlayerMode.anime ? 'Ep 1' : null)));
 
+    final firstPlayable =
+        stream ??
+        bundle.streams.where((s) => !s.isMagnet).firstOrNull ??
+        bundle.streams.firstOrNull;
     Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute<void>(
         builder: (_) => AdaptivePlayerScreen(
@@ -90,9 +94,14 @@ extension _DetailSheetsAndCast on _MediaDetailScreenState {
             title: bundle.item.title,
             episodeLabel: effectiveEpisodeLabel,
             bundle: bundle,
-            initialStream:
-                stream ??
-                (bundle.streams.isNotEmpty ? bundle.streams.first : null),
+            initialStream: firstPlayable,
+            seasonNumber: bundle.episodes.isNotEmpty
+                ? bundle.episodes.first.seasonNumber
+                : 1,
+            episodeNumber: bundle.episodes.isNotEmpty
+                ? bundle.episodes.first.episodeNumber
+                : 1,
+            isDub: _isDubSelected,
           ),
         ),
       ),
@@ -210,7 +219,15 @@ extension _DetailSheetsAndCast on _MediaDetailScreenState {
                   title: Text('Download Episode', style: tokens.titleCard),
                   onTap: () {
                     Navigator.of(ctx).pop();
-                    showDownloadOptionsSheet(context, item: bundle.item);
+                    showDownloadOptionsSheet(
+                      context,
+                      item: bundle.item,
+                      streams: bundle.streams,
+                      episodeLabel: epCode,
+                      seasonNumber: ep.seasonNumber,
+                      episodeNumber: ep.episodeNumber,
+                      isDub: _isDubSelected,
+                    );
                   },
                 ),
                 ListTile(

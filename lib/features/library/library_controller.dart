@@ -13,6 +13,7 @@ import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
 import 'package:prisva_app/data/mock/mock_catalog_repository.dart';
 import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
+import 'package:prisva_app/features/offline/offline_controller.dart';
 
 class LibraryState {
   const LibraryState({required this.entries, required this.history});
@@ -249,6 +250,16 @@ class LibraryController extends Notifier<LibraryState> {
     ];
     state = state.copyWith(history: nextHistory);
     _persistHistory(nextHistory);
+    try {
+      if (fraction >= 0.95 &&
+          ref.read(featureFlagsProvider).autoDeleteWatched) {
+        unawaited(
+          ref
+              .read(offlineControllerProvider.notifier)
+              .autoDeleteWatchedForMedia(item.id),
+        );
+      }
+    } catch (_) {}
     if (_shouldSyncHistory()) {
       unawaited(
         ref

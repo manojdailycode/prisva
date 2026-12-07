@@ -80,6 +80,20 @@ class PrisvaSecurityGuard {
     return null;
   }
 
+  /// Validates an explicit `magnet:?xt=urn:btih:...` URI for external torrent handoff only.
+  static Uri? validateMagnetUri(String raw) {
+    final trimmed = raw.replaceAll(_controlCharsRegex, '').trim();
+    if (trimmed.isEmpty || trimmed.length > 4096) return null;
+    if (!trimmed.toLowerCase().startsWith('magnet:?')) return null;
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || uri.scheme.toLowerCase() != 'magnet') return null;
+    final xt = (uri.queryParameters['xt'] ?? '').trim();
+    final validHash = RegExp(
+      r'^urn:(?:btih:(?:[A-Fa-f0-9]{40}|[A-Za-z2-7]{32})|btmh:1220[A-Fa-f0-9]{64})$',
+    ).hasMatch(xt);
+    return validHash ? uri : null;
+  }
+
   /// Validates a TMDB v3 32-hex API key or v4 JWT read-access token.
   static bool isValidTmdbCredential(String raw) {
     final trimmed = raw.trim();

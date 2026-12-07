@@ -197,8 +197,14 @@ extension _DetailMovieSeriesSections on _MediaDetailScreenState {
                 bundle,
                 episodeLabel: 'S${ep.seasonNumber} · E${ep.episodeNumber}',
               ),
-              onDownloadTap: () =>
-                  showDownloadOptionsSheet(context, item: bundle.item),
+              onDownloadTap: () => showDownloadOptionsSheet(
+                context,
+                item: bundle.item,
+                streams: bundle.streams,
+                episodeLabel: 'S${ep.seasonNumber} · E${ep.episodeNumber}',
+                seasonNumber: ep.seasonNumber,
+                episodeNumber: ep.episodeNumber,
+              ),
               onLongPress: () => _showEpisodeActionsSheet(
                 context,
                 bundle,

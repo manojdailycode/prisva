@@ -58,8 +58,38 @@ extension _OfflineSheets on _OfflineScreenState {
     }
   }
 
-  void _playOfflineTitle(BuildContext context, {required String mediaId}) {
-    context.push('/detail/$mediaId');
+  Future<void> _playOfflineTitle(
+    BuildContext context, {
+    required String mediaId,
+    DownloadTask? task,
+  }) async {
+    if (task != null &&
+        task.localFilePath != null &&
+        task.localFilePath!.isNotEmpty) {
+      final controllerState = ref.read(offlineControllerProvider);
+      final local =
+          controllerState.localFiles
+              .where((f) => f.id == 'offline-${task.id}')
+              .firstOrNull ??
+          LocalMediaFile(
+            id: 'offline-${task.id}',
+            fileName: task.title,
+            folderLabel: task.localFilePath!,
+            codecBadge: task.format.toUpperCase(),
+            sizeLabel: task.sizeLabel,
+            accentColors: task.accentColors,
+            cleanTitle: task.title,
+            year: task.year,
+            category: task.category ?? 'Movie',
+            fileUri: Uri.file(task.localFilePath!).toString(),
+            posterUrl: task.posterUrl,
+            backdropUrl: task.posterUrl,
+            matchedMediaId: task.mediaId,
+          );
+      await LocalPlayerLauncher.openFile(context, local);
+      return;
+    }
+    await context.push('/detail/$mediaId');
   }
 
   void _showFileDetailsSheet(BuildContext context, LocalMediaFile file) {

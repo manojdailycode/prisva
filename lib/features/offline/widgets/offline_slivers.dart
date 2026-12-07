@@ -82,8 +82,20 @@ extension _OfflineSlivers on _OfflineScreenState {
                                   : Icons.play_circle_outline_rounded,
                               color: tokens.textPrimary,
                             ),
+                            tooltip: task.status == DownloadStatus.downloading
+                                ? 'Pause'
+                                : 'Resume',
                             onPressed: () =>
                                 controller.togglePauseResume(task.id),
+                          ),
+                          IconButton(
+                            icon: Icon(
+                              Icons.close_rounded,
+                              color: tokens.textSecondary,
+                            ),
+                            tooltip: 'Cancel download',
+                            onPressed: () =>
+                                controller.cancelOrDeleteDownload(task.id),
                           ),
                         ],
                       ),
@@ -158,8 +170,21 @@ extension _OfflineSlivers on _OfflineScreenState {
                         isPrimary: true,
                         minHeight: 38,
                         horizontalPadding: 14,
-                        onTap: () =>
-                            _playOfflineTitle(context, mediaId: task.mediaId),
+                        onTap: () => _playOfflineTitle(
+                          context,
+                          mediaId: task.mediaId,
+                          task: task,
+                        ),
+                      ),
+                      SizedBox(width: tokens.gutterXs),
+                      IconButton(
+                        icon: Icon(
+                          Icons.delete_outline_rounded,
+                          color: tokens.textSecondary,
+                        ),
+                        tooltip: 'Delete download',
+                        onPressed: () =>
+                            controller.cancelOrDeleteDownload(task.id),
                       ),
                     ],
                   ),
@@ -216,11 +241,24 @@ extension _OfflineSlivers on _OfflineScreenState {
                   child: Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          task.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: tokens.titleCard,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              task.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: tokens.titleCard,
+                            ),
+                            Text(
+                              task.speedLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: tokens.metaLabel.copyWith(
+                                color: tokens.textSecondary,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       GlassPillButton(
@@ -229,6 +267,16 @@ extension _OfflineSlivers on _OfflineScreenState {
                         minHeight: 38,
                         horizontalPadding: 14,
                         onTap: () => controller.togglePauseResume(task.id),
+                      ),
+                      SizedBox(width: tokens.gutterXs),
+                      IconButton(
+                        icon: Icon(
+                          Icons.close_rounded,
+                          color: tokens.textSecondary,
+                        ),
+                        tooltip: 'Remove download',
+                        onPressed: () =>
+                            controller.cancelOrDeleteDownload(task.id),
                       ),
                     ],
                   ),

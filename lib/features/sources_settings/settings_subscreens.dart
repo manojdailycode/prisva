@@ -18,6 +18,7 @@ import 'package:prisva_app/data/metadata/anilist_jikan_service.dart';
 import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
 import 'package:prisva_app/data/metadata/metadata_credentials_controller.dart';
 import 'package:prisva_app/data/metadata/tmdb_metadata_service.dart';
+import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
 import 'package:prisva_app/features/library/library_controller.dart';
 import 'package:prisva_app/features/notifications/notifications_controller.dart';

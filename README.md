@@ -66,7 +66,7 @@ Prisva combines **Apple TV+ / Infuse 8 polish**, **zero-clutter anime & cinema t
 
 ---
 
-## Project Architecture (`lib/` — 80 Dart Files)
+## Project Architecture (`lib/` — 83 Dart Files)
 
 ```text
 prisva_app/
@@ -100,7 +100,7 @@ prisva_app/
 │       ├── offline/                       # Local Device Cinema (.mkv/.mp4 picker) & Offline Queue
 │       ├── player/                        # Dark-Locked AdaptivePlayerScreen (media_kit) + PS1-PS8 Drawers
 │       └── sources_settings/              # Sources Hub (swipe-delete, reorder), Auth Sync & Live Diagnostics
-├── test/                                  # 14 test files (flutter_test_config + 69 tests passing)
+├── test/                                  # 17 test files (flutter_test_config + 79 tests passing)
 ├── assets/
 │   ├── icon/                              # App launcher foreground, background, iOS & monochrome icons
 │   └── media/                             # README & documentation showcase PNGs

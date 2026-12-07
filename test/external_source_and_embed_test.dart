@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -387,6 +388,316 @@ function getStreams(ctx) { return []; }
       isTrue,
     );
   });
+
+  test(
+    'ExternalSourceResolver ranks Auto Best Quality vs Strict User Order, parses magnet links, and enforces Circuit Breaker cooldown',
+    () async {
+      const sEmbed = StreamCandidate(
+        id: 'c-embed',
+        sourceName: 'Source 1',
+        label: 'Web Embed 1080p',
+        url: 'https://embed.example/1',
+        quality: '1080p',
+        format: 'embed',
+        latencyMs: 20,
+        sourceIndex: 0,
+      );
+      const sMp4 = StreamCandidate(
+        id: 'c-mp4',
+        sourceName: 'Source 2',
+        label: 'Fast CDN 4K',
+        url: 'https://cdn.example/video.mp4',
+        quality: '4K',
+        format: 'mp4',
+        latencyMs: 40,
+        sourceIndex: 1,
+      );
+      const sMagnet = StreamCandidate(
+        id: 'c-magnet',
+        sourceName: 'Source 0',
+        label: 'Torrent 4K',
+        url: 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567',
+        quality: '4K',
+        format: 'magnet',
+        latencyMs: 10,
+        isMagnet: true,
+        canDownload: false,
+        sourceIndex: 0,
+      );
+
+      final autoRanked = ExternalSourceResolver.rankStreams(const [
+        sEmbed,
+        sMagnet,
+        sMp4,
+      ], mode: SourcePriorityMode.autoBestQuality);
+      expect(autoRanked.map((e) => e.id).toList(), [
+        'c-mp4',
+        'c-embed',
+        'c-magnet',
+      ]);
+
+      final userRanked = ExternalSourceResolver.rankStreams(const [
+        sMp4,
+        sMagnet,
+        sEmbed,
+      ], mode: SourcePriorityMode.strictUserOrder);
+      expect(userRanked.map((e) => e.id).toList(), [
+        'c-embed',
+        'c-mp4',
+        'c-magnet',
+      ]);
+
+      // Circuit breaker triggers cooldown after 3 failures
+      var calls = 0;
+      final dio = Dio();
+      dio.httpClientAdapter = _FakeGatewayAdapter((_) {
+        calls++;
+        throw DioException(
+          requestOptions: RequestOptions(path: '/'),
+          type: DioExceptionType.connectionTimeout,
+        );
+      });
+      final resolver = ExternalSourceResolver(ResilientDioClient(dio: dio));
+      const badSource = SourcePluginConfig(
+        id: 'bad-src',
+        name: 'Broken Addon',
+        url: 'https://broken.example.invalid/manifest.json',
+        kind: SourceKind.json,
+      );
+      const item = MediaItem(
+        id: 'tmdb-movie-1',
+        title: 'Test Movie',
+        type: MediaType.movie,
+        year: 2025,
+        rating: 8.0,
+        genres: ['Action'],
+        qualityBadge: '4K',
+        accentColors: MediaItem.defaultArtworkColors,
+        tmdbId: 1,
+      );
+      const query = StreamResolutionQuery(item: item);
+      for (var i = 0; i < 3; i++) {
+        await resolver.resolveStreams(sources: const [badSource], query: query);
+      }
+      expect(resolver.cooldownRemaining('bad-src'), isNotNull);
+      final callsBeforeCooldown = calls;
+      await resolver.resolveStreams(sources: const [badSource], query: query);
+      expect(calls, callsBeforeCooldown);
+      resolver.resetCooldown('bad-src');
+      expect(resolver.cooldownRemaining('bad-src'), isNull);
+    },
+  );
+
+  test(
+    'ExternalSourceResolver.resolveStreamsProgressively emits Wave 1 before Wave 2 across 6 sources',
+    () async {
+      final dio = Dio(BaseOptions(validateStatus: (s) => s != null && s < 500));
+      dio.httpClientAdapter = _FakeGatewayAdapter((options) {
+        final host = options.uri.host;
+        return (
+          200,
+          jsonEncode({
+            'streams': [
+              {
+                'id': 'id-$host',
+                'label': '$host 1080p',
+                'url': 'https://$host/video.m3u8',
+                'quality': '1080p',
+                'format': 'm3u8',
+              },
+            ],
+          }),
+        );
+      });
+      final resolver = ExternalSourceResolver(ResilientDioClient(dio: dio));
+      final sources = List.generate(
+        6,
+        (i) => SourcePluginConfig(
+          id: 's-$i',
+          name: 'Source $i',
+          url: 'https://s$i.example.invalid/manifest.json',
+          kind: SourceKind.json,
+        ),
+      );
+      const item = MediaItem(
+        id: 'tmdb-movie-9',
+        title: 'Wave Test',
+        type: MediaType.movie,
+        year: 2026,
+        rating: 8.5,
+        genres: ['Sci-Fi'],
+        qualityBadge: '1080p',
+        accentColors: MediaItem.defaultArtworkColors,
+        tmdbId: 9,
+      );
+
+      final emissions = await resolver
+          .resolveStreamsProgressively(
+            sources: sources,
+            query: const StreamResolutionQuery(item: item),
+          )
+          .toList();
+      expect(emissions.length, 2);
+      expect(emissions.first.length, 4);
+      expect(emissions.last.length, 6);
+    },
+  );
+
+  testWidgets(
+    'AdaptivePlayerScreen auto-failovers when stream 1 errors and PS2 shows Open in Torrent App for magnet links',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final vault = InMemorySecureVault();
+      final engine = _FailFirstVideoPlayerEngine();
+
+      const item = MediaItem(
+        id: 'tmdb-movie-failover',
+        title: 'Failover Film',
+        type: MediaType.movie,
+        year: 2026,
+        rating: 8.1,
+        genres: ['Action'],
+        qualityBadge: '1080p',
+        accentColors: MediaItem.defaultArtworkColors,
+      );
+      const s1 = StreamCandidate(
+        id: 'fail-1',
+        sourceName: 'Dead Server',
+        label: 'Dead Server 1080p',
+        url: 'https://dead.example.invalid/stream.m3u8',
+        quality: '1080p',
+        format: 'm3u8',
+        latencyMs: 30,
+      );
+      const s2 = StreamCandidate(
+        id: 'good-2',
+        sourceName: 'Backup Mirror',
+        label: 'Backup Mirror 1080p',
+        url: 'https://good.example.invalid/stream.m3u8',
+        quality: '1080p',
+        format: 'm3u8',
+        latencyMs: 50,
+      );
+      const sMagnet = StreamCandidate(
+        id: 'mag-3',
+        sourceName: 'Torrent Addon',
+        label: '4K Remux',
+        url: 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567',
+        quality: '4K',
+        format: 'magnet',
+        latencyMs: 40,
+        isMagnet: true,
+        canDownload: false,
+      );
+
+      tester.view.physicalSize = const Size(852, 393);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            secureVaultProvider.overrideWithValue(vault),
+            videoPlayerEngineFactoryProvider.overrideWithValue(() => engine),
+          ],
+          child: MaterialApp(
+            theme: PrisvaTokens.resolve(
+              brightness: Brightness.dark,
+              mood: PrisvaMood.platinum,
+            ).toThemeData(),
+            home: const AdaptivePlayerScreen(
+              request: PlayerLaunchRequest(
+                mode: PlayerMode.movie,
+                item: item,
+                title: 'Failover Film',
+                bundle: MediaDetailBundle(
+                  item: item,
+                  streams: [s1, s2, sMagnet],
+                ),
+                initialStream: s1,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      engine.emitError('HTTP 403');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(engine.openedUris.length, 2);
+      expect(
+        engine.openedUris.last.toString(),
+        'https://good.example.invalid/stream.m3u8',
+      );
+
+      await tester.tap(find.byIcon(Icons.dns_outlined));
+      await tester.pumpAndSettle();
+      expect(find.text('Open in Torrent App ↗'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
+}
+
+class _FailFirstVideoPlayerEngine implements VideoPlayerEngine {
+  final _ctrl = StreamController<PlayerPlaybackState>.broadcast();
+  final List<Uri> openedUris = [];
+  PlayerPlaybackState _state = const PlayerPlaybackState(isPlaying: false);
+
+  @override
+  PlayerPlaybackState get currentState => _state;
+
+  @override
+  Stream<PlayerPlaybackState> get stateStream => _ctrl.stream;
+
+  void emitError(String message) {
+    _state = _state.copyWith(hasError: true, errorMessage: message);
+    _ctrl.add(_state);
+  }
+
+  @override
+  Future<void> open(
+    Uri uri, {
+    Map<String, String> headers = const {},
+    Duration? startAt,
+  }) async {
+    openedUris.add(uri);
+    _state = _state.copyWith(hasError: false, isPlaying: true);
+    _ctrl.add(_state);
+  }
+
+  @override
+  Future<void> play() async {}
+  @override
+  Future<void> playOrPause() async {}
+  @override
+  Future<void> pause() async {}
+  @override
+  Future<void> seek(Duration position) async {}
+  @override
+  Future<void> setRate(double rate) async {}
+  @override
+  Future<void> setAspectMode(String mode) async {}
+  @override
+  Future<void> setVolumeBoost(int percent) async {}
+  @override
+  Future<void> setAudioDelay(double seconds) async {}
+  @override
+  Future<void> setSubtitleDelay(double seconds) async {}
+  @override
+  Future<void> selectAudioTrack(String trackId) async {}
+  @override
+  Future<void> selectSubtitleTrack(String trackId) async {}
+  @override
+  Widget buildVideoSurface({required BoxFit fit}) => const SizedBox.shrink();
+
+  @override
+  Future<void> dispose() async => _ctrl.close();
 }
 
 class _FakeGatewayAdapter implements HttpClientAdapter {

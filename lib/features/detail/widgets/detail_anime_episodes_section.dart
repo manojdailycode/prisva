@@ -372,8 +372,15 @@ extension _DetailAnimeEpisodesSection on _MediaDetailScreenState {
                   episodeLabel:
                       'Ep ${ep.episodeNumber} (${_isDubSelected ? "DUB" : "SUB"})',
                 ),
-                onDownloadTap: () =>
-                    showDownloadOptionsSheet(context, item: bundle.item),
+                onDownloadTap: () => showDownloadOptionsSheet(
+                  context,
+                  item: bundle.item,
+                  streams: bundle.streams,
+                  episodeLabel:
+                      'Ep ${ep.episodeNumber} (${_isDubSelected ? "DUB" : "SUB"})',
+                  episodeNumber: ep.episodeNumber,
+                  isDub: _isDubSelected,
+                ),
                 onLongPress: () => _showEpisodeActionsSheet(
                   context,
                   bundle,

@@ -70,6 +70,22 @@ class _EmbedWebViewPlayerState extends State<EmbedWebViewPlayer> {
   }
 
   @override
+  void dispose() {
+    final ctrl = _controller;
+    _controller = null;
+    if (ctrl != null) {
+      try {
+        ctrl.runJavaScript(
+          "document.querySelectorAll('video,audio').forEach(function(m){try{m.pause();m.src='';}catch(_){}});",
+        );
+        ctrl.removeJavaScriptChannel('PrisvaEmbedBridge');
+        ctrl.loadRequest(Uri.parse('about:blank'));
+      } catch (_) {}
+    }
+    super.dispose();
+  }
+
+  @override
   void didUpdateWidget(covariant EmbedWebViewPlayer oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.embedUri != widget.embedUri) {

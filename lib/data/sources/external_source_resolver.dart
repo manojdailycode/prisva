@@ -10,6 +10,8 @@ import 'package:prisva_app/core/security/prisva_security_guard.dart';
 import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
 
+part 'external_source_parsers.dart';
+
 /// Query parameters for resolving playable streams for a movie/series/anime episode.
 @immutable
 class StreamResolutionQuery {
@@ -31,6 +33,7 @@ class StreamResolutionQuery {
     return other is StreamResolutionQuery &&
         other.item.id == item.id &&
         other.item.tmdbId == item.tmdbId &&
+        other.item.imdbId == item.imdbId &&
         other.item.anilistId == item.anilistId &&
         other.season == season &&
         other.episode == episode &&
@@ -38,16 +41,68 @@ class StreamResolutionQuery {
   }
 
   @override
-  int get hashCode =>
-      Object.hash(item.id, item.tmdbId, item.anilistId, season, episode, isDub);
+  int get hashCode => Object.hash(
+    item.id,
+    item.tmdbId,
+    item.imdbId,
+    item.anilistId,
+    season,
+    episode,
+    isDub,
+  );
 }
 
 /// Resolves user-configured external JSON backends, JS extensions, and M3U playlists
-/// into normalized [StreamCandidate] objects with zero hardcoded media links.
+/// into normalized, priority-ranked [StreamCandidate] objects with bounded concurrency
+/// and per-source circuit-breaker protection.
 class ExternalSourceResolver {
   ExternalSourceResolver(this._client);
 
+  static const int maxConcurrentRequests = 4;
+  static const int circuitFailureThreshold = 3;
+  static const Duration circuitCooldownDuration = Duration(minutes: 10);
+  static const Duration waveOneBudget = Duration(milliseconds: 2500);
+  static const Duration perSourceTimeout = Duration(seconds: 6);
+
   final ResilientDioClient _client;
+  final Map<String, _SourceCircuitState> _circuits = {};
+  final Map<String, _StremioManifestMeta> _stremioManifests = {};
+
+  Duration? cooldownRemaining(String sourceId, {DateTime? now}) {
+    final entry = _circuits[sourceId];
+    if (entry == null || entry.cooldownUntil == null) return null;
+    final current = now ?? DateTime.now();
+    final diff = entry.cooldownUntil!.difference(current);
+    if (diff <= Duration.zero) {
+      _circuits.remove(sourceId);
+      return null;
+    }
+    return diff;
+  }
+
+  void resetCooldown(String sourceId) {
+    _circuits.remove(sourceId);
+  }
+
+  void resetAllCooldowns() {
+    _circuits.clear();
+  }
+
+  void _recordOutcome(String sourceId, {required bool succeeded}) {
+    if (succeeded) {
+      _circuits.remove(sourceId);
+      return;
+    }
+    final prev = _circuits[sourceId] ?? const _SourceCircuitState();
+    final nextFailures = prev.consecutiveFailures + 1;
+    final until = nextFailures >= circuitFailureThreshold
+        ? DateTime.now().add(circuitCooldownDuration)
+        : prev.cooldownUntil;
+    _circuits[sourceId] = _SourceCircuitState(
+      consecutiveFailures: nextFailures,
+      cooldownUntil: until,
+    );
+  }
 
   static Uri deriveJsonBaseUri(Uri manifestUri) {
     final segments = List<String>.from(manifestUri.pathSegments);
@@ -90,6 +145,13 @@ class ExternalSourceResolver {
                   .map((e) => e.toString().toLowerCase())
                   .toList();
             }
+            final stremioMeta = _tryParseStremioManifest(map);
+            if (stremioMeta != null) {
+              _stremioManifests[source.id] = stremioMeta;
+              if (stremioMeta.types.isNotEmpty) {
+                types = stremioMeta.types;
+              }
+            }
           }
           return SourcePingResult(
             isOnline: ok,
@@ -125,18 +187,196 @@ class ExternalSourceResolver {
   Future<List<StreamCandidate>> resolveStreams({
     required List<SourcePluginConfig> sources,
     required StreamResolutionQuery query,
+    SourcePriorityMode priorityMode = SourcePriorityMode.autoBestQuality,
   }) async {
-    final enabled = sources.where((s) => s.isEnabled).toList();
-    if (enabled.isEmpty) return const [];
+    var latest = const <StreamCandidate>[];
+    await for (final batch in resolveStreamsProgressively(
+      sources: sources,
+      query: query,
+      priorityMode: priorityMode,
+    )) {
+      latest = batch;
+    }
+    return latest;
+  }
 
-    final futures = enabled.map(
-      (source) => _resolveSingleSource(source, query).timeout(
-        const Duration(seconds: 7),
-        onTimeout: () => const <StreamCandidate>[],
+  /// Resolves enabled healthy sources in bounded waves (`poolSize = 4`),
+  /// yielding ranked [StreamCandidate] lists progressively so Wave 1 launches
+  /// playback immediately while remaining mirrors stream into `PS2`.
+  Stream<List<StreamCandidate>> resolveStreamsProgressively({
+    required List<SourcePluginConfig> sources,
+    required StreamResolutionQuery query,
+    SourcePriorityMode priorityMode = SourcePriorityMode.autoBestQuality,
+  }) async* {
+    final enabled = <_IndexedSource>[];
+    for (var i = 0; i < sources.length; i++) {
+      final s = sources[i];
+      if (!s.isEnabled) continue;
+      if (cooldownRemaining(s.id) != null) continue;
+      enabled.add(_IndexedSource(source: s, index: i));
+    }
+    if (enabled.isEmpty) {
+      yield const <StreamCandidate>[];
+      return;
+    }
+
+    final cumulative = <StreamCandidate>[];
+    final seenUrls = <String>{};
+
+    void mergeBatch(List<StreamCandidate> candidates) {
+      for (final c in candidates) {
+        final key = '${c.sourceName}|${c.url}';
+        if (seenUrls.add(key)) {
+          cumulative.add(c);
+        }
+      }
+    }
+
+    // Wave 1: Top priority batch capped tightly so playback isn't stalled.
+    final wave1Count = enabled.length < maxConcurrentRequests
+        ? enabled.length
+        : maxConcurrentRequests;
+    final wave1 = enabled.sublist(0, wave1Count);
+    final wave2Plus = enabled.sublist(wave1Count);
+
+    final wave1Results = await Future.wait(
+      wave1.map(
+        (entry) => _resolveIndexedSource(
+          entry.source,
+          entry.index,
+          query,
+          timeout: wave2Plus.isEmpty ? perSourceTimeout : waveOneBudget,
+        ),
       ),
     );
-    final lists = await Future.wait(futures);
-    return [for (final list in lists) ...list];
+    for (final list in wave1Results) {
+      mergeBatch(list);
+    }
+    yield rankStreams(cumulative, mode: priorityMode, preferDub: query.isDub);
+
+    if (wave2Plus.isEmpty) return;
+
+    // Wave 2+: Bounded pool batches (4 concurrent requests at a time).
+    for (
+      var offset = 0;
+      offset < wave2Plus.length;
+      offset += maxConcurrentRequests
+    ) {
+      final end = (offset + maxConcurrentRequests) > wave2Plus.length
+          ? wave2Plus.length
+          : offset + maxConcurrentRequests;
+      final slice = wave2Plus.sublist(offset, end);
+      final batchResults = await Future.wait(
+        slice.map(
+          (entry) => _resolveIndexedSource(
+            entry.source,
+            entry.index,
+            query,
+            timeout: perSourceTimeout,
+          ),
+        ),
+      );
+      var changed = false;
+      for (final list in batchResults) {
+        if (list.isNotEmpty) changed = true;
+        mergeBatch(list);
+      }
+      if (changed) {
+        yield rankStreams(
+          cumulative,
+          mode: priorityMode,
+          preferDub: query.isDub,
+        );
+      }
+    }
+  }
+
+  Future<List<StreamCandidate>> _resolveIndexedSource(
+    SourcePluginConfig source,
+    int sourceIndex,
+    StreamResolutionQuery query, {
+    required Duration timeout,
+  }) async {
+    try {
+      final rawList = await _resolveSingleSource(
+        source,
+        query,
+      ).timeout(timeout);
+      _recordOutcome(source.id, succeeded: true);
+      return rawList.map((c) => c.copyWith(sourceIndex: sourceIndex)).toList();
+    } on TimeoutException {
+      _recordOutcome(source.id, succeeded: false);
+      PrisvaLogger.log('Sources', 'Timeout resolving ${source.name}');
+      return const [];
+    } catch (e) {
+      _recordOutcome(source.id, succeeded: false);
+      PrisvaLogger.log(
+        'Sources',
+        'Resolve failed (${source.name}): ${PrisvaSecurityGuard.redactSecrets(e.toString())}',
+      );
+      return const [];
+    }
+  }
+
+  /// Scores and ranks streams using either [SourcePriorityMode.autoBestQuality]
+  /// or [SourcePriorityMode.strictUserOrder], always placing secondary
+  /// `magnet:` links after directly playable streams.
+  static List<StreamCandidate> rankStreams(
+    List<StreamCandidate> input, {
+    SourcePriorityMode mode = SourcePriorityMode.autoBestQuality,
+    bool preferDub = false,
+  }) {
+    final scored = input.map((c) {
+      final s = _scoreStream(c, mode: mode, preferDub: preferDub);
+      return c.copyWith(priorityScore: s);
+    }).toList();
+    scored.sort((a, b) => b.priorityScore.compareTo(a.priorityScore));
+    return scored;
+  }
+
+  static int _scoreStream(
+    StreamCandidate c, {
+    required SourcePriorityMode mode,
+    required bool preferDub,
+  }) {
+    if (c.isMagnet) {
+      return -1000 - (c.sourceIndex * 10);
+    }
+
+    final fmt = c.format.toLowerCase();
+    final formatBonus = switch (fmt) {
+      'mkv' || 'mp4' => 400,
+      'm3u8' => 300,
+      'mpd' => 250,
+      'embed' => 50,
+      _ => 150,
+    };
+
+    final q = '${c.quality} ${c.label}'.toLowerCase();
+    final resolutionBonus = q.contains('2160') || q.contains('4k')
+        ? 200
+        : (q.contains('1080') ? 150 : (q.contains('720') ? 100 : 50));
+
+    final healthBonus = c.isOnline ? 40 : 0;
+    final dubBonus =
+        (preferDub && q.contains('dub')) || (!preferDub && q.contains('sub'))
+        ? 25
+        : 0;
+
+    if (mode == SourcePriorityMode.strictUserOrder) {
+      return (10000 - (c.sourceIndex * 1000)) +
+          formatBonus +
+          resolutionBonus +
+          dubBonus -
+          (c.latencyMs ~/ 50);
+    }
+
+    return formatBonus +
+        resolutionBonus +
+        healthBonus +
+        dubBonus -
+        (c.latencyMs ~/ 25) -
+        (c.sourceIndex * 10);
   }
 
   Future<List<StreamCandidate>> _resolveSingleSource(
@@ -147,24 +387,18 @@ class ExternalSourceResolver {
       source.url,
       allowLocalNetwork: source.allowLocalNetwork,
     );
-    if (uri == null) return const [];
+    if (uri == null) {
+      throw StateError('Blocked unsafe source URL');
+    }
 
     final sw = Stopwatch()..start();
-    try {
-      switch (source.kind) {
-        case SourceKind.json:
-          return await _resolveJsonBackend(source, uri, query, sw);
-        case SourceKind.m3u:
-          return await _resolveM3uSource(source, uri, query, sw);
-        case SourceKind.js:
-          return await _resolveJsExtension(source, uri, query, sw);
-      }
-    } catch (e) {
-      PrisvaLogger.log(
-        'Sources',
-        'Resolve failed (${source.name}): ${PrisvaSecurityGuard.redactSecrets(e.toString())}',
-      );
-      return const [];
+    switch (source.kind) {
+      case SourceKind.json:
+        return _resolveJsonBackend(source, uri, query, sw);
+      case SourceKind.m3u:
+        return _resolveM3uSource(source, uri, query, sw);
+      case SourceKind.js:
+        return _resolveJsExtension(source, uri, query, sw);
     }
   }
 
@@ -175,6 +409,17 @@ class ExternalSourceResolver {
     Stopwatch sw,
   ) async {
     final base = deriveJsonBaseUri(manifestUri);
+    final cachedStremio = _stremioManifests[source.id];
+    if (cachedStremio != null) {
+      return _resolveStremioStreams(
+        source: source,
+        base: base,
+        meta: cachedStremio,
+        query: query,
+        sw: sw,
+      );
+    }
+
     final typeSeg = switch (query.item.type) {
       MediaType.anime => 'anime',
       MediaType.series => 'series',
@@ -190,6 +435,8 @@ class ExternalSourceResolver {
 
     final qp = <String, String>{
       if (query.item.tmdbId != null) 'tmdbId': '${query.item.tmdbId}',
+      if (query.item.imdbId != null && query.item.imdbId!.isNotEmpty)
+        'imdbId': query.item.imdbId!,
       if (query.item.anilistId != null) 'anilistId': '${query.item.anilistId}',
       if (query.item.type != MediaType.movie) 'season': '${query.season}',
       if (query.item.type != MediaType.movie) 'episode': '${query.episode}',
@@ -198,10 +445,15 @@ class ExternalSourceResolver {
     };
 
     final targetUri = base.replace(pathSegments: segments, queryParameters: qp);
+    Object? lastError;
+    int? lastBadStatus;
+    var anyReachable = false;
+
     try {
       final res = await _client.getJson(targetUri, maxRetries: 1);
       sw.stop();
       if (res.statusCode != null && res.statusCode! < 400) {
+        anyReachable = true;
         final data = res.data is String
             ? jsonDecode(res.data as String)
             : res.data;
@@ -211,30 +463,169 @@ class ExternalSourceResolver {
           latencyMs: sw.elapsedMilliseconds,
         );
         if (parsed.isNotEmpty) return parsed;
+      } else {
+        lastBadStatus = res.statusCode;
       }
-    } catch (_) {
+    } catch (e) {
+      lastError = e;
       // Fall through to root endpoint check below if sub-route is unavailable.
     }
 
-    // Fallback: some single-endpoint JSON backends serve `{ "streams": [...] }` directly at source URL.
+    // Fallback: single-endpoint JSON backends (`{ "streams": [...] }`) or Stremio `/manifest.json`.
     if (manifestUri != targetUri) {
       try {
         final rootRes = await _client.getJson(manifestUri, maxRetries: 0);
         if (!sw.isRunning) sw.start();
         sw.stop();
         if (rootRes.statusCode != null && rootRes.statusCode! < 400) {
+          anyReachable = true;
           final rootData = rootRes.data is String
               ? jsonDecode(rootRes.data as String)
               : rootRes.data;
+          final stremioMeta = _tryParseStremioManifest(rootData);
+          if (stremioMeta != null) {
+            _stremioManifests[source.id] = stremioMeta;
+            return await _resolveStremioStreams(
+              source: source,
+              base: base,
+              meta: stremioMeta,
+              query: query,
+              sw: sw,
+            );
+          }
           return parseJsonStreamsResponse(
             data: rootData,
             source: source,
             latencyMs: sw.elapsedMilliseconds,
           );
+        } else {
+          lastBadStatus = rootRes.statusCode ?? lastBadStatus;
         }
-      } catch (_) {}
+      } catch (e) {
+        lastError ??= e;
+      }
+    }
+    if (!anyReachable && (lastError != null || (lastBadStatus ?? 0) >= 500)) {
+      if (lastError != null) throw lastError;
+      throw StateError('HTTP $lastBadStatus');
     }
     return const [];
+  }
+
+  Future<List<StreamCandidate>> _resolveStremioStreams({
+    required SourcePluginConfig source,
+    required Uri base,
+    required _StremioManifestMeta meta,
+    required StreamResolutionQuery query,
+    required Stopwatch sw,
+  }) async {
+    final streamUri = _buildStremioStreamUri(
+      base: base,
+      meta: meta,
+      query: query,
+    );
+    if (streamUri == null) return const [];
+    if (!sw.isRunning) sw.start();
+    final res = await _client.getJson(streamUri, maxRetries: 1);
+    sw.stop();
+    if (res.statusCode == null || res.statusCode! >= 400) {
+      if (res.statusCode != null && res.statusCode! >= 500) {
+        throw StateError('HTTP ${res.statusCode}');
+      }
+      return const [];
+    }
+    final data = res.data is String ? jsonDecode(res.data as String) : res.data;
+    return parseJsonStreamsResponse(
+      data: data,
+      source: source,
+      latencyMs: sw.elapsedMilliseconds,
+    );
+  }
+
+  /// Builds a Stremio addon `/stream/{type}/{id}.json` endpoint when a matching ID exists.
+  static Uri? _buildStremioStreamUri({
+    required Uri base,
+    required _StremioManifestMeta meta,
+    required StreamResolutionQuery query,
+  }) {
+    final imdb = query.item.imdbId?.trim() ?? '';
+    final prefixes = meta.idPrefixes;
+    String? rawId;
+    if (imdb.isNotEmpty &&
+        (prefixes.isEmpty || prefixes.any((p) => p == 'tt' || p == 'imdb:'))) {
+      rawId = imdb;
+    } else if (query.item.tmdbId != null && prefixes.contains('tmdb:')) {
+      rawId = 'tmdb:${query.item.tmdbId}';
+    } else if (query.item.anilistId != null && prefixes.contains('kitsu:')) {
+      rawId = 'kitsu:${query.item.anilistId}';
+    } else if (imdb.isNotEmpty) {
+      rawId = imdb;
+    }
+    if (rawId == null || rawId.isEmpty) return null;
+
+    final String stremioType;
+    final String idSegment;
+    if (query.item.type == MediaType.anime) {
+      stremioType = meta.types.contains('anime') ? 'anime' : 'series';
+      idSegment = rawId.startsWith('kitsu:')
+          ? '$rawId:${query.episode}'
+          : '$rawId:${query.season}:${query.episode}';
+    } else if (query.item.type == MediaType.series) {
+      stremioType = 'series';
+      idSegment = '$rawId:${query.season}:${query.episode}';
+    } else {
+      stremioType = 'movie';
+      idSegment = rawId;
+    }
+
+    return base.replace(
+      pathSegments: [
+        ...base.pathSegments.where((s) => s.isNotEmpty),
+        'stream',
+        stremioType,
+        '$idSegment.json',
+      ],
+      query: null,
+      fragment: null,
+    );
+  }
+
+  static _StremioManifestMeta? _tryParseStremioManifest(dynamic data) {
+    if (data is! Map) return null;
+    if (data['streams'] is List) return null;
+    final resources = data['resources'];
+    var hasStreamResource = false;
+    if (resources is List) {
+      for (final r in resources) {
+        if (r is String && r.toLowerCase() == 'stream') {
+          hasStreamResource = true;
+          break;
+        }
+        if (r is Map && r['name']?.toString().toLowerCase() == 'stream') {
+          hasStreamResource = true;
+          break;
+        }
+      }
+    }
+    final hasAddonSignals =
+        hasStreamResource ||
+        (data['id'] is String &&
+            (data['idPrefixes'] is List || data['catalogs'] is List));
+    if (!hasAddonSignals) return null;
+
+    final types = (data['types'] is List)
+        ? (data['types'] as List)
+              .map((e) => e.toString().toLowerCase().trim())
+              .where((s) => s.isNotEmpty)
+              .toList()
+        : const <String>[];
+    final idPrefixes = (data['idPrefixes'] is List)
+        ? (data['idPrefixes'] as List)
+              .map((e) => e.toString().trim())
+              .where((s) => s.isNotEmpty)
+              .toList()
+        : const <String>[];
+    return _StremioManifestMeta(types: types, idPrefixes: idPrefixes);
   }
 
   Future<List<StreamCandidate>> _resolveM3uSource(
@@ -245,7 +636,9 @@ class ExternalSourceResolver {
   ) async {
     final res = await _client.getText(playlistUri, maxRetries: 1);
     sw.stop();
-    if (res.statusCode == null || res.statusCode! >= 400) return const [];
+    if (res.statusCode == null || res.statusCode! >= 400) {
+      throw StateError('HTTP ${res.statusCode ?? 'unknown'}');
+    }
     return parseM3uPlaylist(
       rawText: res.data ?? '',
       source: source,
@@ -262,7 +655,9 @@ class ExternalSourceResolver {
   ) async {
     final res = await _client.getText(scriptUri, maxRetries: 1);
     sw.stop();
-    if (res.statusCode == null || res.statusCode! >= 400) return const [];
+    if (res.statusCode == null || res.statusCode! >= 400) {
+      throw StateError('HTTP ${res.statusCode ?? 'unknown'}');
+    }
     return evaluateDeclarativeJsExtension(
       scriptText: res.data ?? '',
       source: source,
@@ -276,98 +671,11 @@ class ExternalSourceResolver {
     required dynamic data,
     required SourcePluginConfig source,
     required int latencyMs,
-  }) {
-    final rawList = data is Map<String, dynamic>
-        ? (data['streams'] as List<dynamic>? ?? const <dynamic>[])
-        : (data is List<dynamic> ? data : const <dynamic>[]);
-
-    final results = <StreamCandidate>[];
-    for (var i = 0; i < rawList.length; i++) {
-      final entry = rawList[i];
-      if (entry is! Map) continue;
-      final rawUrl = entry['url']?.toString() ?? '';
-      final safeUri = PrisvaSecurityGuard.validateMediaUri(
-        rawUrl,
-        allowHttpStream: true,
-      );
-      if (safeUri == null) continue;
-
-      final label = PrisvaSecurityGuard.sanitizeText(
-        entry['label']?.toString() ?? '${source.name} Stream ${i + 1}',
-        maxLength: 80,
-      );
-      final quality = PrisvaSecurityGuard.sanitizeText(
-        entry['quality']?.toString() ?? 'Auto',
-        maxLength: 24,
-      );
-      final format = PrisvaSecurityGuard.sanitizeText(
-        entry['format']?.toString() ?? _inferFormatFromUri(safeUri),
-        maxLength: 16,
-      ).toLowerCase();
-
-      final safeHeaders = <String, String>{};
-      if (entry['headers'] is Map) {
-        for (final pair in (entry['headers'] as Map).entries) {
-          final k = pair.key.toString().trim();
-          final v = pair.value.toString().trim();
-          if (k.isNotEmpty &&
-              v.isNotEmpty &&
-              k.toLowerCase() != 'cookie' &&
-              k.toLowerCase() != 'set-cookie') {
-            safeHeaders[k] = PrisvaSecurityGuard.sanitizeText(
-              v,
-              maxLength: 512,
-            );
-          }
-        }
-      }
-
-      final subs = <SubtitleOption>[];
-      if (entry['subtitles'] is List) {
-        final rawSubs = entry['subtitles'] as List;
-        for (var j = 0; j < rawSubs.length; j++) {
-          final sub = rawSubs[j];
-          if (sub is! Map) continue;
-          final subUri = PrisvaSecurityGuard.validateMediaUri(
-            sub['url']?.toString() ?? '',
-            allowHttpStream: source.allowLocalNetwork,
-          );
-          if (subUri == null) continue;
-          subs.add(
-            SubtitleOption(
-              id: 'sub-${source.id}-$i-$j',
-              label: PrisvaSecurityGuard.sanitizeText(
-                sub['label']?.toString() ?? sub['lang']?.toString() ?? 'Sub',
-                maxLength: 40,
-              ),
-              languageCode: PrisvaSecurityGuard.sanitizeText(
-                sub['lang']?.toString() ?? 'und',
-                maxLength: 12,
-              ),
-              url: subUri.toString(),
-            ),
-          );
-        }
-      }
-
-      results.add(
-        StreamCandidate(
-          id: entry['id']?.toString().trim().isNotEmpty == true
-              ? entry['id'].toString().trim()
-              : '${source.id}-$i',
-          sourceName: source.name,
-          label: label.isEmpty ? '${source.name} · Auto' : label,
-          url: safeUri.toString(),
-          quality: quality.isEmpty ? 'Auto' : quality,
-          format: format.isEmpty ? 'm3u8' : format,
-          latencyMs: latencyMs,
-          headers: safeHeaders,
-          subtitles: subs,
-        ),
-      );
-    }
-    return results;
-  }
+  }) => _parseJsonStreamsPayload(
+    data: data,
+    source: source,
+    latencyMs: latencyMs,
+  );
 
   /// Parses `#EXTM3U` / `#EXTINF` entries into [StreamCandidate]s, prioritizing
   /// entries whose title matches [queryTitle].
@@ -376,77 +684,12 @@ class ExternalSourceResolver {
     required SourcePluginConfig source,
     required String queryTitle,
     required int latencyMs,
-  }) {
-    final lines = rawText.split(RegExp(r'\r?\n'));
-    final allEntries = <_M3uEntry>[];
-    String? pendingTitle;
-
-    for (final rawLine in lines) {
-      final line = rawLine.trim();
-      if (line.isEmpty) continue;
-      if (line.startsWith('#EXTINF')) {
-        final commaIdx = line.lastIndexOf(',');
-        if (commaIdx >= 0 && commaIdx < line.length - 1) {
-          pendingTitle = PrisvaSecurityGuard.sanitizeText(
-            line.substring(commaIdx + 1),
-            maxLength: 80,
-          );
-        }
-        continue;
-      }
-      if (line.startsWith('#')) continue;
-
-      final safeUri = PrisvaSecurityGuard.validateMediaUri(
-        line,
-        allowHttpStream: true,
-      );
-      if (safeUri == null) {
-        pendingTitle = null;
-        continue;
-      }
-
-      allEntries.add(
-        _M3uEntry(
-          title: (pendingTitle != null && pendingTitle.isNotEmpty)
-              ? pendingTitle
-              : '${source.name} Stream ${allEntries.length + 1}',
-          uri: safeUri,
-        ),
-      );
-      pendingTitle = null;
-    }
-
-    if (allEntries.isEmpty) return const [];
-
-    final tokens = queryTitle
-        .toLowerCase()
-        .split(RegExp(r'[^a-z0-9]+'))
-        .where((t) => t.length >= 3)
-        .toList();
-
-    final scored = allEntries.map((entry) {
-      final lower = entry.title.toLowerCase();
-      var score = 0;
-      for (final tok in tokens) {
-        if (lower.contains(tok)) score += 1;
-      }
-      return (entry: entry, score: score);
-    }).toList()..sort((a, b) => b.score.compareTo(a.score));
-
-    return scored.take(12).toList().asMap().entries.map((pair) {
-      final idx = pair.key;
-      final entry = pair.value.entry;
-      return StreamCandidate(
-        id: '${source.id}-m3u-$idx',
-        sourceName: source.name,
-        label: entry.title,
-        url: entry.uri.toString(),
-        quality: 'Playlist',
-        format: _inferFormatFromUri(entry.uri),
-        latencyMs: latencyMs,
-      );
-    }).toList();
-  }
+  }) => _parseM3uPlaylistText(
+    rawText: rawText,
+    source: source,
+    queryTitle: queryTitle,
+    latencyMs: latencyMs,
+  );
 
   /// Evaluates a user-provided declarative Prisva `.js` extension module safely in Dart
   /// (supports `manifest`, `baseUrl`, `extraQuery`, and standard movie/tv/anime routing).
@@ -455,99 +698,37 @@ class ExternalSourceResolver {
     required SourcePluginConfig source,
     required StreamResolutionQuery query,
     required int latencyMs,
-  }) {
-    if (!scriptText.contains('getStreams')) return const [];
+  }) => _evaluateDeclarativeJsScript(
+    scriptText: scriptText,
+    source: source,
+    query: query,
+    latencyMs: latencyMs,
+  );
+}
 
-    final baseMatch = RegExp(
-      r'''(?:const|let|var)\s+baseUrl\s*=\s*["']([^"']*)["']''',
-    ).firstMatch(scriptText);
-    final extraMatch = RegExp(
-      r'''(?:const|let|var)\s+extraQuery\s*=\s*["']([^"']*)["']''',
-    ).firstMatch(scriptText);
-
-    final baseUrl = (baseMatch?.group(1) ?? '').trim().replaceAll(
-      RegExp(r'/+$'),
-      '',
-    );
-    final extraQuery = (extraMatch?.group(1) ?? '').trim();
-
-    if (baseUrl.isNotEmpty) {
-      String path = '';
-      if (query.item.type == MediaType.anime && query.item.anilistId != null) {
-        path = '/anilist/${query.item.anilistId}/${query.episode}';
-      } else if (query.item.type == MediaType.series &&
-          query.item.tmdbId != null) {
-        path = '/tv/${query.item.tmdbId}/${query.season}/${query.episode}';
-      } else if (query.item.tmdbId != null) {
-        path = '/movie/${query.item.tmdbId}';
-      }
-      if (path.isNotEmpty) {
-        var full = '$baseUrl$path';
-        if (extraQuery.isNotEmpty) {
-          full = '$full?$extraQuery';
-        }
-        if (query.item.type == MediaType.anime && query.isDub) {
-          full = full.contains('?') ? '$full&dub=1' : '$full?dub=1';
-        }
-        final safeUri = PrisvaSecurityGuard.validateMediaUri(
-          full,
-          allowHttpStream: true,
-        );
-        if (safeUri != null) {
-          return [
-            StreamCandidate(
-              id: '${source.id}-js-embed',
-              sourceName: source.name,
-              label: '${source.name} · JS Extension',
-              url: safeUri.toString(),
-              quality: 'Auto',
-              format: 'embed',
-              latencyMs: latencyMs,
-            ),
-          ];
-        }
-      }
-    }
-
-    // Fallback: extract explicit HTTPS stream URLs declared inside getStreams()
-    final urlMatch = RegExp(
-      r'''url\s*:\s*["'](https://[^"']+)["']''',
-    ).firstMatch(scriptText);
-    if (urlMatch != null) {
-      final safeUri = PrisvaSecurityGuard.validateMediaUri(urlMatch.group(1)!);
-      if (safeUri != null) {
-        return [
-          StreamCandidate(
-            id: '${source.id}-js-direct',
-            sourceName: source.name,
-            label: '${source.name} · JS Stream',
-            url: safeUri.toString(),
-            quality: 'Auto',
-            format: _inferFormatFromUri(safeUri),
-            latencyMs: latencyMs,
-          ),
-        ];
-      }
-    }
-
-    return const [];
-  }
-
-  static String _inferFormatFromUri(Uri uri) {
-    final path = uri.path.toLowerCase();
-    if (path.endsWith('.m3u8')) return 'm3u8';
-    if (path.endsWith('.mp4')) return 'mp4';
-    if (path.endsWith('.mkv')) return 'mkv';
-    if (path.endsWith('.mpd')) return 'mpd';
-    if (path.contains('/embed/')) return 'embed';
-    return 'm3u8';
-  }
+class _StremioManifestMeta {
+  const _StremioManifestMeta({required this.types, required this.idPrefixes});
+  final List<String> types;
+  final List<String> idPrefixes;
 }
 
 class _M3uEntry {
   const _M3uEntry({required this.title, required this.uri});
   final String title;
   final Uri uri;
+}
+
+class _IndexedSource {
+  const _IndexedSource({required this.source, required this.index});
+  final SourcePluginConfig source;
+  final int index;
+}
+
+class _SourceCircuitState {
+  const _SourceCircuitState({this.consecutiveFailures = 0, this.cooldownUntil});
+
+  final int consecutiveFailures;
+  final DateTime? cooldownUntil;
 }
 
 final externalSourceResolverProvider = Provider<ExternalSourceResolver>((ref) {

@@ -462,7 +462,11 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
           size: 46,
           icon: Icons.download_outlined,
           semanticLabel: 'Download',
-          onTap: () => showDownloadOptionsSheet(context, item: item),
+          onTap: () => showDownloadOptionsSheet(
+            context,
+            item: item,
+            streams: bundle.streams,
+          ),
         ),
       ],
     );

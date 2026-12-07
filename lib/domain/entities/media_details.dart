@@ -8,6 +8,10 @@ enum LibraryStatus { watching, planning, completed, onHold, dropped }
 
 enum SourceKind { json, js, m3u }
 
+enum SourcePriorityMode { autoBestQuality, strictUserOrder }
+
+enum SourceHealthStatus { healthy, degradedCooldown }
+
 enum DownloadStatus { queued, downloading, paused, completed, failed }
 
 enum PlayerMode { movie, series, anime, local }
@@ -244,6 +248,12 @@ class StreamCandidate {
     this.isOnline = true,
     this.headers = const {},
     this.subtitles = const [],
+    this.canDownload = true,
+    this.isMagnet = false,
+    this.sizeBytes,
+    this.audioLanguages = const [],
+    this.priorityScore = 0,
+    this.sourceIndex = 0,
   });
 
   final String id;
@@ -256,8 +266,42 @@ class StreamCandidate {
   final bool isOnline;
   final Map<String, String> headers;
   final List<SubtitleOption> subtitles;
+  final bool canDownload;
+  final bool isMagnet;
+  final int? sizeBytes;
+  final List<String> audioLanguages;
+  final int priorityScore;
+  final int sourceIndex;
 
   bool get isEmbed => format.toLowerCase() == 'embed';
+
+  bool get isDownloadable => canDownload && !isEmbed && !isMagnet;
+
+  StreamCandidate copyWith({
+    int? priorityScore,
+    int? sourceIndex,
+    bool? isOnline,
+    bool? canDownload,
+  }) {
+    return StreamCandidate(
+      id: id,
+      sourceName: sourceName,
+      label: label,
+      url: url,
+      quality: quality,
+      format: format,
+      latencyMs: latencyMs,
+      isOnline: isOnline ?? this.isOnline,
+      headers: headers,
+      subtitles: subtitles,
+      canDownload: canDownload ?? this.canDownload,
+      isMagnet: isMagnet,
+      sizeBytes: sizeBytes,
+      audioLanguages: audioLanguages,
+      priorityScore: priorityScore ?? this.priorityScore,
+      sourceIndex: sourceIndex ?? this.sourceIndex,
+    );
+  }
 }
 
 @immutable
@@ -379,6 +423,32 @@ class MediaDetailBundle {
   final List<String> ostList;
   final String? trailerYouTubeId;
   final String? trailerTitle;
+
+  MediaDetailBundle copyWith({
+    List<StreamCandidate>? streams,
+    String? techSummary,
+  }) {
+    return MediaDetailBundle(
+      item: item,
+      collectionId: collectionId,
+      collectionTitle: collectionTitle,
+      collectionSubtitle: collectionSubtitle,
+      collectionPosterUrl: collectionPosterUrl,
+      techSummary: techSummary ?? this.techSummary,
+      cast: cast,
+      episodes: episodes,
+      seasons: seasons,
+      watchOrder: watchOrder,
+      characters: characters,
+      recommendations: recommendations,
+      streams: streams ?? this.streams,
+      chapters: chapters,
+      dialogueLines: dialogueLines,
+      ostList: ostList,
+      trailerYouTubeId: trailerYouTubeId,
+      trailerTitle: trailerTitle,
+    );
+  }
 }
 
 @immutable
@@ -471,6 +541,12 @@ class DownloadTask {
     this.isGroupedSeries = false,
     this.episodeCount = 1,
     this.posterUrl,
+    this.streamUrl,
+    this.format = 'mp4',
+    this.localFilePath,
+    this.directoryRelative,
+    this.year,
+    this.category,
   });
 
   final String id;
@@ -485,11 +561,20 @@ class DownloadTask {
   final bool isGroupedSeries;
   final int episodeCount;
   final String? posterUrl;
+  final String? streamUrl;
+  final String format;
+  final String? localFilePath;
+  final String? directoryRelative;
+  final int? year;
+  final String? category;
 
   DownloadTask copyWith({
     DownloadStatus? status,
     double? progress,
     String? speedLabel,
+    String? sizeLabel,
+    String? localFilePath,
+    String? directoryRelative,
   }) {
     return DownloadTask(
       id: id,
@@ -499,11 +584,17 @@ class DownloadTask {
       status: status ?? this.status,
       progress: progress ?? this.progress,
       speedLabel: speedLabel ?? this.speedLabel,
-      sizeLabel: sizeLabel,
+      sizeLabel: sizeLabel ?? this.sizeLabel,
       accentColors: accentColors,
       isGroupedSeries: isGroupedSeries,
       episodeCount: episodeCount,
       posterUrl: posterUrl,
+      streamUrl: streamUrl,
+      format: format,
+      localFilePath: localFilePath ?? this.localFilePath,
+      directoryRelative: directoryRelative ?? this.directoryRelative,
+      year: year,
+      category: category,
     );
   }
 }

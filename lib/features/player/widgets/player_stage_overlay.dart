@@ -362,40 +362,13 @@ extension _PlayerStageOverlay on _AdaptivePlayerScreenState {
                   panel: _openPanel!,
                   state: _state,
                   mode: mode,
-                  bundle: widget.request.bundle,
+                  bundle: widget.request.bundle.copyWith(streams: _liveStreams),
                   onClose: () => _mutate(() => _openPanel = null),
                   onSeek: (pos) => _engine.seek(pos),
                   onRateChanged: (r) => _engine.setRate(r),
                   onAspectChanged: (a) => _engine.setAspectMode(a),
-                  onStreamSelected: (s) {
-                    final uri = PrisvaSecurityGuard.validateMediaUri(
-                      s.url,
-                      allowHttpStream: true,
-                    );
-                    if (uri != null) {
-                      if (s.isEmbed) {
-                        _engine.pause();
-                        _mutate(() {
-                          _activeStream = s;
-                          _activeEmbedUri = uri;
-                          _noStreamFound = false;
-                          _embedError = null;
-                          _openPanel = null;
-                        });
-                      } else {
-                        _mutate(() {
-                          _activeStream = s;
-                          _activeEmbedUri = null;
-                          _noStreamFound = false;
-                          _embedError = null;
-                          _openPanel = null;
-                        });
-                        _engine.open(uri, headers: s.headers);
-                      }
-                    } else {
-                      _mutate(() => _openPanel = null);
-                    }
-                  },
+                  onStreamSelected: (s) =>
+                      _switchToStreamCandidate(s, isAutoFailover: false),
                   onVolumeBoostChanged: (p) => _engine.setVolumeBoost(p),
                   onAudioDelayChanged: (d) => _engine.setAudioDelay(d),
                   onSubtitleDelayChanged: (d) => _engine.setSubtitleDelay(d),

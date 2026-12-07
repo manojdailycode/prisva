@@ -4,16 +4,20 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:prisva_app/core/config/feature_flags.dart';
 import 'package:prisva_app/core/layout/prisva_layout.dart';
 import 'package:prisva_app/core/security/prisva_security_guard.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/widgets/glass_container.dart';
 import 'package:prisva_app/core/widgets/glass_pill_button.dart';
+import 'package:prisva_app/core/widgets/prisva_toast.dart';
 import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
+import 'package:prisva_app/data/sources/external_source_resolver.dart';
 import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
 import 'package:prisva_app/features/library/library_controller.dart';
 import 'package:prisva_app/features/offline/local_player_launcher.dart';
+import 'package:prisva_app/features/offline/loopback_header_proxy.dart';
 import 'package:prisva_app/features/player/embed_webview_player.dart';
 import 'package:prisva_app/features/player/player_side_panels.dart';
 import 'package:prisva_app/features/player/video_player_engine.dart';
@@ -39,6 +43,7 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
   late final VideoPlayerEngine _engine;
   late final LibraryController _libraryNotifier;
   StreamSubscription<PlayerPlaybackState>? _sub;
+  StreamSubscription<List<StreamCandidate>>? _progressiveStreamsSub;
   PlayerPlaybackState _state = const PlayerPlaybackState();
 
   Timer? _hideHudTimer;
@@ -51,6 +56,7 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
   String _animeSharpen = 'Fast';
   String _sleepTimer = 'Off';
   bool _showNextEpisodeCard = false;
+  late List<StreamCandidate> _liveStreams;
   StreamCandidate? _activeStream;
   Uri? _activeEmbedUri;
   Duration _embedPosition = Duration.zero;
@@ -59,6 +65,12 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
   bool _noStreamFound = false;
   bool _isExiting = false;
   bool _playbackRecorded = false;
+  final Set<String> _failedStreamIds = <String>{};
+  int _failoverHops = 0;
+  DateTime _streamOpenedAt = DateTime.now();
+  bool _hasManualStreamSwitch = false;
+
+  static const int _maxFailoverHops = 3;
 
   @override
   void initState() {
@@ -68,28 +80,44 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
     _libraryNotifier = ref.read(libraryControllerProvider.notifier);
     _engine = ref.read(videoPlayerEngineFactoryProvider)();
     _state = _engine.currentState;
+    _liveStreams = List<StreamCandidate>.from(widget.request.bundle.streams);
     _sub = _engine.stateStream.listen((s) {
-      if (mounted) {
-        final nearEnd =
-            (widget.request.mode == PlayerMode.series ||
-                widget.request.mode == PlayerMode.anime) &&
-            s.duration > const Duration(seconds: 60) &&
-            (s.duration - s.position) <= const Duration(seconds: 30);
-        setState(() {
-          _state = s;
-          if (nearEnd) _showNextEpisodeCard = true;
-        });
+      if (!mounted) return;
+      final nearEnd =
+          (widget.request.mode == PlayerMode.series ||
+              widget.request.mode == PlayerMode.anime) &&
+          s.duration > const Duration(seconds: 60) &&
+          (s.duration - s.position) <= const Duration(seconds: 30);
+      setState(() {
+        _state = s;
+        if (nearEnd) _showNextEpisodeCard = true;
+      });
+      if (s.hasError) {
+        _maybeAttemptAutoFailover();
       }
     });
 
-    _activeStream =
+    final initialCandidate =
         widget.request.initialStream ??
-        (widget.request.bundle.streams.isNotEmpty
-            ? widget.request.bundle.streams.first
-            : null);
-    if (widget.request.localFileUri == null && _activeStream?.isEmbed == true) {
+        _liveStreams.where((s) => !s.isMagnet).firstOrNull ??
+        (_liveStreams.isNotEmpty ? _liveStreams.first : null);
+    _openInitialOrFallback(initialCandidate);
+    _startProgressiveMirrorSync();
+    _resetAutoHideTimer();
+  }
+
+  void _openInitialOrFallback(StreamCandidate? candidate) {
+    _activeStream = candidate;
+    _streamOpenedAt = DateTime.now();
+    if (widget.request.localFileUri == null &&
+        candidate != null &&
+        candidate.isMagnet) {
+      _noStreamFound = true;
+      return;
+    }
+    if (widget.request.localFileUri == null && candidate?.isEmbed == true) {
       _activeEmbedUri = PrisvaSecurityGuard.validateMediaUri(
-        _activeStream!.url,
+        candidate!.url,
         allowHttpStream: true,
       );
       if (_activeEmbedUri == null) _noStreamFound = true;
@@ -97,7 +125,7 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
       final candidateUri =
           widget.request.localFileUri ??
           PrisvaSecurityGuard.validateMediaUri(
-            _activeStream?.url ?? '',
+            candidate?.url ?? '',
             allowHttpStream: true,
           );
       final isManifestOrScript =
@@ -105,7 +133,7 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
           candidateUri != null &&
           _isNonMediaManifestUri(candidateUri);
       if (candidateUri != null && !isManifestOrScript) {
-        _engine.open(candidateUri, headers: _activeStream?.headers ?? const {});
+        _engine.open(candidateUri, headers: candidate?.headers ?? const {});
       } else if (ref.read(useDemoCatalogSeedProvider)) {
         _engine.open(
           Uri.parse(
@@ -116,7 +144,129 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
         _noStreamFound = true;
       }
     }
-    _resetAutoHideTimer();
+  }
+
+  void _startProgressiveMirrorSync() {
+    if (widget.request.localFileUri != null) return;
+    final enabledSources = ref
+        .read(sourcesControllerProvider)
+        .where((s) => s.isEnabled)
+        .toList();
+    if (enabledSources.isEmpty) return;
+
+    final priorityMode = ref.read(featureFlagsProvider).sourcePriorityMode;
+    final query = StreamResolutionQuery(
+      item: widget.request.item,
+      season: widget.request.seasonNumber,
+      episode: widget.request.episodeNumber,
+      isDub: widget.request.isDub,
+    );
+    _progressiveStreamsSub = ref
+        .read(externalSourceResolverProvider)
+        .resolveStreamsProgressively(
+          sources: enabledSources,
+          query: query,
+          priorityMode: priorityMode,
+        )
+        .listen((batch) {
+          if (!mounted || batch.isEmpty) return;
+          final merged = <StreamCandidate>[];
+          final seen = <String>{};
+          for (final s in [...batch, ..._liveStreams]) {
+            if (seen.add('${s.sourceName}|${s.url}')) {
+              merged.add(s);
+            }
+          }
+          final ranked = ExternalSourceResolver.rankStreams(
+            merged,
+            mode: priorityMode,
+            preferDub: widget.request.isDub,
+          );
+          setState(() {
+            _liveStreams = ranked;
+          });
+          if (_noStreamFound && _activeStream == null) {
+            final firstReady = ranked.where((s) => !s.isMagnet).firstOrNull;
+            if (firstReady != null) {
+              setState(() => _noStreamFound = false);
+              _switchToStreamCandidate(firstReady, isAutoFailover: false);
+            }
+          }
+        });
+  }
+
+  void _maybeAttemptAutoFailover() {
+    if (widget.request.localFileUri != null ||
+        _hasManualStreamSwitch ||
+        _failoverHops >= _maxFailoverHops) {
+      return;
+    }
+    if (DateTime.now().difference(_streamOpenedAt) >
+            const Duration(seconds: 6) ||
+        _state.position >= const Duration(seconds: 6)) {
+      return;
+    }
+    final current = _activeStream;
+    if (current == null) return;
+    _failedStreamIds.add(current.id);
+    final nextMirror = _liveStreams
+        .where(
+          (s) =>
+              !s.isMagnet &&
+              s.id != current.id &&
+              !_failedStreamIds.contains(s.id),
+        )
+        .firstOrNull;
+    if (nextMirror == null) return;
+
+    _failoverHops += 1;
+    PrisvaToast.show(
+      context,
+      '${current.sourceName} failed · Trying ${nextMirror.sourceName}',
+      icon: Icons.swap_horiz_rounded,
+    );
+    _switchToStreamCandidate(nextMirror, isAutoFailover: true);
+  }
+
+  void _switchToStreamCandidate(
+    StreamCandidate s, {
+    required bool isAutoFailover,
+  }) {
+    if (!isAutoFailover) {
+      _hasManualStreamSwitch = true;
+    }
+    if (s.isMagnet) {
+      unawaited(LocalPlayerLauncher.openMagnetIntent(context, s.url));
+      return;
+    }
+    final uri = PrisvaSecurityGuard.validateMediaUri(
+      s.url,
+      allowHttpStream: true,
+    );
+    if (uri == null) {
+      if (mounted) setState(() => _openPanel = null);
+      return;
+    }
+    _streamOpenedAt = DateTime.now();
+    if (s.isEmbed) {
+      _engine.pause();
+      setState(() {
+        _activeStream = s;
+        _activeEmbedUri = uri;
+        _noStreamFound = false;
+        _embedError = null;
+        _openPanel = null;
+      });
+    } else {
+      setState(() {
+        _activeStream = s;
+        _activeEmbedUri = null;
+        _noStreamFound = false;
+        _embedError = null;
+        _openPanel = null;
+      });
+      _engine.open(uri, headers: s.headers);
+    }
   }
 
   @override
@@ -136,6 +286,8 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
     WidgetsBinding.instance.removeObserver(this);
     _hideHudTimer?.cancel();
     _sub?.cancel();
+    _progressiveStreamsSub?.cancel();
+    unawaited(LoopbackHeaderProxy.stopActive());
     _restorePortrait();
     _scheduleRecordPlayback();
     _engine.dispose();
@@ -219,6 +371,7 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
       context,
       target ?? '',
       title: widget.request.title,
+      headers: _activeStream?.headers ?? const {},
     );
   }
 

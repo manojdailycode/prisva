@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:prisva_app/core/config/feature_flags.dart';
 import 'package:prisva_app/core/logging/prisva_logger.dart';
 import 'package:prisva_app/data/metadata/anilist_jikan_service.dart';
 import 'package:prisva_app/data/metadata/metadata_credentials_controller.dart';
@@ -142,12 +143,16 @@ final mediaDetailProvider = FutureProvider.family<MediaDetailBundle, String>((
         );
   }
 
+  final priorityMode = ref.watch(
+    featureFlagsProvider.select((f) => f.sourcePriorityMode),
+  );
   final resolvedStreams = enabledSources.isNotEmpty
       ? await ref
             .read(externalSourceResolverProvider)
             .resolveStreams(
               sources: enabledSources,
               query: StreamResolutionQuery(item: baseItem),
+              priorityMode: priorityMode,
             )
       : const <StreamCandidate>[];
 
@@ -206,6 +211,23 @@ final mediaDetailProvider = FutureProvider.family<MediaDetailBundle, String>((
     trailerTitle: liveBundle.trailerTitle,
   );
 });
+
+/// Progressive mirror resolver yielding Wave 1 immediately and streaming Wave 2+
+/// into the landscape `PS2` Sources drawer.
+final liveProgressiveStreamsProvider = StreamProvider.autoDispose
+    .family<List<StreamCandidate>, StreamResolutionQuery>((ref, query) {
+      final sources = ref.watch(sourcesControllerProvider);
+      final priorityMode = ref.watch(
+        featureFlagsProvider.select((f) => f.sourcePriorityMode),
+      );
+      return ref
+          .read(externalSourceResolverProvider)
+          .resolveStreamsProgressively(
+            sources: sources,
+            query: query,
+            priorityMode: priorityMode,
+          );
+    });
 
 final collectionDetailProvider = FutureProvider.family<CollectionDetail?, int>((
   ref,
