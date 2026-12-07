@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,6 +17,7 @@ import 'package:prisva_app/data/sources/external_source_resolver.dart';
 import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
 import 'package:prisva_app/features/library/library_controller.dart';
+import 'package:prisva_app/features/offline/local_player_launcher.dart';
 import 'package:prisva_app/features/offline/offline_controller.dart';
 import 'package:prisva_app/features/sources_settings/sources_account_controller.dart';
 
@@ -227,21 +231,34 @@ class _DownloadOptionsSheet extends ConsumerStatefulWidget {
 
 class _DownloadOptionsSheetState extends ConsumerState<_DownloadOptionsSheet> {
   int _selectedIdx = 0;
+  int _selectedMagnetIdx = 0;
+  String _qualityFilter = 'All';
+  String _languageFilter = 'All';
   bool _includeSubtitles = true;
   bool _isResolving = false;
   bool _isEnqueuing = false;
   late List<StreamCandidate> _streams;
+  StreamSubscription<List<StreamCandidate>>? _progressiveSub;
 
   @override
   void initState() {
     super.initState();
     _streams = widget.initialStreams;
-    if (_streams.isEmpty) {
-      Future.microtask(_resolveMirrorsIfNeeded);
+    final needsEpisodeFetch =
+        widget.item.type != MediaType.movie &&
+        (widget.seasonNumber > 1 || widget.episodeNumber > 1 || widget.isDub);
+    if (_streams.isEmpty || needsEpisodeFetch) {
+      Future.microtask(_resolveMirrorsProgressively);
     }
   }
 
-  Future<void> _resolveMirrorsIfNeeded() async {
+  @override
+  void dispose() {
+    _progressiveSub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _resolveMirrorsProgressively() async {
     if (!mounted) return;
     final enabledSources = ref
         .read(sourcesControllerProvider)
@@ -249,31 +266,41 @@ class _DownloadOptionsSheetState extends ConsumerState<_DownloadOptionsSheet> {
         .toList();
     if (enabledSources.isEmpty) return;
 
+    await _progressiveSub?.cancel();
     setState(() => _isResolving = true);
-    try {
-      final mode = ref.read(featureFlagsProvider).sourcePriorityMode;
-      final resolved = await ref
-          .read(externalSourceResolverProvider)
-          .resolveStreams(
-            sources: enabledSources,
-            priorityMode: mode,
-            query: StreamResolutionQuery(
-              item: widget.item,
-              season: widget.seasonNumber,
-              episode: widget.episodeNumber,
-              isDub: widget.isDub,
-            ),
-          );
-      if (!mounted) return;
-      setState(() {
-        _streams = resolved;
-        _selectedIdx = 0;
-        _isResolving = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _isResolving = false);
-    }
+    final mode = ref.read(featureFlagsProvider).sourcePriorityMode;
+    final stream = ref
+        .read(externalSourceResolverProvider)
+        .resolveStreamsProgressively(
+          sources: enabledSources,
+          priorityMode: mode,
+          query: StreamResolutionQuery(
+            item: widget.item,
+            season: widget.seasonNumber,
+            episode: widget.episodeNumber,
+            isDub: widget.isDub,
+          ),
+        );
+    _progressiveSub = stream.listen(
+      (resolved) {
+        if (!mounted) return;
+        setState(() {
+          if (resolved.isNotEmpty) {
+            _streams = resolved;
+          }
+          _selectedIdx = 0;
+          _selectedMagnetIdx = 0;
+        });
+      },
+      onError: (_) {
+        if (!mounted) return;
+        setState(() => _isResolving = false);
+      },
+      onDone: () {
+        if (!mounted) return;
+        setState(() => _isResolving = false);
+      },
+    );
   }
 
   static String _sizeLabelFor(StreamCandidate s) {
@@ -287,6 +314,110 @@ class _DownloadOptionsSheetState extends ConsumerState<_DownloadOptionsSheet> {
     return s.format.toUpperCase();
   }
 
+  static int _qualitySortRank(String quality) {
+    final q = quality.toLowerCase();
+    if (q.contains('8k') || q.contains('4320')) return 5;
+    if (q.contains('4k') || q.contains('2160')) return 4;
+    if (q.contains('1080')) return 3;
+    if (q.contains('720')) return 2;
+    if (q.contains('480')) return 1;
+    return 0;
+  }
+
+  static List<StreamCandidate> _sortTorrents(List<StreamCandidate> list) {
+    final sorted = [...list];
+    sorted.sort((a, b) {
+      final aSeeds = a.seeders ?? 0;
+      final bSeeds = b.seeders ?? 0;
+      final aTier = aSeeds >= 10 ? 2 : (aSeeds > 0 ? 1 : 0);
+      final bTier = bSeeds >= 10 ? 2 : (bSeeds > 0 ? 1 : 0);
+      if (aTier != bTier) return bTier.compareTo(aTier);
+      final qDiff = _qualitySortRank(b.quality) - _qualitySortRank(a.quality);
+      if (qDiff != 0) return qDiff;
+      return bSeeds.compareTo(aSeeds);
+    });
+    return sorted;
+  }
+
+  Future<void> _copyMagnet(String magnetUrl) async {
+    await Clipboard.setData(ClipboardData(text: magnetUrl));
+    unawaited(HapticFeedback.lightImpact());
+    if (!mounted) return;
+    PrisvaToast.show(
+      context,
+      'Magnet link copied to clipboard',
+      icon: Icons.copy_rounded,
+    );
+  }
+
+  Widget _metaPill(
+    PrisvaTokens tokens,
+    String text, {
+    Color? foreground,
+    Color? background,
+    Color? borderColor,
+    Widget? leading,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: background ?? tokens.surfaceElevated,
+        borderRadius: BorderRadius.circular(tokens.radiusPill),
+        border: Border.all(color: borderColor ?? tokens.borderHairline),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (leading != null) ...[leading, const SizedBox(width: 4)],
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: tokens.badgeMicro.copyWith(
+                color: foreground ?? tokens.textSecondary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _filterPill(
+    PrisvaTokens tokens, {
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected ? tokens.accentPrimary : tokens.surface,
+          borderRadius: BorderRadius.circular(tokens.radiusPill),
+          border: Border.all(
+            color: selected ? tokens.accentPrimary : tokens.borderHairline,
+          ),
+        ),
+        child: Text(
+          label,
+          style: tokens.badgeMicro.copyWith(
+            color: selected ? tokens.onAccent : tokens.textSecondary,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
@@ -296,10 +427,47 @@ class _DownloadOptionsSheetState extends ConsumerState<_DownloadOptionsSheet> {
         .where((s) => s.isEnabled)
         .toList();
     final downloadable = _streams.where((s) => s.isDownloadable).toList();
-    final selectedStream =
+    final allMagnets = _sortTorrents(_streams.where((s) => s.isMagnet).toList());
+
+    final availableLanguages = <String>{
+      for (final m in allMagnets) ...m.audioLanguages,
+    }.toList();
+
+    final magnetStreams = allMagnets.where((m) {
+      if (_qualityFilter != 'All') {
+        final q = _qualityFilter.toLowerCase();
+        final matchesQuality =
+            m.quality.toLowerCase().contains(q) ||
+            (q == '4k' && m.quality.toLowerCase().contains('2160'));
+        if (!matchesQuality) return false;
+      }
+      if (_languageFilter != 'All' &&
+          !m.audioLanguages.contains(_languageFilter)) {
+        return false;
+      }
+      return true;
+    }).toList();
+
+    final safeSelectedIdx =
         downloadable.isNotEmpty && _selectedIdx < downloadable.length
-        ? downloadable[_selectedIdx]
+        ? _selectedIdx
+        : 0;
+    final selectedStream = downloadable.isNotEmpty
+        ? downloadable[safeSelectedIdx]
         : null;
+    final safeMagnetIdx =
+        magnetStreams.isNotEmpty && _selectedMagnetIdx < magnetStreams.length
+        ? _selectedMagnetIdx
+        : 0;
+    final selectedMagnet = magnetStreams.isNotEmpty
+        ? magnetStreams[safeMagnetIdx]
+        : null;
+
+    final typeTag = switch (widget.item.type) {
+      MediaType.anime => 'Anime',
+      MediaType.series => 'Series',
+      _ => 'Movie',
+    };
 
     return SafeArea(
       top: false,
@@ -332,14 +500,37 @@ class _DownloadOptionsSheetState extends ConsumerState<_DownloadOptionsSheet> {
                   ),
                 ),
               ),
-              Text('Download for Offline', style: tokens.titleSection),
-              Text(
-                widget.episodeLabel != null
-                    ? '${widget.item.title} · ${widget.episodeLabel}'
-                    : widget.item.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: tokens.metaLabel.copyWith(color: tokens.textSecondary),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Downloads & Torrents', style: tokens.titleSection),
+                        const SizedBox(height: 2),
+                        Text(
+                          widget.episodeLabel != null
+                              ? '$typeTag · ${widget.item.title} · ${widget.episodeLabel}'
+                              : '$typeTag · ${widget.item.title}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: tokens.metaLabel.copyWith(
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_isResolving)
+                    SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: tokens.accentPrimary,
+                      ),
+                    ),
+                ],
               ),
               SizedBox(height: tokens.gutterMd),
               if (enabledSources.isEmpty)
@@ -352,13 +543,15 @@ class _DownloadOptionsSheetState extends ConsumerState<_DownloadOptionsSheet> {
                     border: Border.all(color: tokens.borderHairline),
                   ),
                   child: Text(
-                    'Add an enabled JSON or M3U streaming source first to save movies, episodes, or HLS streams offline.',
+                    'Add an enabled JSON, Stremio, or M3U source first to download movies, series, or anime.',
                     style: tokens.metaLabel.copyWith(
                       color: tokens.textSecondary,
                     ),
                   ),
                 )
-              else if (_isResolving)
+              else if (_isResolving &&
+                  downloadable.isEmpty &&
+                  allMagnets.isEmpty)
                 Padding(
                   padding: EdgeInsets.symmetric(vertical: tokens.gutterMd),
                   child: Row(
@@ -374,7 +567,7 @@ class _DownloadOptionsSheetState extends ConsumerState<_DownloadOptionsSheet> {
                       SizedBox(width: tokens.gutterMd),
                       Expanded(
                         child: Text(
-                          'Checking active sources for downloadable MP4, MKV, or HLS streams…',
+                          'Fetching live $typeTag download & torrent mirrors…',
                           style: tokens.metaLabel.copyWith(
                             color: tokens.textSecondary,
                           ),
@@ -383,7 +576,7 @@ class _DownloadOptionsSheetState extends ConsumerState<_DownloadOptionsSheet> {
                     ],
                   ),
                 )
-              else if (downloadable.isEmpty)
+              else if (downloadable.isEmpty && allMagnets.isEmpty)
                 Container(
                   width: double.infinity,
                   padding: EdgeInsets.all(tokens.gutterMd),
@@ -393,68 +586,351 @@ class _DownloadOptionsSheetState extends ConsumerState<_DownloadOptionsSheet> {
                     border: Border.all(color: tokens.borderHairline),
                   ),
                   child: Text(
-                    'No downloadable stream found. WebView embed pages and magnet links can only be streamed or opened externally.',
+                    'No downloadable stream found. WebView embed pages are stream-only.',
                     style: tokens.metaLabel.copyWith(
                       color: tokens.textSecondary,
                     ),
                   ),
                 )
               else ...[
-                ...List.generate(downloadable.length, (i) {
-                  final candidate = downloadable[i];
-                  final active = _selectedIdx == i;
-                  return Padding(
-                    padding: EdgeInsets.only(bottom: tokens.gutterXs),
-                    child: Material(
-                      color: active
-                          ? tokens.accentPrimary.withValues(alpha: 0.14)
-                          : tokens.surface,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(tokens.radiusCard),
-                        side: BorderSide(
-                          color: active
-                              ? tokens.accentPrimary
-                              : tokens.borderHairline,
+                if (downloadable.isNotEmpty) ...[
+                  Text(
+                    'Direct Offline Downloads',
+                    style: tokens.badgeMicro.copyWith(
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                  SizedBox(height: tokens.gutterXs),
+                  ...List.generate(downloadable.length, (i) {
+                    final candidate = downloadable[i];
+                    final active = safeSelectedIdx == i;
+                    return Padding(
+                      padding: EdgeInsets.only(bottom: tokens.gutterXs),
+                      child: Material(
+                        color: active
+                            ? tokens.accentPrimary.withValues(alpha: 0.14)
+                            : tokens.surface,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(
+                            tokens.radiusCard,
+                          ),
+                          side: BorderSide(
+                            color: active
+                                ? tokens.accentPrimary
+                                : tokens.borderHairline,
+                          ),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: ListTile(
+                          title: Text(
+                            candidate.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: tokens.titleCard,
+                          ),
+                          subtitle: Text(
+                            '${candidate.sourceName} · ${candidate.quality}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: tokens.metaLabel.copyWith(
+                              color: tokens.textSecondary,
+                            ),
+                          ),
+                          trailing: Text(
+                            _sizeLabelFor(candidate),
+                            style: tokens.badgeMicro.copyWith(
+                              color: active
+                                  ? tokens.accentPrimary
+                                  : tokens.textSecondary,
+                            ),
+                          ),
+                          onTap: () => setState(() => _selectedIdx = i),
                         ),
                       ),
-                      clipBehavior: Clip.antiAlias,
-                      child: ListTile(
-                        title: Text(
-                          candidate.label,
+                    );
+                  }),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      'Include Subtitle Tracks',
+                      style: tokens.titleCard,
+                    ),
+                    value: _includeSubtitles,
+                    onChanged: (v) => setState(() => _includeSubtitles = v),
+                  ),
+                ],
+                if (allMagnets.isNotEmpty) ...[
+                  if (downloadable.isNotEmpty) SizedBox(height: tokens.gutterSm),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Torrent Downloads (${magnetStreams.length})',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: tokens.titleCard,
-                        ),
-                        subtitle: Text(
-                          '${candidate.sourceName} · ${candidate.quality}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: tokens.metaLabel.copyWith(
+                          style: tokens.badgeMicro.copyWith(
                             color: tokens.textSecondary,
                           ),
                         ),
-                        trailing: Text(
-                          _sizeLabelFor(candidate),
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          'Opens External Torrent App',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: tokens.badgeMicro.copyWith(
-                            color: active
-                                ? tokens.accentPrimary
-                                : tokens.textSecondary,
+                            color: tokens.textMuted,
                           ),
                         ),
-                        onTap: () => setState(() => _selectedIdx = i),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: tokens.gutterXs),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final q in const ['All', '4K', '1080p', '720p'])
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: _filterPill(
+                              tokens,
+                              label: q,
+                              selected: _qualityFilter == q,
+                              onTap: () => setState(() {
+                                _qualityFilter = q;
+                                _selectedMagnetIdx = 0;
+                              }),
+                            ),
+                          ),
+                        if (availableLanguages.isNotEmpty) ...[
+                          Container(
+                            width: 1,
+                            height: 18,
+                            margin: const EdgeInsets.symmetric(horizontal: 6),
+                            color: tokens.borderHairline,
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: _filterPill(
+                              tokens,
+                              label: 'All Lang',
+                              selected: _languageFilter == 'All',
+                              onTap: () => setState(() {
+                                _languageFilter = 'All';
+                                _selectedMagnetIdx = 0;
+                              }),
+                            ),
+                          ),
+                          for (final lang in availableLanguages)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: _filterPill(
+                                tokens,
+                                label: lang,
+                                selected: _languageFilter == lang,
+                                onTap: () => setState(() {
+                                  _languageFilter = lang;
+                                  _selectedMagnetIdx = 0;
+                                }),
+                              ),
+                            ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  SizedBox(height: tokens.gutterSm),
+                  if (magnetStreams.isEmpty)
+                    Container(
+                      width: double.infinity,
+                      padding: EdgeInsets.all(tokens.gutterMd),
+                      decoration: BoxDecoration(
+                        color: tokens.surface,
+                        borderRadius: BorderRadius.circular(tokens.radiusCard),
+                        border: Border.all(color: tokens.borderHairline),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'No torrent mirrors match $_qualityFilter${_languageFilter == 'All' ? '' : ' · $_languageFilter'}.',
+                              style: tokens.metaLabel.copyWith(
+                                color: tokens.textSecondary,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => setState(() {
+                              _qualityFilter = 'All';
+                              _languageFilter = 'All';
+                              _selectedMagnetIdx = 0;
+                            }),
+                            child: const Text('Reset'),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 300),
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: magnetStreams.length,
+                        itemBuilder: (context, i) {
+                          final candidate = magnetStreams[i];
+                          final active =
+                              downloadable.isEmpty && safeMagnetIdx == i;
+                          final seeds = candidate.seeders;
+                          final seedColor = seeds == null || seeds == 0
+                              ? tokens.textMuted
+                              : (seeds >= 10
+                                    ? tokens.success
+                                    : tokens.warning);
+                          final providerText =
+                              candidate.providerName?.isNotEmpty == true
+                              ? candidate.providerName!
+                              : candidate.sourceName;
+
+                          return Padding(
+                            padding: EdgeInsets.only(bottom: tokens.gutterXs),
+                            child: Material(
+                              color: active
+                                  ? tokens.accentPrimary.withValues(alpha: 0.14)
+                                  : tokens.surface,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(
+                                  tokens.radiusCard,
+                                ),
+                                side: BorderSide(
+                                  color: active
+                                      ? tokens.accentPrimary
+                                      : tokens.borderHairline,
+                                ),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: InkWell(
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  if (downloadable.isEmpty) {
+                                    setState(() => _selectedMagnetIdx = i);
+                                  } else {
+                                    LocalPlayerLauncher.openMagnetIntent(
+                                      context,
+                                      candidate.url,
+                                    );
+                                  }
+                                },
+                                child: Padding(
+                                  padding: EdgeInsets.all(tokens.gutterSm),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              candidate.label,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: tokens.titleCard,
+                                            ),
+                                          ),
+                                          IconButton(
+                                            tooltip: 'Copy Magnet Link',
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            padding: EdgeInsets.zero,
+                                            constraints: const BoxConstraints(
+                                              minWidth: 32,
+                                              minHeight: 32,
+                                            ),
+                                            icon: Icon(
+                                              Icons.copy_rounded,
+                                              size: 16,
+                                              color: tokens.textSecondary,
+                                            ),
+                                            onPressed: () =>
+                                                _copyMagnet(candidate.url),
+                                          ),
+                                          IconButton(
+                                            tooltip: 'Open in Torrent App',
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            padding: EdgeInsets.zero,
+                                            constraints: const BoxConstraints(
+                                              minWidth: 32,
+                                              minHeight: 32,
+                                            ),
+                                            icon: Icon(
+                                              Icons.open_in_new_rounded,
+                                              size: 17,
+                                              color: tokens.accentPrimary,
+                                            ),
+                                            onPressed: () =>
+                                                LocalPlayerLauncher
+                                                    .openMagnetIntent(
+                                                      context,
+                                                      candidate.url,
+                                                    ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 4,
+                                        children: [
+                                          _metaPill(
+                                            tokens,
+                                            candidate.quality,
+                                            foreground: tokens.accentPrimary,
+                                            borderColor: tokens.accentPrimary
+                                                .withValues(alpha: 0.45),
+                                          ),
+                                          _metaPill(
+                                            tokens,
+                                            _sizeLabelFor(candidate),
+                                          ),
+                                          _metaPill(tokens, providerText),
+                                          if (seeds != null)
+                                            _metaPill(
+                                              tokens,
+                                              '$seeds seeds',
+                                              foreground: seedColor,
+                                              leading: Container(
+                                                width: 6,
+                                                height: 6,
+                                                decoration: BoxDecoration(
+                                                  shape: BoxShape.circle,
+                                                  color: seedColor,
+                                                ),
+                                              ),
+                                            ),
+                                          if (candidate
+                                              .audioLanguages
+                                              .isNotEmpty)
+                                            _metaPill(
+                                              tokens,
+                                              candidate.audioLanguages.join(
+                                                ' · ',
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
                       ),
                     ),
-                  );
-                }),
-                SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    'Include Subtitle Tracks',
-                    style: tokens.titleCard,
-                  ),
-                  value: _includeSubtitles,
-                  onChanged: (v) => setState(() => _includeSubtitles = v),
-                ),
+                ],
               ],
               SizedBox(height: tokens.gutterMd),
               SizedBox(
@@ -469,55 +945,82 @@ class _DownloadOptionsSheetState extends ConsumerState<_DownloadOptionsSheet> {
                           context.push('/settings/sources');
                         },
                       )
-                    : (downloadable.isEmpty
-                          ? GlassPillButton(
-                              label: _isResolving
-                                  ? 'Checking Sources…'
-                                  : 'Close',
-                              isPrimary: false,
-                              onTap: () => Navigator.of(context).pop(),
+                    : (downloadable.isEmpty && selectedMagnet != null
+                          ? Row(
+                              children: [
+                                Expanded(
+                                  child: GlassPillButton(
+                                    label: 'Open Torrent App ↗',
+                                    icon: Icons.open_in_new_rounded,
+                                    isPrimary: true,
+                                    onTap: () =>
+                                        LocalPlayerLauncher.openMagnetIntent(
+                                          context,
+                                          selectedMagnet.url,
+                                        ),
+                                  ),
+                                ),
+                                SizedBox(width: tokens.gutterSm),
+                                GlassCircleButton(
+                                  size: 46,
+                                  icon: Icons.copy_rounded,
+                                  semanticLabel: 'Copy Magnet',
+                                  onTap: () => _copyMagnet(selectedMagnet.url),
+                                ),
+                              ],
                             )
-                          : GlassPillButton(
-                              label: _isEnqueuing
-                                  ? 'Starting Download…'
-                                  : 'Download Offline (${selectedStream != null ? _sizeLabelFor(selectedStream) : ''})',
-                              icon: Icons.download_rounded,
-                              isPrimary: true,
-                              onTap: () async {
-                                if (_isEnqueuing || selectedStream == null) {
-                                  return;
-                                }
-                                setState(() => _isEnqueuing = true);
-                                await ref
-                                    .read(prisvaPermissionServiceProvider)
-                                    .ensurePermission(
-                                      context,
-                                      PrisvaPermissionScope.notifications,
-                                      optionalFeature: true,
-                                    );
-                                ref.invalidate(permissionsStatusProvider);
-                                final result = await ref
-                                    .read(offlineControllerProvider.notifier)
-                                    .enqueueStreamDownload(
-                                      item: widget.item,
-                                      stream: selectedStream,
-                                      includeSubtitles: _includeSubtitles,
-                                      episodeLabel: widget.episodeLabel,
-                                    );
-                                if (!context.mounted) return;
-                                Navigator.of(context).pop();
-                                PrisvaToast.show(
-                                  context,
-                                  result.ok
-                                      ? 'Downloading ${widget.item.title} offline'
-                                      : (result.errorMessage ??
-                                            'Download unavailable for this mirror'),
-                                  icon: result.ok
-                                      ? Icons.download_done_rounded
-                                      : Icons.info_outline_rounded,
-                                );
-                              },
-                            )),
+                          : (downloadable.isEmpty
+                                ? GlassPillButton(
+                                    label: _isResolving
+                                        ? 'Checking Sources…'
+                                        : 'Close',
+                                    isPrimary: false,
+                                    onTap: () => Navigator.of(context).pop(),
+                                  )
+                                : GlassPillButton(
+                                    label: _isEnqueuing
+                                        ? 'Starting Download…'
+                                        : 'Download Offline (${selectedStream != null ? _sizeLabelFor(selectedStream) : ''})',
+                                    icon: Icons.download_rounded,
+                                    isPrimary: true,
+                                    onTap: () async {
+                                      if (_isEnqueuing ||
+                                          selectedStream == null) {
+                                        return;
+                                      }
+                                      setState(() => _isEnqueuing = true);
+                                      await ref
+                                          .read(prisvaPermissionServiceProvider)
+                                          .ensurePermission(
+                                            context,
+                                            PrisvaPermissionScope.notifications,
+                                            optionalFeature: true,
+                                          );
+                                      ref.invalidate(permissionsStatusProvider);
+                                      final result = await ref
+                                          .read(
+                                            offlineControllerProvider.notifier,
+                                          )
+                                          .enqueueStreamDownload(
+                                            item: widget.item,
+                                            stream: selectedStream,
+                                            includeSubtitles: _includeSubtitles,
+                                            episodeLabel: widget.episodeLabel,
+                                          );
+                                      if (!context.mounted) return;
+                                      Navigator.of(context).pop();
+                                      PrisvaToast.show(
+                                        context,
+                                        result.ok
+                                            ? 'Downloading ${widget.item.title} offline'
+                                            : (result.errorMessage ??
+                                                  'Download unavailable for this mirror'),
+                                        icon: result.ok
+                                            ? Icons.download_done_rounded
+                                            : Icons.info_outline_rounded,
+                                      );
+                                    },
+                                  ))),
               ),
             ],
           ),
@@ -580,7 +1083,7 @@ Future<void> showStreamPickerSheet(
                   style: tokens.metaLabel.copyWith(color: tokens.textSecondary),
                 ),
                 SizedBox(height: tokens.gutterMd),
-                if (bundle.streams.isEmpty)
+                if (bundle.streams.where((s) => !s.isMagnet).isEmpty)
                   Container(
                     width: double.infinity,
                     padding: EdgeInsets.all(tokens.gutterLg),
@@ -592,7 +1095,9 @@ Future<void> showStreamPickerSheet(
                     child: Column(
                       children: [
                         Text(
-                          'Prisva has zero built-in piracy/demo streams. Add your own JSON, JS, or M3U source to stream directly.',
+                          bundle.streams.any((s) => s.isMagnet)
+                              ? 'No streaming mirror found, but torrent download mirrors are available.'
+                              : 'Prisva has zero built-in piracy/demo streams. Add your own JSON, JS, or M3U source to stream directly.',
                           textAlign: TextAlign.center,
                           style: tokens.metaLabel.copyWith(
                             color: tokens.textSecondary,
@@ -600,20 +1105,32 @@ Future<void> showStreamPickerSheet(
                         ),
                         SizedBox(height: tokens.gutterMd),
                         GlassPillButton(
-                          label: 'Open Sources Manager',
-                          icon: Icons.extension_outlined,
+                          label: bundle.streams.any((s) => s.isMagnet)
+                              ? 'Open Torrent Downloads'
+                              : 'Open Sources Manager',
+                          icon: bundle.streams.any((s) => s.isMagnet)
+                              ? Icons.download_rounded
+                              : Icons.extension_outlined,
                           isPrimary: true,
                           onTap: () {
                             Navigator.of(ctx).pop();
-                            context.push('/settings/sources');
+                            if (bundle.streams.any((s) => s.isMagnet)) {
+                              showDownloadOptionsSheet(
+                                context,
+                                item: bundle.item,
+                                streams: bundle.streams,
+                              );
+                            } else {
+                              context.push('/settings/sources');
+                            }
                           },
                         ),
                       ],
                     ),
                   )
-                else
-                  ...bundle.streams.map(
-                    (stream) => Padding(
+                else ...[
+                  for (final stream in bundle.streams.where((s) => !s.isMagnet))
+                    Padding(
                       padding: EdgeInsets.only(bottom: tokens.gutterSm),
                       child: Material(
                         color: tokens.surface,
@@ -625,9 +1142,14 @@ Future<void> showStreamPickerSheet(
                         ),
                         clipBehavior: Clip.antiAlias,
                         child: ListTile(
-                          title: Text(stream.label, style: tokens.titleCard),
+                          title: Text(
+                            stream.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: tokens.titleCard,
+                          ),
                           subtitle: Text(
-                            '${stream.sourceName} · ${stream.format} · ${stream.latencyMs}ms',
+                            '${stream.sourceName} · ${stream.format.toUpperCase()} · ${stream.latencyMs}ms',
                             style: tokens.metaLabel.copyWith(
                               color: tokens.textSecondary,
                             ),
@@ -643,9 +1165,9 @@ Future<void> showStreamPickerSheet(
                         ),
                       ),
                     ),
-                  ),
+                ],
                 SizedBox(height: tokens.gutterSm),
-                if (bundle.streams.isNotEmpty)
+                if (bundle.streams.any((s) => !s.isMagnet))
                   Center(
                     child: TextButton.icon(
                       icon: Icon(
@@ -660,8 +1182,11 @@ Future<void> showStreamPickerSheet(
                         ),
                       ),
                       onPressed: () {
+                        final firstPlayable = bundle.streams
+                            .where((s) => !s.isMagnet)
+                            .first;
                         final uri = PrisvaSecurityGuard.validateMediaUri(
-                          bundle.streams.first.url,
+                          firstPlayable.url,
                           allowHttpStream: true,
                         );
                         Navigator.of(ctx).pop();

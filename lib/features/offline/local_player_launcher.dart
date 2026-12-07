@@ -212,8 +212,16 @@ class LocalPlayerLauncher {
 
     if (!launched && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('No torrent app installed — try Flud or LibreTorrent.'),
+        SnackBar(
+          content: const Text(
+            'No torrent app installed — try Flud or LibreTorrent.',
+          ),
+          action: SnackBarAction(
+            label: 'Copy Magnet',
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: safeMagnet.toString()));
+            },
+          ),
         ),
       );
     }

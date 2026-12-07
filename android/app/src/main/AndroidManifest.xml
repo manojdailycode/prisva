@@ -63,6 +63,10 @@
             <action android:name="android.intent.action.VIEW"/>
             <data android:mimeType="video/*"/>
         </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="magnet"/>
+        </intent>
         <package android:name="org.videolan.vlc" />
         <package android:name="com.mxtech.videoplayer.ad" />
         <package android:name="com.mxtech.videoplayer.pro" />

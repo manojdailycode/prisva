@@ -230,7 +230,6 @@ class _PlayerSidePanelState extends ConsumerState<PlayerSidePanel> {
           s.label.toLowerCase().contains(q);
     }).toList();
     final playableStreams = filtered.where((s) => !s.isMagnet).toList();
-    final magnetStreams = filtered.where((s) => s.isMagnet).toList();
     final targetStream =
         widget.activeStream ??
         (playableStreams.isNotEmpty
@@ -367,56 +366,6 @@ class _PlayerSidePanelState extends ConsumerState<PlayerSidePanel> {
               ),
             );
           }),
-          if (magnetStreams.isNotEmpty) ...[
-            SizedBox(height: tokens.gutterXs),
-            Text(
-              'External Torrent Mirrors',
-              style: tokens.badgeMicro.copyWith(
-                color: tokens.heroTextSecondary,
-              ),
-            ),
-            SizedBox(height: tokens.gutterXs),
-            ...magnetStreams.map(
-              (m) => Padding(
-                padding: EdgeInsets.only(bottom: tokens.gutterXs),
-                child: Material(
-                  color: tokens.surface,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(tokens.radiusCard),
-                    side: BorderSide(color: tokens.borderHairline),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: ListTile(
-                    dense: true,
-                    title: Text(
-                      m.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: tokens.titleCard.copyWith(
-                        color: tokens.heroTextPrimary,
-                      ),
-                    ),
-                    subtitle: Text(
-                      'MAGNET · ${m.sourceName}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: tokens.badgeMicro.copyWith(
-                        color: tokens.heroTextSecondary,
-                      ),
-                    ),
-                    trailing: Text(
-                      'Open in Torrent App ↗',
-                      style: tokens.badgeMicro.copyWith(
-                        color: tokens.accentPrimary,
-                      ),
-                    ),
-                    onTap: () =>
-                        LocalPlayerLauncher.openMagnetIntent(context, m.url),
-                  ),
-                ),
-              ),
-            ),
-          ],
         ],
         SizedBox(height: tokens.gutterSm),
         Row(

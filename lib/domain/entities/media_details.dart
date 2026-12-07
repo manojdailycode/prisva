@@ -252,6 +252,8 @@ class StreamCandidate {
     this.isMagnet = false,
     this.sizeBytes,
     this.audioLanguages = const [],
+    this.seeders,
+    this.providerName,
     this.priorityScore = 0,
     this.sourceIndex = 0,
   });
@@ -270,6 +272,8 @@ class StreamCandidate {
   final bool isMagnet;
   final int? sizeBytes;
   final List<String> audioLanguages;
+  final int? seeders;
+  final String? providerName;
   final int priorityScore;
   final int sourceIndex;
 
@@ -298,6 +302,8 @@ class StreamCandidate {
       isMagnet: isMagnet,
       sizeBytes: sizeBytes,
       audioLanguages: audioLanguages,
+      seeders: seeders,
+      providerName: providerName,
       priorityScore: priorityScore ?? this.priorityScore,
       sourceIndex: sourceIndex ?? this.sourceIndex,
     );

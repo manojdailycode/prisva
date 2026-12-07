@@ -462,11 +462,25 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
           size: 46,
           icon: Icons.download_outlined,
           semanticLabel: 'Download',
-          onTap: () => showDownloadOptionsSheet(
-            context,
-            item: item,
-            streams: bundle.streams,
-          ),
+          onTap: () {
+            final firstEp = bundle.episodes.isNotEmpty
+                ? bundle.episodes.first
+                : null;
+            final epLabel = item.type == MediaType.movie
+                ? null
+                : (item.type == MediaType.series
+                      ? 'S${firstEp?.seasonNumber ?? 1} · E${firstEp?.episodeNumber ?? 1}'
+                      : 'Ep ${firstEp?.episodeNumber ?? 1} (${_isDubSelected ? "DUB" : "SUB"})');
+            showDownloadOptionsSheet(
+              context,
+              item: item,
+              streams: bundle.streams,
+              episodeLabel: epLabel,
+              seasonNumber: firstEp?.seasonNumber ?? 1,
+              episodeNumber: firstEp?.episodeNumber ?? 1,
+              isDub: _isDubSelected,
+            );
+          },
         ),
       ],
     );

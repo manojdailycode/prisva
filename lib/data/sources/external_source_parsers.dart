@@ -86,7 +86,7 @@ List<StreamCandidate> _parseJsonStreamsPayload({
                       ),
                   maxLength: 16,
                 ).toLowerCase());
-    final audioLanguages = (entry['audioLanguages'] is List)
+    final parsedEntryLangs = (entry['audioLanguages'] is List)
         ? (entry['audioLanguages'] as List)
               .map(
                 (e) => PrisvaSecurityGuard.sanitizeText(
@@ -97,6 +97,23 @@ List<StreamCandidate> _parseJsonStreamsPayload({
               .where((s) => s.isNotEmpty)
               .toList()
         : const <String>[];
+    final audioLanguages = parsedEntryLangs.isNotEmpty
+        ? parsedEntryLangs
+        : _extractLanguagesFromMeta(
+            '${entry['title'] ?? ''} ${entry['description'] ?? ''} ${entry['name'] ?? ''}',
+          );
+    final rawSeeders = entry['seeders'];
+    final seeders = rawSeeders is num
+        ? rawSeeders.toInt()
+        : _extractSeedersFromMeta(
+            '${entry['title'] ?? ''} ${entry['description'] ?? ''}',
+          );
+    final rawProvider = entry['provider']?.toString().trim() ?? '';
+    final providerName = rawProvider.isNotEmpty
+        ? PrisvaSecurityGuard.sanitizeText(rawProvider, maxLength: 32)
+        : _extractProviderFromMeta(
+            '${entry['title'] ?? ''} ${entry['description'] ?? ''}',
+          );
     final rawSize = entry['sizeBytes'] ?? hints['videoSize'];
     final sizeBytes = rawSize is num ? rawSize.toInt() : null;
     final canDownload =
@@ -169,10 +186,63 @@ List<StreamCandidate> _parseJsonStreamsPayload({
         isMagnet: magnetUri != null,
         sizeBytes: sizeBytes,
         audioLanguages: audioLanguages,
+        seeders: seeders,
+        providerName: providerName,
       ),
     );
   }
   return results;
+}
+
+int? _extractSeedersFromMeta(String text) {
+  final match = RegExp(r'👤\s*(\d+)').firstMatch(text);
+  return match != null ? int.tryParse(match.group(1)!) : null;
+}
+
+String? _extractProviderFromMeta(String text) {
+  final match = RegExp(r'⚙️\s*([^\r\n]+)').firstMatch(text);
+  if (match == null) return null;
+  final clean = PrisvaSecurityGuard.sanitizeText(match.group(1)!, maxLength: 32);
+  return clean.isEmpty ? null : clean;
+}
+
+List<String> _extractLanguagesFromMeta(String text) {
+  if (text.isEmpty) return const [];
+  final out = <String>[];
+  void add(String code) {
+    if (!out.contains(code)) out.add(code);
+  }
+
+  const flagMap = <String, String>{
+    '🇬🇧': 'EN',
+    '🇺🇸': 'EN',
+    '🇮🇳': 'HI',
+    '🇯🇵': 'JP',
+    '🇫🇷': 'FR',
+    '🇪🇸': 'ES',
+    '🇲🇽': 'ES',
+    '🇵🇹': 'PT',
+    '🇧🇷': 'PT',
+    '🇮🇹': 'IT',
+    '🇷🇺': 'RU',
+    '🇵🇱': 'PL',
+    '🇩🇪': 'DE',
+    '🇰🇷': 'KO',
+    '🇨🇳': 'ZH',
+  };
+  for (final e in flagMap.entries) {
+    if (text.contains(e.key)) add(e.value);
+  }
+  final lower = text.toLowerCase();
+  if (lower.contains('dual audio')) {
+    add('Dual Audio');
+  } else if (lower.contains('multi audio')) {
+    add('Multi');
+  }
+  if (RegExp(r'\bhindi\b', caseSensitive: false).hasMatch(lower)) {
+    add('HI');
+  }
+  return out;
 }
 
 List<StreamCandidate> _parseM3uPlaylistText({

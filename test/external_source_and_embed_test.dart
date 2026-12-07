@@ -544,7 +544,7 @@ function getStreams(ctx) { return []; }
   );
 
   testWidgets(
-    'AdaptivePlayerScreen auto-failovers when stream 1 errors and PS2 shows Open in Torrent App for magnet links',
+    'AdaptivePlayerScreen auto-failovers when stream 1 errors and PS2 hides download-only magnet links',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
@@ -636,7 +636,9 @@ function getStreams(ctx) { return []; }
 
       await tester.tap(find.byIcon(Icons.dns_outlined));
       await tester.pumpAndSettle();
-      expect(find.text('Open in Torrent App ↗'), findsOneWidget);
+      expect(find.text('Backup Mirror 1080p'), findsOneWidget);
+      expect(find.text('4K Remux'), findsNothing);
+      expect(find.text('Open in Torrent App ↗'), findsNothing);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();

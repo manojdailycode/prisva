@@ -347,4 +347,97 @@ void main() {
       await tester.pumpAndSettle();
     },
   );
+
+  testWidgets(
+    'showDownloadOptionsSheet renders Torrent Downloads with filters, metadata pills, and Copy Magnet at 320px',
+    (tester) async {
+      SharedPreferences.setMockInitialValues(const {
+        'prisva_user_sources_v1':
+            '[{"id":"gw-1","name":"Gateway","url":"https://gw.example.invalid/manifest.json","kind":"json","isEnabled":true}]',
+      });
+      final prefs = await SharedPreferences.getInstance();
+      const torrent1080 = StreamCandidate(
+        id: 'mag-1080',
+        sourceName: 'Gateway',
+        label: 'Attack on Titan S01E01 1080p Dual Audio',
+        url: 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567',
+        quality: '1080p',
+        format: 'magnet',
+        latencyMs: 20,
+        canDownload: false,
+        isMagnet: true,
+        sizeBytes: 340000000,
+        audioLanguages: ['JP', 'Dual Audio'],
+        seeders: 467,
+        providerName: 'NyaaSi',
+      );
+      const torrent4k = StreamCandidate(
+        id: 'mag-4k',
+        sourceName: 'Gateway',
+        label: 'Attack on Titan S01E01 2160p HDR',
+        url: 'magnet:?xt=urn:btih:abcdef0123456789abcdef0123456789abcdef01',
+        quality: '4K HDR',
+        format: 'magnet',
+        latencyMs: 25,
+        canDownload: false,
+        isMagnet: true,
+        sizeBytes: 1500000000,
+        audioLanguages: ['EN'],
+        seeders: 42,
+        providerName: 'AnimeTosho',
+      );
+
+      await tester.binding.setSurfaceSize(const Size(320, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          child: MaterialApp(
+            theme: PrisvaTokens.resolve(
+              brightness: Brightness.dark,
+              mood: PrisvaMood.platinum,
+            ).toThemeData(),
+            home: Scaffold(
+              body: Consumer(
+                builder: (context, ref, _) {
+                  ref.watch(sourcesControllerProvider);
+                  return Center(
+                    child: ElevatedButton(
+                      onPressed: () => showDownloadOptionsSheet(
+                        context,
+                        item: sampleMovie,
+                        streams: const [torrent1080, torrent4k],
+                      ),
+                      child: const Text('Open Torrents'),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Open Torrents'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Torrent Downloads (2)'), findsOneWidget);
+      expect(find.text('NyaaSi'), findsOneWidget);
+      expect(find.text('467 seeds'), findsOneWidget);
+      expect(find.text('JP · Dual Audio'), findsOneWidget);
+      expect(find.text('Open Torrent App ↗'), findsOneWidget);
+
+      await tester.tap(find.text('1080p').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Torrent Downloads (1)'), findsOneWidget);
+      expect(find.text('NyaaSi'), findsOneWidget);
+      expect(find.text('AnimeTosho'), findsNothing);
+
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
 }
