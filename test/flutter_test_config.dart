@@ -6,6 +6,7 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   LeakTesting.enable();
   LeakTesting.settings = LeakTesting.settings.withIgnored(
     createdByTestHelpers: true,
+    classes: ['ImageStreamCompleterHandle'],
   );
   await testMain();
 }

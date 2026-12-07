@@ -216,6 +216,11 @@ void main() {
       await tester.tap(find.text('Validate & Add Source'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Blocked'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
     },
   );
 
@@ -268,6 +273,10 @@ void main() {
         expect(find.text('Collection unavailable'), findsOneWidget);
       }
       tester.view.reset();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
     },
   );
 }

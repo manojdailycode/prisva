@@ -120,6 +120,10 @@ void main() {
           await pumpWithScale(const SignInScreen());
           await pumpWithScale(const MetadataKeysScreen());
           await pumpWithScale(const BrowseCatalogScreen(category: 'movies'));
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+          PaintingBinding.instance.imageCache.clear();
+          PaintingBinding.instance.imageCache.clearLiveImages();
         },
       );
     }
