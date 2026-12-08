@@ -128,8 +128,8 @@ class _AddSourceSheetState extends ConsumerState<_AddSourceSheet> {
                 controller: _nameController,
                 style: tokens.bodyPrimary,
                 decoration: const InputDecoration(
-                  labelText: 'Source Name',
-                  hintText: 'My Cinema JSON',
+                  labelText: 'Source Name (Optional)',
+                  hintText: 'Auto-detected from manifest.json',
                 ),
               ),
               SizedBox(height: tokens.gutterSm),
@@ -651,19 +651,49 @@ class SourcesSettingsScreen extends ConsumerWidget {
                           ),
                           child: Column(
                             children: [
-                              SwitchListTile.adaptive(
+                              ListTile(
                                 title: Text(src.name, style: tokens.titleCard),
                                 subtitle: Text(
-                                  '${src.kind.name.toUpperCase()} · ${src.isOnline ? 'Configured${src.latencyMs > 0 ? ' · ${src.latencyMs}ms' : ''}' : 'Offline'}',
+                                  () {
+                                    final purposes = <String>[
+                                      if (src.enableStreaming) 'Stream',
+                                      if (src.enableDirectDownload) 'Download',
+                                      if (src.enableTorrents) 'Torrent',
+                                    ];
+                                    final status = src.isOnline
+                                        ? 'Online${src.latencyMs > 0 ? ' · ${src.latencyMs}ms' : ''}'
+                                        : 'Offline';
+                                    final purposeLabel = purposes.isEmpty
+                                        ? 'Muted'
+                                        : purposes.join(' · ');
+                                    return '${src.kind.name.toUpperCase()} · $status · $purposeLabel';
+                                  }(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: tokens.metaLabel.copyWith(
                                     color: src.isOnline
                                         ? tokens.success
                                         : tokens.textSecondary,
                                   ),
                                 ),
-                                value: src.isEnabled,
-                                onChanged: (v) =>
-                                    sourceController.toggleSource(src.id, v),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Switch.adaptive(
+                                      value: src.isEnabled,
+                                      onChanged: (v) => sourceController
+                                          .toggleSource(src.id, v),
+                                    ),
+                                    Icon(
+                                      Icons.chevron_right_rounded,
+                                      color: tokens.textSecondary,
+                                    ),
+                                  ],
+                                ),
+                                onTap: () =>
+                                    context.push('/settings/sources/${src.id}'),
+                                onLongPress: () =>
+                                    context.push('/settings/sources/${src.id}'),
                               ),
                               Divider(height: 1, color: tokens.borderHairline),
                             ],

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:prisva_app/core/config/feature_flags.dart';
@@ -30,3 +31,4 @@ part 'widgets/player_subtitles_settings_screen.dart';
 part 'widgets/metadata_keys_screen.dart';
 part 'widgets/privacy_storage_screen.dart';
 part 'widgets/manage_all_sources_screen.dart';
+part 'widgets/source_detail_inspector_screen.dart';

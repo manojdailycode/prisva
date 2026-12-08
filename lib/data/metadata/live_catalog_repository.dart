@@ -179,6 +179,7 @@ final mediaDetailProvider = FutureProvider.family<MediaDetailBundle, String>((
     return MediaDetailBundle(
       item: unavailableItem,
       streams: resolvedStreams,
+      metadataUnavailable: true,
       techSummary: resolvedStreams.isNotEmpty
           ? '${unavailableItem.qualityBadge} · ${resolvedStreams.length} Stream Mirror(s)'
           : (enabledSources.isEmpty

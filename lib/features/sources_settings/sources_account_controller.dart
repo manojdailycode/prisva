@@ -161,6 +161,19 @@ class SourcesController extends Notifier<List<SourcePluginConfig>> {
           final updatedAtMs = rawUpdated is num
               ? rawUpdated.toInt()
               : (rawUpdated is String ? int.tryParse(rawUpdated) ?? 0 : 0);
+          final rawCatalog = m['discoveredCatalog'];
+          final discoveredCatalog = rawCatalog is Map
+              ? SourceManifestCatalog.fromJson(
+                  Map<String, dynamic>.from(rawCatalog),
+                )
+              : null;
+          List<String> strList(dynamic rawVal, List<String> fallback) {
+            if (rawVal is List) {
+              return rawVal.map((e) => e.toString()).toList();
+            }
+            return fallback;
+          }
+
           out.add(
             SourcePluginConfig(
               id: id,
@@ -173,6 +186,24 @@ class SourcesController extends Notifier<List<SourcePluginConfig>> {
               isEnabled: m['isEnabled'] is bool ? m['isEnabled'] as bool : true,
               isOnline: m['isOnline'] is bool ? m['isOnline'] as bool : true,
               latencyMs: latencyMs,
+              types: strList(m['types'], const ['movie', 'series', 'anime']),
+              enabledTypes: strList(m['enabledTypes'], const [
+                'movie',
+                'series',
+                'anime',
+              ]),
+              enableStreaming: m['enableStreaming'] is bool
+                  ? m['enableStreaming'] as bool
+                  : true,
+              enableDirectDownload: m['enableDirectDownload'] is bool
+                  ? m['enableDirectDownload'] as bool
+                  : true,
+              enableTorrents: m['enableTorrents'] is bool
+                  ? m['enableTorrents'] as bool
+                  : true,
+              disabledSubSources: strList(m['disabledSubSources'], const []),
+              disabledProviders: strList(m['disabledProviders'], const []),
+              discoveredCatalog: discoveredCatalog,
               allowLocalNetwork: m['allowLocalNetwork'] is bool
                   ? m['allowLocalNetwork'] as bool
                   : false,
@@ -206,6 +237,15 @@ class SourcesController extends Notifier<List<SourcePluginConfig>> {
                     'isEnabled': s.isEnabled,
                     'isOnline': s.isOnline,
                     'latencyMs': s.latencyMs,
+                    'types': s.types,
+                    'enabledTypes': s.enabledTypes,
+                    'enableStreaming': s.enableStreaming,
+                    'enableDirectDownload': s.enableDirectDownload,
+                    'enableTorrents': s.enableTorrents,
+                    'disabledSubSources': s.disabledSubSources,
+                    'disabledProviders': s.disabledProviders,
+                    if (s.discoveredCatalog != null)
+                      'discoveredCatalog': s.discoveredCatalog!.toJson(),
                     'allowLocalNetwork': s.allowLocalNetwork,
                     'updatedAtMs': s.updatedAtMs,
                   },
@@ -291,6 +331,138 @@ class SourcesController extends Notifier<List<SourcePluginConfig>> {
     return ref.read(externalSourceResolverProvider).cooldownRemaining(sourceId);
   }
 
+  static List<String> _seedDefaultDisabledProviders(
+    SourceManifestCatalog? catalog,
+  ) {
+    if (catalog == null) return const [];
+    final disabled = <String>{};
+    for (final indexer in catalog.torrent) {
+      for (final list in indexer.providersByType.values) {
+        for (final p in list) {
+          if (!p.defaultEnabled) disabled.add(p.id.toLowerCase());
+        }
+      }
+    }
+    return disabled.toList();
+  }
+
+  void _updateSource(
+    String id,
+    SourcePluginConfig Function(SourcePluginConfig) transform,
+  ) {
+    final next = state
+        .map((s) => s.id == id ? transform(s) : s)
+        .toList();
+    state = next;
+    _persist(next);
+    final updated = next.where((s) => s.id == id).firstOrNull;
+    if (updated != null && _shouldCloudSyncSources()) {
+      unawaited(ref.read(firebaseSyncServiceProvider).upsertSource(updated));
+    }
+  }
+
+  void toggleSourceCategory(String sourceId, String mediaType, bool enabled) {
+    final key = mediaType.toLowerCase();
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    _updateSource(sourceId, (s) {
+      final nextTypes = Set<String>.from(s.enabledTypes);
+      if (enabled) {
+        nextTypes.add(key);
+      } else {
+        nextTypes.remove(key);
+      }
+      return s.copyWith(enabledTypes: nextTypes.toList(), updatedAtMs: nowMs);
+    });
+  }
+
+  void toggleSourcePurpose(
+    String sourceId, {
+    bool? streaming,
+    bool? directDownload,
+    bool? torrents,
+  }) {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    _updateSource(
+      sourceId,
+      (s) => s.copyWith(
+        enableStreaming: streaming ?? s.enableStreaming,
+        enableDirectDownload: directDownload ?? s.enableDirectDownload,
+        enableTorrents: torrents ?? s.enableTorrents,
+        updatedAtMs: nowMs,
+      ),
+    );
+  }
+
+  void toggleSubSource(String sourceId, String subSourceId, bool enabled) {
+    final key = subSourceId.toLowerCase();
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    _updateSource(sourceId, (s) {
+      final disabled = Set<String>.from(s.disabledSubSources);
+      if (enabled) {
+        disabled.remove(key);
+      } else {
+        disabled.add(key);
+      }
+      return s.copyWith(
+        disabledSubSources: disabled.toList(),
+        updatedAtMs: nowMs,
+      );
+    });
+  }
+
+  void toggleProvider(String sourceId, String providerId, bool enabled) {
+    final key = providerId.toLowerCase();
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    _updateSource(sourceId, (s) {
+      final disabled = Set<String>.from(s.disabledProviders);
+      if (enabled) {
+        disabled.remove(key);
+      } else {
+        disabled.add(key);
+      }
+      return s.copyWith(
+        disabledProviders: disabled.toList(),
+        updatedAtMs: nowMs,
+      );
+    });
+  }
+
+  void setProvidersForCategory(
+    String sourceId,
+    String mediaType, {
+    required bool enableAll,
+    bool resetToDefaults = false,
+  }) {
+    final key = mediaType.toLowerCase();
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    _updateSource(sourceId, (s) {
+      final catalog = s.discoveredCatalog;
+      if (catalog == null) return s;
+      final disabled = Set<String>.from(s.disabledProviders);
+      for (final indexer in catalog.torrent) {
+        final list = indexer.providersByType[key] ?? const [];
+        for (final p in list) {
+          final pid = p.id.toLowerCase();
+          if (resetToDefaults) {
+            if (p.defaultEnabled) {
+              disabled.remove(pid);
+            } else {
+              disabled.add(pid);
+            }
+          } else if (enableAll) {
+            disabled.remove(pid);
+          } else {
+            disabled.add(pid);
+          }
+        }
+      }
+      return s.copyWith(
+        disabledProviders: disabled.toList(),
+        updatedAtMs: nowMs,
+      );
+    });
+  }
+
   Future<void> retrySource(String sourceId) async {
     final resolver = ref.read(externalSourceResolverProvider);
     resolver.resetCooldown(sourceId);
@@ -304,6 +476,7 @@ class SourcesController extends Notifier<List<SourcePluginConfig>> {
       isOnline: ping.isOnline,
       latencyMs: ping.latencyMs,
       types: ping.supportedTypes,
+      discoveredCatalog: ping.discoveredCatalog ?? src.discoveredCatalog,
       updatedAtMs: DateTime.now().millisecondsSinceEpoch,
     );
     state = updated;
@@ -327,18 +500,31 @@ class SourcesController extends Notifier<List<SourcePluginConfig>> {
       return 'Blocked: Use a valid HTTPS URL (or toggle Allow Local LAN for 192.168.x.x servers).';
     }
     final cleanName = PrisvaSecurityGuard.sanitizeText(name, maxLength: 60);
-    if (cleanName.isEmpty) return 'Enter a valid source name.';
-
-    final addedSource = SourcePluginConfig(
-      id: 'src-${DateTime.now().millisecondsSinceEpoch}',
-      name: cleanName,
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final probeDraft = SourcePluginConfig(
+      id: 'src-$nowMs',
+      name: cleanName.isNotEmpty ? cleanName : safeUri.host,
       url: safeUri.toString(),
       kind: kind,
-      isEnabled: true,
-      isOnline: true,
-      latencyMs: 0,
       allowLocalNetwork: allowLocalNetwork,
-      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+      updatedAtMs: nowMs,
+    );
+
+    final resolver = ref.read(externalSourceResolverProvider);
+    final ping = await resolver.pingSource(probeDraft);
+    final resolvedName = cleanName.isNotEmpty
+        ? cleanName
+        : (ping.discoveredName ?? safeUri.host);
+    if (resolvedName.isEmpty) return 'Enter a valid source name.';
+
+    final addedSource = probeDraft.copyWith(
+      name: resolvedName,
+      isOnline: ping.isOnline,
+      latencyMs: ping.latencyMs,
+      types: ping.supportedTypes,
+      enabledTypes: ping.supportedTypes,
+      discoveredCatalog: ping.discoveredCatalog,
+      disabledProviders: _seedDefaultDisabledProviders(ping.discoveredCatalog),
     );
     final next = [addedSource, ...state];
     state = next;
@@ -348,7 +534,7 @@ class SourcesController extends Notifier<List<SourcePluginConfig>> {
         ref.read(firebaseSyncServiceProvider).upsertSource(addedSource),
       );
     }
-    PrisvaLogger.log('Sources', 'Added ${kind.name} source: $cleanName');
+    PrisvaLogger.log('Sources', 'Added ${kind.name} source: $resolvedName');
     return null;
   }
 
@@ -364,6 +550,7 @@ class SourcesController extends Notifier<List<SourcePluginConfig>> {
           isOnline: ping.isOnline,
           latencyMs: ping.latencyMs,
           types: ping.supportedTypes,
+          discoveredCatalog: ping.discoveredCatalog ?? src.discoveredCatalog,
         ),
       );
     }

@@ -12,6 +12,8 @@ import 'package:prisva_app/domain/entities/media_item.dart';
 
 part 'external_source_parsers.dart';
 
+enum StreamPurposeFilter { all, streamOnly, downloadsAndTorrents }
+
 /// Query parameters for resolving playable streams for a movie/series/anime episode.
 @immutable
 class StreamResolutionQuery {
@@ -20,12 +22,14 @@ class StreamResolutionQuery {
     this.season = 1,
     this.episode = 1,
     this.isDub = false,
+    this.purposeFilter = StreamPurposeFilter.all,
   });
 
   final MediaItem item;
   final int season;
   final int episode;
   final bool isDub;
+  final StreamPurposeFilter purposeFilter;
 
   @override
   bool operator ==(Object other) {
@@ -37,7 +41,8 @@ class StreamResolutionQuery {
         other.item.anilistId == item.anilistId &&
         other.season == season &&
         other.episode == episode &&
-        other.isDub == isDub;
+        other.isDub == isDub &&
+        other.purposeFilter == purposeFilter;
   }
 
   @override
@@ -49,6 +54,7 @@ class StreamResolutionQuery {
     season,
     episode,
     isDub,
+    purposeFilter,
   );
 }
 
@@ -134,6 +140,7 @@ class ExternalSourceResolver {
           final ok = res.statusCode != null && res.statusCode! < 400;
           String? name;
           var types = const ['movie', 'series', 'anime'];
+          SourceManifestCatalog? catalog;
           if (res.data is Map<String, dynamic>) {
             final map = res.data as Map<String, dynamic>;
             final rawName = map['name']?.toString();
@@ -144,6 +151,11 @@ class ExternalSourceResolver {
               types = (map['types'] as List)
                   .map((e) => e.toString().toLowerCase())
                   .toList();
+            }
+            if (map['sources'] is Map) {
+              catalog = SourceManifestCatalog.fromJson(
+                Map<String, dynamic>.from(map['sources'] as Map),
+              );
             }
             final stremioMeta = _tryParseStremioManifest(map);
             if (stremioMeta != null) {
@@ -158,6 +170,7 @@ class ExternalSourceResolver {
             latencyMs: sw.elapsedMilliseconds,
             discoveredName: name,
             supportedTypes: types,
+            discoveredCatalog: catalog,
           );
 
         case SourceKind.js:
@@ -379,10 +392,63 @@ class ExternalSourceResolver {
         (c.sourceIndex * 10);
   }
 
+  Set<String> _allowedPurposes(
+    SourcePluginConfig source,
+    StreamPurposeFilter filter,
+  ) {
+    final sourceAllowed = <String>{
+      if (source.enableStreaming) 'stream',
+      if (source.enableDirectDownload) 'download',
+      if (source.enableTorrents) 'torrent',
+    };
+    final queryAllowed = switch (filter) {
+      StreamPurposeFilter.streamOnly => const {'stream', 'download'},
+      StreamPurposeFilter.downloadsAndTorrents => const {'download', 'torrent'},
+      StreamPurposeFilter.all => const {'stream', 'download', 'torrent'},
+    };
+    return sourceAllowed.intersection(queryAllowed);
+  }
+
+  List<StreamCandidate> _filterCandidatesBySourcePolicy(
+    List<StreamCandidate> list,
+    SourcePluginConfig source,
+    StreamResolutionQuery query,
+  ) {
+    final allowed = _allowedPurposes(source, query.purposeFilter);
+    final disabledProv = source.disabledProviders
+        .map((e) => e.toLowerCase())
+        .toSet();
+    return list.where((c) {
+      if (c.isMagnet) {
+        if (!allowed.contains('torrent')) return false;
+        final prov = c.providerName?.toLowerCase() ?? '';
+        if (prov.isNotEmpty && disabledProv.contains(prov)) return false;
+        return true;
+      }
+      if (c.isDownloadable) {
+        return allowed.contains('download') || allowed.contains('stream');
+      }
+      return allowed.contains('stream');
+    }).toList();
+  }
+
   Future<List<StreamCandidate>> _resolveSingleSource(
     SourcePluginConfig source,
     StreamResolutionQuery query,
   ) async {
+    final typeSeg = switch (query.item.type) {
+      MediaType.anime => 'anime',
+      MediaType.series => 'series',
+      _ => 'movie',
+    };
+    if (!source.supportsTypeEnabled(typeSeg)) {
+      return const [];
+    }
+    final allowedPurposes = _allowedPurposes(source, query.purposeFilter);
+    if (allowedPurposes.isEmpty) {
+      return const [];
+    }
+
     final uri = PrisvaSecurityGuard.validateExternalUrl(
       source.url,
       allowLocalNetwork: source.allowLocalNetwork,
@@ -392,14 +458,16 @@ class ExternalSourceResolver {
     }
 
     final sw = Stopwatch()..start();
+    final List<StreamCandidate> raw;
     switch (source.kind) {
       case SourceKind.json:
-        return _resolveJsonBackend(source, uri, query, sw);
+        raw = await _resolveJsonBackend(source, uri, query, sw);
       case SourceKind.m3u:
-        return _resolveM3uSource(source, uri, query, sw);
+        raw = await _resolveM3uSource(source, uri, query, sw);
       case SourceKind.js:
-        return _resolveJsExtension(source, uri, query, sw);
+        raw = await _resolveJsExtension(source, uri, query, sw);
     }
+    return _filterCandidatesBySourcePolicy(raw, source, query);
   }
 
   Future<List<StreamCandidate>> _resolveJsonBackend(
@@ -433,6 +501,7 @@ class ExternalSourceResolver {
       '${safeId.isEmpty ? 'item' : safeId}.json',
     ];
 
+    final allowedPurposes = _allowedPurposes(source, query.purposeFilter);
     final qp = <String, String>{
       if (query.item.tmdbId != null) 'tmdbId': '${query.item.tmdbId}',
       if (query.item.imdbId != null && query.item.imdbId!.isNotEmpty)
@@ -441,6 +510,11 @@ class ExternalSourceResolver {
       if (query.item.type != MediaType.movie) 'season': '${query.season}',
       if (query.item.type != MediaType.movie) 'episode': '${query.episode}',
       if (query.item.type == MediaType.anime) 'dub': query.isDub ? '1' : '0',
+      if (allowedPurposes.length < 3) 'purpose': allowedPurposes.join(','),
+      if (source.disabledSubSources.isNotEmpty)
+        'disabledSources': source.disabledSubSources.join(','),
+      if (source.disabledProviders.isNotEmpty)
+        'disabledProviders': source.disabledProviders.join(','),
       'title': query.item.title,
     };
 

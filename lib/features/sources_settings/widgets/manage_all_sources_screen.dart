@@ -1,18 +1,37 @@
 part of '../settings_subscreens.dart';
 
-class ManageAllSourcesScreen extends ConsumerWidget {
+class ManageAllSourcesScreen extends ConsumerStatefulWidget {
   const ManageAllSourcesScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ManageAllSourcesScreen> createState() =>
+      _ManageAllSourcesScreenState();
+}
+
+class _ManageAllSourcesScreenState
+    extends ConsumerState<ManageAllSourcesScreen> {
+  String _purposeFilter = 'all';
+
+  bool _matchesPurposeFilter(SourcePluginConfig src) {
+    return switch (_purposeFilter) {
+      'stream' => src.enableStreaming,
+      'download' => src.enableDirectDownload,
+      'torrent' => src.enableTorrents,
+      _ => true,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final sources = ref.watch(sourcesControllerProvider);
+    final allSources = ref.watch(sourcesControllerProvider);
+    final sources = allSources.where(_matchesPurposeFilter).toList();
     final controller = ref.read(sourcesControllerProvider.notifier);
     final priorityMode = ref.watch(
       featureFlagsProvider.select((f) => f.sourcePriorityMode),
     );
     final flagsCtrl = ref.read(featureFlagsProvider.notifier);
-    final enabledCount = sources.where((s) => s.isEnabled).length;
+    final enabledCount = allSources.where((s) => s.isEnabled).length;
     final overRecommended =
         enabledCount > SourcesController.recommendedMaxEnabledSources;
 
@@ -67,9 +86,38 @@ class ManageAllSourcesScreen extends ConsumerWidget {
                     ],
                   ),
                 ),
+                SizedBox(height: tokens.gutterSm),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final tab in const [
+                        ('all', 'All'),
+                        ('stream', 'Streaming'),
+                        ('download', 'Downloads'),
+                        ('torrent', 'Torrents'),
+                      ])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            label: Text(tab.$2),
+                            selected: _purposeFilter == tab.$1,
+                            selectedColor: tokens.accentPrimary,
+                            labelStyle: tokens.badgeMicro.copyWith(
+                              color: _purposeFilter == tab.$1
+                                  ? tokens.onAccent
+                                  : tokens.textSecondary,
+                            ),
+                            onSelected: (_) =>
+                                setState(() => _purposeFilter = tab.$1),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
                 SizedBox(height: tokens.gutterXs),
                 Text(
-                  'Swipe right/left or tap trash to delete. Drag handles set priority order.',
+                  'Tap any source to configure Movie/Series/Anime & Torrent providers. Swipe to delete.',
                   style: tokens.metaLabel.copyWith(color: tokens.textSecondary),
                 ),
                 if (overRecommended) ...[
@@ -126,7 +174,11 @@ class ManageAllSourcesScreen extends ConsumerWidget {
                 : ReorderableListView.builder(
                     padding: EdgeInsets.all(tokens.gutterLg),
                     itemCount: sources.length,
-                    onReorderItem: controller.reorder,
+                    onReorderItem: (oldIdx, newIdx) {
+                      if (_purposeFilter == 'all') {
+                        controller.reorder(oldIdx, newIdx);
+                      }
+                    },
                     itemBuilder: (context, index) {
                       final src = sources[index];
                       return Padding(
@@ -178,14 +230,24 @@ class ManageAllSourcesScreen extends ConsumerWidget {
                             ),
                             clipBehavior: Clip.antiAlias,
                             child: ListTile(
+                              onTap: () =>
+                                  context.push('/settings/sources/${src.id}'),
+                              onLongPress: () =>
+                                  context.push('/settings/sources/${src.id}'),
                               leading: ReorderableDragStartListener(
                                 index: index,
+                                enabled: _purposeFilter == 'all',
                                 child: Icon(
                                   Icons.drag_handle_rounded,
                                   color: tokens.textSecondary,
                                 ),
                               ),
-                              title: Text(src.name, style: tokens.titleCard),
+                              title: Text(
+                                src.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: tokens.titleCard,
+                              ),
                               subtitle: Text(
                                 () {
                                   final cooldown = controller.cooldownRemaining(
@@ -198,8 +260,21 @@ class ManageAllSourcesScreen extends ConsumerWidget {
                                     );
                                     return '${src.kind.name.toUpperCase()} · Cooldown (${mins}m)';
                                   }
-                                  return '${src.kind.name.toUpperCase()} · ${src.isOnline ? 'Online${src.latencyMs > 0 ? ' · ${src.latencyMs}ms' : ''}' : 'Offline'}';
+                                  final purposes = <String>[
+                                    if (src.enableStreaming) 'Stream',
+                                    if (src.enableDirectDownload) 'Download',
+                                    if (src.enableTorrents) 'Torrent',
+                                  ];
+                                  final cats = src.enabledTypes
+                                      .map((t) => t[0].toUpperCase() + t.substring(1))
+                                      .join('/');
+                                  final status = src.isOnline
+                                      ? 'Online${src.latencyMs > 0 ? ' · ${src.latencyMs}ms' : ''}'
+                                      : 'Offline';
+                                  return '$status · ${purposes.isEmpty ? 'Muted' : purposes.join('·')} ($cats)';
                                 }(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: tokens.badgeMicro.copyWith(
                                   color:
                                       controller.cooldownRemaining(src.id) !=

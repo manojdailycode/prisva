@@ -15,6 +15,8 @@ import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
 import 'package:prisva_app/data/sources/external_source_resolver.dart';
 import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
+import 'package:prisva_app/features/detail/detail_action_sheets.dart';
+import 'package:prisva_app/features/detail/in_app_trailer_sheet.dart';
 import 'package:prisva_app/features/library/library_controller.dart';
 import 'package:prisva_app/features/offline/local_player_launcher.dart';
 import 'package:prisva_app/features/offline/loopback_header_proxy.dart';

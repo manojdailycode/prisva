@@ -188,6 +188,7 @@ List<StreamCandidate> _parseJsonStreamsPayload({
         audioLanguages: audioLanguages,
         seeders: seeders,
         providerName: providerName,
+        purpose: entry['purpose']?.toString().trim().toLowerCase(),
       ),
     );
   }

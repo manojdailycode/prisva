@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:prisva_app/core/security/prisva_security_guard.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
+import 'package:prisva_app/features/detail/detail_action_sheets.dart';
 
 /// Rich offline-safe cinema artwork surface used for mock/live posters & backdrops.
 class PrisvaArtworkSurface extends StatelessWidget {
@@ -106,12 +107,16 @@ class PosterCard extends StatefulWidget {
     super.key,
     required this.item,
     required this.onTap,
+    this.onLongPress,
+    this.enableLongPressMenu = true,
     this.badgeOverride,
     this.progressFraction,
   });
 
   final MediaItem item;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final bool enableLongPressMenu;
   final String? badgeOverride;
   final double? progressFraction;
 
@@ -136,6 +141,7 @@ class _PosterCardState extends State<PosterCard> {
     final highlightUpcoming = !hasOverride && upcoming;
 
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTapDown: (_) => setState(() => _pressed = true),
       onTapUp: (_) => setState(() => _pressed = false),
       onTapCancel: () => setState(() => _pressed = false),
@@ -143,11 +149,23 @@ class _PosterCardState extends State<PosterCard> {
         HapticFeedback.selectionClick();
         widget.onTap();
       },
+      onLongPress: widget.onLongPress != null
+          ? () {
+              HapticFeedback.mediumImpact();
+              widget.onLongPress!();
+            }
+          : (widget.enableLongPressMenu
+                ? () {
+                    HapticFeedback.mediumImpact();
+                    showMediaQuickActionsSheet(context, item: widget.item);
+                  }
+                : null),
       child: AnimatedScale(
         scale: _pressed ? 0.96 : 1.0,
         duration: const Duration(milliseconds: 110),
         curve: Curves.easeOutCubic,
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             AspectRatio(

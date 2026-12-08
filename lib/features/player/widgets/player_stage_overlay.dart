@@ -69,6 +69,30 @@ extension _PlayerStageOverlay on _AdaptivePlayerScreenState {
                           minHeight: 38,
                           onTap: _openExternalPlayer,
                         ),
+                        GlassPillButton(
+                          label: 'Downloads',
+                          minHeight: 38,
+                          onTap: () => showDownloadOptionsSheet(
+                            context,
+                            item: widget.request.item,
+                            streams: _liveStreams,
+                            episodeLabel: widget.request.episodeLabel,
+                            seasonNumber: widget.request.seasonNumber,
+                            episodeNumber: widget.request.episodeNumber,
+                            isDub: widget.request.isDub,
+                          ),
+                        ),
+                        if (widget.request.bundle.trailerYouTubeId != null)
+                          GlassPillButton(
+                            label: 'Trailer',
+                            minHeight: 38,
+                            onTap: () => showInAppTrailerSheet(
+                              context,
+                              item: widget.request.item,
+                              youtubeId: widget.request.bundle.trailerYouTubeId,
+                              trailerTitle: widget.request.bundle.trailerTitle,
+                            ),
+                          ),
                       ],
                     ),
                   ],

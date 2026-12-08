@@ -21,6 +21,102 @@ import 'package:prisva_app/features/offline/local_player_launcher.dart';
 import 'package:prisva_app/features/offline/offline_controller.dart';
 import 'package:prisva_app/features/sources_settings/sources_account_controller.dart';
 
+/// Apple-style long-press quick action sheet for any PosterCard across the app.
+Future<void> showMediaQuickActionsSheet(
+  BuildContext context, {
+  required MediaItem item,
+}) {
+  final tokens = context.tokens;
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    barrierColor: tokens.scrimTop,
+    builder: (ctx) {
+      final bottomInset = MediaQuery.paddingOf(ctx).bottom;
+      return SafeArea(
+        top: false,
+        child: GlassContainer(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(tokens.radiusHero),
+          ),
+          fillColor: tokens.surfaceElevated.withValues(
+            alpha: tokens.isDark ? 0.94 : 0.97,
+          ),
+          padding: EdgeInsets.fromLTRB(
+            tokens.gutterLg,
+            tokens.gutterMd,
+            tokens.gutterLg,
+            bottomInset + tokens.gutterMd,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  margin: EdgeInsets.only(bottom: tokens.gutterMd),
+                  decoration: BoxDecoration(
+                    color: tokens.textMuted.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(tokens.radiusPill),
+                  ),
+                ),
+              ),
+              Text(
+                item.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: tokens.titleSection,
+              ),
+              Text(
+                '${item.year} · ${item.type.name.toUpperCase()} · ${item.qualityBadge}',
+                style: tokens.metaLabel.copyWith(color: tokens.textSecondary),
+              ),
+              SizedBox(height: tokens.gutterMd),
+              ListTile(
+                leading: Icon(
+                  Icons.info_outline_rounded,
+                  color: tokens.textPrimary,
+                ),
+                title: Text('Open Details', style: tokens.titleCard),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  context.push('/detail/${item.id}');
+                },
+              ),
+              if (!item.isUpcoming())
+                ListTile(
+                  leading: Icon(
+                    Icons.download_outlined,
+                    color: tokens.accentPrimary,
+                  ),
+                  title: Text('Downloads & Torrents', style: tokens.titleCard),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    showDownloadOptionsSheet(context, item: item);
+                  },
+                ),
+              ListTile(
+                leading: Icon(
+                  Icons.bookmark_outline_rounded,
+                  color: tokens.textPrimary,
+                ),
+                title: Text('Library Status', style: tokens.titleCard),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  showLibraryStatusSheet(context, item: item);
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
 /// Library status picker + personal score selector sheet.
 Future<void> showLibraryStatusSheet(
   BuildContext context, {

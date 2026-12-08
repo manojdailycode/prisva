@@ -153,6 +153,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             _appleSlidePage(state, const ManageAllSourcesScreen()),
       ),
       GoRoute(
+        path: '/settings/sources/:id',
+        pageBuilder: (context, state) => _appleSlidePage(
+          state,
+          SourceDetailInspectorScreen(
+            sourceId: state.pathParameters['id'] ?? '',
+          ),
+        ),
+      ),
+      GoRoute(
         path: '/settings/about',
         pageBuilder: (context, state) =>
             _appleSlidePage(state, const AboutPrisvaScreen()),

@@ -416,25 +416,23 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     ),
                     delegate: SliverChildBuilderDelegate((context, index) {
                       final entry = gridEntries[index];
-                      return GestureDetector(
+                      return PosterCard(
+                        item: entry.item,
+                        badgeOverride: entry.progressLabel,
+                        progressFraction: entry.progressFraction,
                         onLongPress: () =>
                             showLibraryStatusSheet(context, item: entry.item),
-                        child: PosterCard(
-                          item: entry.item,
-                          badgeOverride: entry.progressLabel,
-                          progressFraction: entry.progressFraction,
-                          onTap: () {
-                            if (entry.mediaId.startsWith('local-')) {
-                              LocalPlayerLauncher.openLocalByMediaId(
-                                context,
-                                ref,
-                                mediaId: entry.mediaId,
-                              );
-                            } else {
-                              context.push('/detail/${entry.mediaId}');
-                            }
-                          },
-                        ),
+                        onTap: () {
+                          if (entry.mediaId.startsWith('local-')) {
+                            LocalPlayerLauncher.openLocalByMediaId(
+                              context,
+                              ref,
+                              mediaId: entry.mediaId,
+                            );
+                          } else {
+                            context.push('/detail/${entry.mediaId}');
+                          }
+                        },
                       );
                     }, childCount: gridEntries.length),
                   ),

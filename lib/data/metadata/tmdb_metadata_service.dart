@@ -133,7 +133,8 @@ class TmdbMetadataService {
         proxyUrl: proxyUrl,
         params: {
           'language': language,
-          'append_to_response': 'credits,videos,recommendations,external_ids',
+          'append_to_response':
+              'credits,videos,recommendations,similar,external_ids',
         },
       );
       if (data.isEmpty) return null;
@@ -145,7 +146,11 @@ class TmdbMetadataService {
           (data['recommendations'] as Map<String, dynamic>?)?['results']
               as List? ??
           const [];
-      final recommendations = recsRaw
+      final similarRaw =
+          (data['similar'] as Map<String, dynamic>?)?['results'] as List? ??
+          const [];
+      final sourceRecs = recsRaw.isNotEmpty ? recsRaw : similarRaw;
+      final recommendations = sourceRecs
           .whereType<Map<String, dynamic>>()
           .map((m) => _mapSummary(m, proxyUrl: proxyUrl))
           .whereType<MediaItem>()
@@ -657,11 +662,21 @@ class TmdbMetadataService {
     required String proxyUrl,
   }) {
     final people = <CastPerson>[];
-    final crew = (credits['crew'] as List? ?? const [])
+    final allCrew = (credits['crew'] as List? ?? const [])
         .whereType<Map<String, dynamic>>()
-        .where((c) => c['job'] == 'Director')
-        .take(2);
-    for (final c in crew) {
+        .toList();
+    var directors = allCrew.where((c) => c['job'] == 'Director').take(2);
+    if (directors.isEmpty) {
+      directors = allCrew
+          .where(
+            (c) =>
+                c['job'] == 'Writer' ||
+                c['job'] == 'Screenplay' ||
+                c['job'] == 'Producer',
+          )
+          .take(2);
+    }
+    for (final c in directors) {
       people.add(
         CastPerson(
           id: 'tmdb-person-${c['id']}',
@@ -669,8 +684,11 @@ class TmdbMetadataService {
             (c['name'] ?? '').toString(),
             maxLength: 80,
           ),
-          role: 'Director',
-          department: 'Directing',
+          role: PrisvaSecurityGuard.sanitizeText(
+            (c['job'] ?? 'Director').toString(),
+            maxLength: 40,
+          ),
+          department: (c['department'] ?? 'Directing').toString(),
           imageUrl: MetadataCredentialsController.buildTmdbImageUrl(
             c['profile_path'] as String?,
             size: 'w342',

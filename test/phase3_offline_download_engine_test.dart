@@ -158,7 +158,9 @@ void main() {
             position: const Duration(minutes: 96),
             duration: const Duration(minutes: 100),
           );
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      for (var i = 0; i < 10 && savedDir.existsSync(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
 
       current = container.read(offlineControllerProvider);
       expect(current.downloads, isEmpty);

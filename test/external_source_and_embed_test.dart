@@ -13,12 +13,15 @@ import 'package:prisva_app/core/security/prisva_security_guard.dart';
 import 'package:prisva_app/core/security/secure_vault_service.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/theme/theme_controller.dart';
+import 'package:prisva_app/core/widgets/media_cards.dart';
+import 'package:prisva_app/data/metadata/tmdb_metadata_service.dart';
 import 'package:prisva_app/data/sources/external_source_resolver.dart';
 import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
 import 'package:prisva_app/features/player/adaptive_player_screen.dart';
 import 'package:prisva_app/features/player/embed_webview_player.dart';
 import 'package:prisva_app/features/player/video_player_engine.dart';
+import 'package:prisva_app/features/sources_settings/settings_subscreens.dart';
 
 void main() {
   const dummySource = SourcePluginConfig(
@@ -644,6 +647,339 @@ function getStreams(ctx) { return []; }
       await tester.pumpAndSettle();
     },
   );
+
+  test(
+    'ExternalSourceResolver parses v2.1 manifest catalog and forwards purpose/provider filters',
+    () async {
+      Uri? capturedUri;
+      final dio = Dio(BaseOptions(validateStatus: (s) => s != null && s < 500));
+      dio.httpClientAdapter = _FakeGatewayAdapter((options) {
+        if (options.uri.path == '/manifest.json') {
+          return (
+            200,
+            jsonEncode({
+              'id': 'gw-v21',
+              'name': 'Gateway v2.1',
+              'version': '2.0.0',
+              'schemaVersion': '2.1',
+              'types': ['movie', 'series', 'anime'],
+              'sources': {
+                'streaming': [
+                  {
+                    'id': 'embed-primary',
+                    'name': 'embed.vidrift.net',
+                    'format': 'embed',
+                    'types': ['movie', 'series', 'anime'],
+                  },
+                ],
+                'directDownload': [
+                  {
+                    'id': 'direct-hls',
+                    'name': 'Direct HLS',
+                    'formats': ['m3u8'],
+                    'types': ['movie', 'series'],
+                  },
+                ],
+                'torrent': [
+                  {
+                    'id': 'torrentio',
+                    'name': 'Torrentio Multi-Indexer',
+                    'format': 'magnet',
+                    'types': ['movie', 'series', 'anime'],
+                    'providersByType': {
+                      'movie': [
+                        {'id': 'yts', 'name': 'YTS', 'defaultEnabled': true},
+                        {
+                          'id': 'rutor',
+                          'name': 'RU Rutor',
+                          'defaultEnabled': false,
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            }),
+          );
+        }
+        if (options.uri.path.startsWith('/streams/movie/')) {
+          capturedUri = options.uri;
+          return (
+            200,
+            jsonEncode({
+              'streams': [
+                {
+                  'id': 'yts-1',
+                  'label': 'YTS 1080p',
+                  'url':
+                      'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567',
+                  'quality': '1080p',
+                  'format': 'magnet',
+                  'provider': 'YTS',
+                  'purpose': 'torrent',
+                  'canDownload': false,
+                },
+                {
+                  'id': 'embed-1',
+                  'label': 'Vidrift',
+                  'url': 'https://embed.vidrift.net/embed/movie/550',
+                  'quality': 'Auto',
+                  'format': 'embed',
+                  'purpose': 'stream',
+                  'canDownload': false,
+                },
+              ],
+            }),
+          );
+        }
+        return (404, '{}');
+      });
+
+      final resolver = ExternalSourceResolver(ResilientDioClient(dio: dio));
+      final baseCfg = const SourcePluginConfig(
+        id: 'gw-1',
+        name: 'GW',
+        url: 'https://gw.example.invalid/manifest.json',
+        kind: SourceKind.json,
+        enableStreaming: false,
+        enableDirectDownload: false,
+        enableTorrents: true,
+        disabledProviders: ['rutor'],
+      );
+
+      final ping = await resolver.pingSource(baseCfg);
+      expect(ping.isOnline, isTrue);
+      expect(ping.discoveredCatalog?.streaming.single.id, 'embed-primary');
+      expect(ping.discoveredCatalog?.torrent.single.providersByType['movie']?.length, 2);
+
+      const movie = MediaItem(
+        id: 'tmdb-movie-550',
+        title: 'Fight Club',
+        type: MediaType.movie,
+        year: 1999,
+        rating: 8.8,
+        genres: ['Drama'],
+        qualityBadge: '4K',
+        accentColors: MediaItem.defaultArtworkColors,
+        tmdbId: 550,
+      );
+
+      final resolved = await resolver.resolveStreams(
+        sources: [baseCfg],
+        query: const StreamResolutionQuery(item: movie),
+      );
+      expect(capturedUri?.queryParameters['purpose'], 'torrent');
+      expect(capturedUri?.queryParameters['disabledProviders'], 'rutor');
+      expect(resolved.length, 1);
+      expect(resolved.single.isMagnet, isTrue);
+
+      // Disabling movie category skips querying altogether.
+      final skipped = await resolver.resolveStreams(
+        sources: [baseCfg.copyWith(enabledTypes: const ['anime'])],
+        query: const StreamResolutionQuery(item: movie),
+      );
+      expect(skipped, isEmpty);
+    },
+  );
+
+  test(
+    'TmdbMetadataService falls back to similar titles and Writer when recommendations/Director are absent',
+    () async {
+      final dio = Dio(BaseOptions(validateStatus: (s) => s != null && s < 500));
+      dio.httpClientAdapter = _FakeGatewayAdapter((options) {
+        if (options.uri.path.endsWith('/movie/1368166')) {
+          return (
+            200,
+            jsonEncode({
+              'id': 1368166,
+              'title': 'The Odyssey',
+              'overview': 'Epic journey.',
+              'release_date': '2026-07-17',
+              'vote_average': 8.0,
+              'credits': {
+                'crew': [
+                  {'id': 525, 'name': 'Christopher Nolan', 'job': 'Writer', 'department': 'Writing'},
+                ],
+                'cast': [
+                  {'id': 1892, 'name': 'Matt Damon', 'character': 'Odysseus'},
+                ],
+              },
+              'recommendations': {'results': <dynamic>[]},
+              'similar': {
+                'results': [
+                  {
+                    'id': 98,
+                    'title': 'Gladiator',
+                    'release_date': '2000-05-05',
+                    'vote_average': 8.2,
+                  },
+                ],
+              },
+            }),
+          );
+        }
+        return (404, '{}');
+      });
+
+      final tmdb = TmdbMetadataService(ResilientDioClient(dio: dio));
+      const baseItem = MediaItem(
+        id: 'tmdb-movie-1368166',
+        title: 'The Odyssey',
+        type: MediaType.movie,
+        year: 2026,
+        rating: 8.0,
+        genres: ['Adventure'],
+        qualityBadge: '4K HDR',
+        accentColors: MediaItem.defaultArtworkColors,
+        tmdbId: 1368166,
+      );
+      final bundle = await tmdb.fetchMediaDetail(
+        baseItem: baseItem,
+        apiKey: '0123456789abcdef0123456789abcdef',
+      );
+      expect(bundle, isNotNull);
+      expect(bundle!.cast.first.name, 'Christopher Nolan');
+      expect(bundle.cast.first.role, 'Writer');
+      expect(bundle.recommendations.single.title, 'Gladiator');
+    },
+  );
+
+  testWidgets(
+    'SourceDetailInspectorScreen renders categories, purposes, and providers cleanly at 320px',
+    (tester) async {
+      final catalog = const SourceManifestCatalog(
+        streaming: [
+          SourceSubItem(
+            id: 'embed-primary',
+            name: 'embed.vidrift.net',
+            format: 'embed',
+          ),
+        ],
+        directDownload: [
+          SourceSubItem(
+            id: 'direct-hls',
+            name: 'Direct HLS',
+            formats: ['m3u8'],
+          ),
+        ],
+        torrent: [
+          TorrentIndexerCatalog(
+            id: 'torrentio',
+            name: 'Torrentio',
+            providersByType: {
+              'movie': [
+                TorrentProviderDef(id: 'yts', name: 'YTS', defaultEnabled: true),
+              ],
+            },
+          ),
+        ],
+      );
+      final srcJson = jsonEncode([
+        {
+          'id': 'src-inspect-1',
+          'name': 'Gateway v2.1',
+          'url': 'https://gw.example.invalid/manifest.json',
+          'kind': 'json',
+          'isEnabled': true,
+          'isOnline': true,
+          'latencyMs': 35,
+          'discoveredCatalog': catalog.toJson(),
+        },
+      ]);
+      SharedPreferences.setMockInitialValues({'prisva_user_sources_v1': srcJson});
+      final prefs = await SharedPreferences.getInstance();
+
+      await tester.binding.setSurfaceSize(const Size(320, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          child: MaterialApp(
+            theme: PrisvaTokens.resolve(
+              brightness: Brightness.dark,
+              mood: PrisvaMood.platinum,
+            ).toThemeData(),
+            home: const SourceDetailInspectorScreen(sourceId: 'src-inspect-1'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('MEDIA CATEGORIES'), findsOneWidget);
+      expect(find.text('SOURCE PURPOSES'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('STREAMING SOURCES (1)'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('STREAMING SOURCES (1)'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('DIRECT DOWNLOAD SOURCES (1)'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('DIRECT DOWNLOAD SOURCES (1)'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('TORRENT PROVIDERS (DOWNLOAD ONLY)'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('TORRENT PROVIDERS (DOWNLOAD ONLY)'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets('PosterCard shared long-press opens quick actions sheet', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(const {});
+    final prefs = await SharedPreferences.getInstance();
+    const cardItem = MediaItem(
+      id: 'tmdb-movie-550',
+      title: 'Fight Club',
+      type: MediaType.movie,
+      year: 1999,
+      rating: 8.8,
+      genres: ['Drama'],
+      qualityBadge: '4K',
+      accentColors: MediaItem.defaultArtworkColors,
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+        child: MaterialApp(
+          theme: PrisvaTokens.resolve(
+            brightness: Brightness.dark,
+            mood: PrisvaMood.platinum,
+          ).toThemeData(),
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 140,
+                child: PosterCard(item: cardItem, onTap: () {}),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.longPress(find.byType(PosterCard));
+    await tester.pumpAndSettle();
+    expect(find.text('Downloads & Torrents'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    Navigator.of(tester.element(find.text('Downloads & Torrents'))).pop();
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
 }
 
 class _FailFirstVideoPlayerEngine implements VideoPlayerEngine {

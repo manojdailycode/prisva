@@ -254,6 +254,7 @@ class StreamCandidate {
     this.audioLanguages = const [],
     this.seeders,
     this.providerName,
+    this.purpose,
     this.priorityScore = 0,
     this.sourceIndex = 0,
   });
@@ -274,12 +275,16 @@ class StreamCandidate {
   final List<String> audioLanguages;
   final int? seeders;
   final String? providerName;
+  final String? purpose;
   final int priorityScore;
   final int sourceIndex;
 
   bool get isEmbed => format.toLowerCase() == 'embed';
 
   bool get isDownloadable => canDownload && !isEmbed && !isMagnet;
+
+  String get effectivePurpose =>
+      purpose ?? (isMagnet ? 'torrent' : (isDownloadable ? 'download' : 'stream'));
 
   StreamCandidate copyWith({
     int? priorityScore,
@@ -304,10 +309,189 @@ class StreamCandidate {
       audioLanguages: audioLanguages,
       seeders: seeders,
       providerName: providerName,
+      purpose: purpose,
       priorityScore: priorityScore ?? this.priorityScore,
       sourceIndex: sourceIndex ?? this.sourceIndex,
     );
   }
+}
+
+@immutable
+class SourceSubItem {
+  const SourceSubItem({
+    required this.id,
+    required this.name,
+    this.format = '',
+    this.formats = const [],
+    this.types = const ['movie', 'series', 'anime'],
+  });
+
+  factory SourceSubItem.fromJson(Map<String, dynamic> json) {
+    return SourceSubItem(
+      id: (json['id'] ?? '').toString(),
+      name: (json['name'] ?? '').toString(),
+      format: (json['format'] ?? '').toString(),
+      formats: (json['formats'] is List)
+          ? (json['formats'] as List).map((e) => e.toString()).toList()
+          : const [],
+      types: (json['types'] is List)
+          ? (json['types'] as List).map((e) => e.toString().toLowerCase()).toList()
+          : const ['movie', 'series', 'anime'],
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    if (format.isNotEmpty) 'format': format,
+    if (formats.isNotEmpty) 'formats': formats,
+    'types': types,
+  };
+
+  final String id;
+  final String name;
+  final String format;
+  final List<String> formats;
+  final List<String> types;
+}
+
+@immutable
+class TorrentProviderDef {
+  const TorrentProviderDef({
+    required this.id,
+    required this.name,
+    this.defaultEnabled = true,
+  });
+
+  factory TorrentProviderDef.fromJson(Map<String, dynamic> json) {
+    return TorrentProviderDef(
+      id: (json['id'] ?? '').toString(),
+      name: (json['name'] ?? '').toString(),
+      defaultEnabled: json['defaultEnabled'] is bool
+          ? json['defaultEnabled'] as bool
+          : true,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'defaultEnabled': defaultEnabled,
+  };
+
+  final String id;
+  final String name;
+  final bool defaultEnabled;
+}
+
+@immutable
+class TorrentIndexerCatalog {
+  const TorrentIndexerCatalog({
+    required this.id,
+    required this.name,
+    this.format = 'magnet',
+    this.types = const ['movie', 'series', 'anime'],
+    this.providersByType = const {},
+  });
+
+  factory TorrentIndexerCatalog.fromJson(Map<String, dynamic> json) {
+    final rawMap = json['providersByType'];
+    final parsedProviders = <String, List<TorrentProviderDef>>{};
+    if (rawMap is Map) {
+      for (final entry in rawMap.entries) {
+        final key = entry.key.toString().toLowerCase();
+        if (entry.value is List) {
+          parsedProviders[key] = (entry.value as List)
+              .whereType<Map<dynamic, dynamic>>()
+              .map(
+                (p) => TorrentProviderDef.fromJson(
+                  Map<String, dynamic>.from(p),
+                ),
+              )
+              .where((p) => p.id.isNotEmpty)
+              .toList();
+        }
+      }
+    }
+    return TorrentIndexerCatalog(
+      id: (json['id'] ?? '').toString(),
+      name: (json['name'] ?? '').toString(),
+      format: (json['format'] ?? 'magnet').toString(),
+      types: (json['types'] is List)
+          ? (json['types'] as List).map((e) => e.toString().toLowerCase()).toList()
+          : const ['movie', 'series', 'anime'],
+      providersByType: parsedProviders,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'format': format,
+    'types': types,
+    'providersByType': {
+      for (final entry in providersByType.entries)
+        entry.key: entry.value.map((p) => p.toJson()).toList(),
+    },
+  };
+
+  final String id;
+  final String name;
+  final String format;
+  final List<String> types;
+  final Map<String, List<TorrentProviderDef>> providersByType;
+}
+
+@immutable
+class SourceManifestCatalog {
+  const SourceManifestCatalog({
+    this.streaming = const [],
+    this.directDownload = const [],
+    this.torrent = const [],
+  });
+
+  factory SourceManifestCatalog.fromJson(Map<String, dynamic> json) {
+    List<SourceSubItem> parseSubList(dynamic raw) {
+      if (raw is! List) return const [];
+      return raw
+          .whereType<Map<dynamic, dynamic>>()
+          .map((e) => SourceSubItem.fromJson(Map<String, dynamic>.from(e)))
+          .where((e) => e.id.isNotEmpty)
+          .toList();
+    }
+
+    final rawTorrents = json['torrent'];
+    final parsedTorrents = rawTorrents is List
+        ? rawTorrents
+              .whereType<Map<dynamic, dynamic>>()
+              .map(
+                (e) => TorrentIndexerCatalog.fromJson(
+                  Map<String, dynamic>.from(e),
+                ),
+              )
+              .where((e) => e.id.isNotEmpty)
+              .toList()
+        : const <TorrentIndexerCatalog>[];
+
+    return SourceManifestCatalog(
+      streaming: parseSubList(json['streaming']),
+      directDownload: parseSubList(json['directDownload']),
+      torrent: parsedTorrents,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'streaming': streaming.map((s) => s.toJson()).toList(),
+    'directDownload': directDownload.map((s) => s.toJson()).toList(),
+    'torrent': torrent.map((t) => t.toJson()).toList(),
+  };
+
+  bool get isEmpty =>
+      streaming.isEmpty && directDownload.isEmpty && torrent.isEmpty;
+
+  final List<SourceSubItem> streaming;
+  final List<SourceSubItem> directDownload;
+  final List<TorrentIndexerCatalog> torrent;
 }
 
 @immutable
@@ -317,12 +501,14 @@ class SourcePingResult {
     required this.latencyMs,
     this.discoveredName,
     this.supportedTypes = const ['movie', 'series', 'anime'],
+    this.discoveredCatalog,
   });
 
   final bool isOnline;
   final int latencyMs;
   final String? discoveredName;
   final List<String> supportedTypes;
+  final SourceManifestCatalog? discoveredCatalog;
 }
 
 @immutable
@@ -409,6 +595,7 @@ class MediaDetailBundle {
     this.ostList = const [],
     this.trailerYouTubeId,
     this.trailerTitle,
+    this.metadataUnavailable = false,
   });
 
   final MediaItem item;
@@ -429,10 +616,12 @@ class MediaDetailBundle {
   final List<String> ostList;
   final String? trailerYouTubeId;
   final String? trailerTitle;
+  final bool metadataUnavailable;
 
   MediaDetailBundle copyWith({
     List<StreamCandidate>? streams,
     String? techSummary,
+    bool? metadataUnavailable,
   }) {
     return MediaDetailBundle(
       item: item,
@@ -453,6 +642,7 @@ class MediaDetailBundle {
       ostList: ostList,
       trailerYouTubeId: trailerYouTubeId,
       trailerTitle: trailerTitle,
+      metadataUnavailable: metadataUnavailable ?? this.metadataUnavailable,
     );
   }
 }
@@ -616,6 +806,13 @@ class SourcePluginConfig {
     this.isOnline = true,
     this.latencyMs = 42,
     this.types = const ['movie', 'series', 'anime'],
+    this.enabledTypes = const ['movie', 'series', 'anime'],
+    this.enableStreaming = true,
+    this.enableDirectDownload = true,
+    this.enableTorrents = true,
+    this.disabledSubSources = const [],
+    this.disabledProviders = const [],
+    this.discoveredCatalog,
     this.allowLocalNetwork = false,
     this.updatedAtMs = 0,
   });
@@ -628,8 +825,18 @@ class SourcePluginConfig {
   final bool isOnline;
   final int latencyMs;
   final List<String> types;
+  final List<String> enabledTypes;
+  final bool enableStreaming;
+  final bool enableDirectDownload;
+  final bool enableTorrents;
+  final List<String> disabledSubSources;
+  final List<String> disabledProviders;
+  final SourceManifestCatalog? discoveredCatalog;
   final bool allowLocalNetwork;
   final int updatedAtMs;
+
+  bool supportsTypeEnabled(String mediaType) =>
+      enabledTypes.contains(mediaType.toLowerCase());
 
   SourcePluginConfig copyWith({
     String? name,
@@ -637,6 +844,13 @@ class SourcePluginConfig {
     bool? isOnline,
     int? latencyMs,
     List<String>? types,
+    List<String>? enabledTypes,
+    bool? enableStreaming,
+    bool? enableDirectDownload,
+    bool? enableTorrents,
+    List<String>? disabledSubSources,
+    List<String>? disabledProviders,
+    SourceManifestCatalog? discoveredCatalog,
     int? updatedAtMs,
   }) {
     return SourcePluginConfig(
@@ -648,6 +862,13 @@ class SourcePluginConfig {
       isOnline: isOnline ?? this.isOnline,
       latencyMs: latencyMs ?? this.latencyMs,
       types: types ?? this.types,
+      enabledTypes: enabledTypes ?? this.enabledTypes,
+      enableStreaming: enableStreaming ?? this.enableStreaming,
+      enableDirectDownload: enableDirectDownload ?? this.enableDirectDownload,
+      enableTorrents: enableTorrents ?? this.enableTorrents,
+      disabledSubSources: disabledSubSources ?? this.disabledSubSources,
+      disabledProviders: disabledProviders ?? this.disabledProviders,
+      discoveredCatalog: discoveredCatalog ?? this.discoveredCatalog,
       allowLocalNetwork: allowLocalNetwork,
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
     );

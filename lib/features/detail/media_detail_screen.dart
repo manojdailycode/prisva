@@ -309,6 +309,43 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
                       _buildCastRow(context, bundle.cast),
                     ],
 
+                    if (bundle.metadataUnavailable) ...[
+                      SizedBox(height: tokens.gutterXl),
+                      GlassContainer(
+                        borderRadius: BorderRadius.circular(tokens.radiusCard),
+                        padding: EdgeInsets.all(tokens.gutterMd),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.cloud_off_rounded,
+                              size: 20,
+                              color: tokens.textSecondary,
+                            ),
+                            SizedBox(width: tokens.gutterSm),
+                            Expanded(
+                              child: Text(
+                                'Cast & similar titles unavailable right now.',
+                                style: tokens.metaLabel.copyWith(
+                                  color: tokens.textSecondary,
+                                ),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () => ref.invalidate(
+                                mediaDetailProvider(widget.mediaId),
+                              ),
+                              child: Text(
+                                'Retry',
+                                style: tokens.badgeMicro.copyWith(
+                                  color: tokens.accentPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+
                     if (bundle.recommendations.isNotEmpty) ...[
                       SizedBox(height: tokens.gutterXl),
                       Text('More Like This', style: tokens.titleSection),
