@@ -12,6 +12,7 @@ import 'package:prisva_app/core/widgets/glass_container.dart';
 import 'package:prisva_app/core/widgets/glass_pill_button.dart';
 import 'package:prisva_app/data/metadata/metadata_credentials_controller.dart';
 import 'package:prisva_app/domain/entities/media_details.dart';
+import 'package:prisva_app/features/personalization/content_preferences_controller.dart';
 import 'package:prisva_app/features/sources_settings/sources_account_controller.dart';
 
 /// Opens the Add Source Bottom Sheet (`JSON URL`, `JS Script`, `M3U Playlist`).
@@ -452,6 +453,7 @@ class SourcesSettingsScreen extends ConsumerWidget {
     final sources = ref.watch(sourcesControllerProvider);
     final sourceController = ref.read(sourcesControllerProvider.notifier);
     final themeState = ref.watch(themeControllerProvider);
+    final contentPrefs = ref.watch(contentPreferencesProvider);
     final creds = ref.watch(metadataCredentialsProvider);
     final flags = ref.watch(featureFlagsProvider);
     final topInset = MediaQuery.paddingOf(context).top;
@@ -754,6 +756,14 @@ class SourcesSettingsScreen extends ConsumerWidget {
                   title: 'Player & Subtitles',
                   subtitle: 'Hardware · .ASS / .SRT',
                   onTap: () => context.push('/settings/player'),
+                ),
+                Divider(height: 1, indent: 60, color: tokens.borderHairline),
+                _SettingsNavRow(
+                  icon: Icons.translate_rounded,
+                  iconTint: tokens.accentPrimary,
+                  title: 'Content Languages & Home Rows',
+                  subtitle: contentPrefs.formattedLanguagesSummary(),
+                  onTap: () => context.push('/settings/content-preferences'),
                 ),
                 Divider(height: 1, indent: 60, color: tokens.borderHairline),
                 _SettingsNavRow(

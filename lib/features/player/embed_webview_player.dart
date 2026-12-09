@@ -7,6 +7,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:prisva_app/core/logging/prisva_logger.dart';
 import 'package:prisva_app/core/security/prisva_security_guard.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
+import 'package:prisva_app/core/widgets/prisva_state_views.dart';
 
 typedef EmbedProgressCallback = void Function(
   Duration position,
@@ -434,7 +435,10 @@ class _EmbedWebViewPlayerState extends State<EmbedWebViewPlayer> {
       children: [
         WebViewWidget(controller: _controller!),
         if (_isLoading)
-          Center(child: CircularProgressIndicator(color: tokens.accentPrimary)),
+          PrisvaBrandedLoader(
+            title: 'Loading Stream',
+            subtitle: widget.embedUri.host,
+          ),
         if (_blockedRedirects > 0)
           Positioned(
             bottom: 16,

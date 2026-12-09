@@ -31,20 +31,24 @@ extension _OfflineSheets on _OfflineScreenState {
       final sizeLabel = byteLen > 0
           ? '${(byteLen / (1024 * 1024)).toStringAsFixed(1)} MB'
           : 'Local Video';
+      final pathStr = picked.path?.trim() ?? '';
+      final fileUriStr = pathStr.isNotEmpty
+          ? Uri.file(pathStr).toString()
+          : picked.uri.toString();
       final savedFile = ref
           .read(offlineControllerProvider.notifier)
           .addLocalFile(
-            path: picked.path ?? 'Device Storage',
+            path: pathStr.isNotEmpty ? pathStr : 'Device Storage',
             fileName: picked.name,
             sizeLabel: sizeLabel,
-            fileUri: picked.path ?? picked.uri.toString(),
+            fileUri: fileUriStr,
           );
       ref.invalidate(permissionsStatusProvider);
       if (!context.mounted) return;
-      final overrideUri = picked.uri.toString().isNotEmpty
-          ? picked.uri
-          : (picked.path != null ? Uri.file(picked.path!) : null);
-      if (picked.path != null || overrideUri != null) {
+      final overrideUri = pathStr.isNotEmpty
+          ? Uri.file(pathStr)
+          : (picked.uri.toString().isNotEmpty ? picked.uri : null);
+      if (overrideUri != null) {
         await LocalPlayerLauncher.openFile(
           context,
           savedFile,

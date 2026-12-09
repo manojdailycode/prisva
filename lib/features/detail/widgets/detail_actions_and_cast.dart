@@ -63,20 +63,26 @@ extension _DetailSheetsAndCast on _MediaDetailScreenState {
     MediaDetailBundle bundle, {
     StreamCandidate? stream,
     String? episodeLabel,
+    int? seasonNumber,
+    int? episodeNumber,
   }) {
     final mode = bundle.item.type == MediaType.anime
         ? PlayerMode.anime
         : (bundle.item.type == MediaType.series
               ? PlayerMode.series
               : PlayerMode.movie);
+    final effectiveSeason =
+        seasonNumber ??
+        (bundle.episodes.isNotEmpty ? bundle.episodes.first.seasonNumber : 1);
+    final effectiveEpisode =
+        episodeNumber ??
+        (bundle.episodes.isNotEmpty ? bundle.episodes.first.episodeNumber : 1);
     final effectiveEpisodeLabel =
         episodeLabel ??
         (bundle.episodes.isNotEmpty
             ? (mode == PlayerMode.series
-                  ? 'S${bundle.episodes.first.seasonNumber} · E${bundle.episodes.first.episodeNumber}'
-                  : (mode == PlayerMode.anime
-                        ? 'Ep ${bundle.episodes.first.episodeNumber}'
-                        : null))
+                  ? 'S$effectiveSeason · E$effectiveEpisode'
+                  : (mode == PlayerMode.anime ? 'Ep $effectiveEpisode' : null))
             : (mode == PlayerMode.series
                   ? 'S1 · E1'
                   : (mode == PlayerMode.anime ? 'Ep 1' : null)));
@@ -85,6 +91,9 @@ extension _DetailSheetsAndCast on _MediaDetailScreenState {
         stream ??
         bundle.streams.where((s) => !s.isMagnet).firstOrNull ??
         bundle.streams.firstOrNull;
+    final resumePos = ref
+        .read(libraryControllerProvider.notifier)
+        .resumePositionFor(bundle.item.id, episodeLabel: effectiveEpisodeLabel);
     Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute<void>(
         builder: (_) => AdaptivePlayerScreen(
@@ -95,12 +104,10 @@ extension _DetailSheetsAndCast on _MediaDetailScreenState {
             episodeLabel: effectiveEpisodeLabel,
             bundle: bundle,
             initialStream: firstPlayable,
-            seasonNumber: bundle.episodes.isNotEmpty
-                ? bundle.episodes.first.seasonNumber
-                : 1,
-            episodeNumber: bundle.episodes.isNotEmpty
-                ? bundle.episodes.first.episodeNumber
-                : 1,
+            externalSubtitles: firstPlayable?.subtitles ?? const [],
+            initialPosition: resumePos,
+            seasonNumber: effectiveSeason,
+            episodeNumber: effectiveEpisode,
             isDub: _isDubSelected,
           ),
         ),
@@ -208,7 +215,13 @@ extension _DetailSheetsAndCast on _MediaDetailScreenState {
                   title: Text('Play Episode', style: tokens.titleCard),
                   onTap: () {
                     Navigator.of(ctx).pop();
-                    _openPlayer(context, bundle, episodeLabel: epCode);
+                    _openPlayer(
+                      context,
+                      bundle,
+                      episodeLabel: epCode,
+                      seasonNumber: ep.seasonNumber,
+                      episodeNumber: ep.episodeNumber,
+                    );
                   },
                 ),
                 ListTile(

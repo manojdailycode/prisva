@@ -244,6 +244,8 @@ class LibraryController extends Notifier<LibraryState> {
       accentColors: item.accentColors,
       posterUrl: item.backdropUrl ?? item.posterUrl,
       updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+      positionMs: position.inMilliseconds,
+      durationMs: duration.inMilliseconds,
     );
     final nextHistory = [
       newEntry,
@@ -297,6 +299,8 @@ class LibraryController extends Notifier<LibraryState> {
         accentColors: h.accentColors,
         posterUrl: posterUrl ?? h.posterUrl,
         updatedAtMs: nowMs,
+        positionMs: h.positionMs,
+        durationMs: h.durationMs,
       );
       return updatedItem!;
     }).toList();
@@ -780,6 +784,8 @@ class LibraryController extends Notifier<LibraryState> {
     'progressFraction': h.progressFraction,
     'posterUrl': h.posterUrl,
     'updatedAtMs': h.updatedAtMs,
+    'positionMs': h.positionMs,
+    'durationMs': h.durationMs,
   };
 
   static WatchHistoryEntry? _historyFromMap(Map<String, dynamic> raw) {
@@ -803,7 +809,26 @@ class LibraryController extends Notifier<LibraryState> {
       accentColors: const [Color(0xFF282B36), Color(0xFF101218)],
       posterUrl: _asOptString(raw['posterUrl']),
       updatedAtMs: _asInt(raw['updatedAtMs']) ?? 0,
+      positionMs: _asInt(raw['positionMs']) ?? 0,
+      durationMs: _asInt(raw['durationMs']) ?? 0,
     );
+  }
+
+  Duration? resumePositionFor(String mediaId, {String? episodeLabel}) {
+    for (final h in state.history) {
+      if (h.mediaId != mediaId) continue;
+      if (episodeLabel != null &&
+          episodeLabel.isNotEmpty &&
+          h.episodeLabel != episodeLabel) {
+        continue;
+      }
+      if (h.positionMs <= 10000) return null;
+      if (h.durationMs > 0 && (h.positionMs / h.durationMs) >= 0.95) {
+        return null;
+      }
+      return Duration(milliseconds: h.positionMs);
+    }
+    return null;
   }
 
   static String _shortStatusLabel(LibraryStatus status) {

@@ -37,6 +37,10 @@ class MediaItem {
     this.trailerKey,
     this.sourceLabel,
     this.airingCountdownLabel,
+    this.originalLanguage,
+    this.popularity,
+    this.voteCount,
+    this.formatLabel,
   });
 
   final String id;
@@ -64,6 +68,10 @@ class MediaItem {
   final String? trailerKey;
   final String? sourceLabel;
   final String? airingCountdownLabel;
+  final String? originalLanguage;
+  final double? popularity;
+  final int? voteCount;
+  final String? formatLabel;
 
   /// Checks strictly against [now] whether the title is already released.
   bool isReleased([DateTime? now]) {
@@ -104,7 +112,15 @@ class MediaItem {
     return '${months[releaseDate!.month - 1]} ${releaseDate!.day}';
   }
 
-  MediaItem copyWith({bool? isInWatchlist, bool? isReminded, String? imdbId}) {
+  MediaItem copyWith({
+    bool? isInWatchlist,
+    bool? isReminded,
+    String? imdbId,
+    String? originalLanguage,
+    double? popularity,
+    int? voteCount,
+    String? formatLabel,
+  }) {
     return MediaItem(
       id: id,
       title: title,
@@ -131,6 +147,10 @@ class MediaItem {
       trailerKey: trailerKey,
       sourceLabel: sourceLabel,
       airingCountdownLabel: airingCountdownLabel,
+      originalLanguage: originalLanguage ?? this.originalLanguage,
+      popularity: popularity ?? this.popularity,
+      voteCount: voteCount ?? this.voteCount,
+      formatLabel: formatLabel ?? this.formatLabel,
     );
   }
 

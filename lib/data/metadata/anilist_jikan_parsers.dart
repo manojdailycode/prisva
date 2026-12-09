@@ -107,6 +107,9 @@ List<MediaItem> _parseJikanList(dynamic resData) {
       trailerKey: _extractSanitizedYouTubeId(
         j['trailer'] as Map<String, dynamic>?,
       ),
+      originalLanguage: 'ja',
+      voteCount: (j['members'] as num?)?.toInt(),
+      popularity: (j['popularity'] as num?)?.toDouble(),
       sourceLabel: 'Jikan Live',
     );
   }).toList();
@@ -146,12 +149,25 @@ MediaItem _mapAniListMedia(Map<String, dynamic> m) {
       ? PrisvaSecurityGuard.sanitizeYouTubeId(trailer?['id'] as String?)
       : null;
 
+  final status = (m['status'] ?? '').toString().toUpperCase();
+  final startMap = m['startDate'] as Map<String, dynamic>?;
+  DateTime? releaseDate;
+  if (status == 'NOT_YET_RELEASED' &&
+      startMap != null &&
+      startMap['year'] is int) {
+    releaseDate = DateTime(
+      startMap['year'] as int,
+      (startMap['month'] as int?) ?? 1,
+      (startMap['day'] as int?) ?? 1,
+    );
+  }
+
   return MediaItem(
     id: 'al-${m['id']}',
     anilistId: m['id'] as int?,
     title: title,
     type: MediaType.anime,
-    year: (m['seasonYear'] as int?) ?? 2025,
+    year: (m['seasonYear'] as int?) ?? (startMap?['year'] as int?) ?? 2025,
     rating: ((m['averageScore'] as num?)?.toDouble() ?? 84.0) / 10.0,
     genres: (m['genres'] as List? ?? const [])
         .map((g) => g.toString())
@@ -161,6 +177,7 @@ MediaItem _mapAniListMedia(Map<String, dynamic> m) {
     durationLabel: releasedEps != null ? '$releasedEps Eps' : 'Ongoing',
     accentColors: const [Color(0xFF2B2D3D), Color(0xFF12131A)],
     studioOrNetwork: studioName,
+    releaseDate: releaseDate,
     posterUrl: (cover['extraLarge'] ?? cover['large']) as String?,
     backdropUrl:
         (m['bannerImage'] as String?) ??
@@ -173,6 +190,10 @@ MediaItem _mapAniListMedia(Map<String, dynamic> m) {
     nextEpisodeLabel: countdown,
     airingCountdownLabel: countdown,
     trailerKey: safeYtId,
+    originalLanguage: 'ja',
+    popularity: (m['popularity'] as num?)?.toDouble(),
+    voteCount: (m['favourites'] as num?)?.toInt(),
+    formatLabel: _formatLabel(m['format']),
     sourceLabel: 'AniList Live',
   );
 }

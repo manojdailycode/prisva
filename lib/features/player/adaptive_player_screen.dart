@@ -20,6 +20,7 @@ import 'package:prisva_app/features/library/library_controller.dart';
 import 'package:prisva_app/features/offline/local_player_launcher.dart';
 import 'package:prisva_app/features/offline/loopback_header_proxy.dart';
 import 'package:prisva_app/features/player/embed_webview_player.dart';
+import 'package:prisva_app/features/player/player_device_controller.dart';
 import 'package:prisva_app/features/player/player_side_panels.dart';
 import 'package:prisva_app/features/player/video_player_engine.dart';
 import 'package:prisva_app/features/sources_settings/sources_account_controller.dart';
@@ -42,19 +43,24 @@ class AdaptivePlayerScreen extends ConsumerStatefulWidget {
 class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
     with WidgetsBindingObserver {
   late final VideoPlayerEngine _engine;
+  late final PlayerDeviceController _device;
   late final LibraryController _libraryNotifier;
   StreamSubscription<PlayerPlaybackState>? _sub;
   StreamSubscription<List<StreamCandidate>>? _progressiveStreamsSub;
+  StreamSubscription<double>? _volumeSub;
   PlayerPlaybackState _state = const PlayerPlaybackState();
 
   Timer? _hideHudTimer;
+  Timer? _sleepCountdownTimer;
   bool _hudVisible = true;
   bool _screenLocked = false;
   PlayerPanelType? _openPanel;
   double _brightnessLevel = 0.72;
   double _volumeLevel = 0.80;
+  Duration? _horizontalSeekTarget;
+  Duration? _horizontalSeekStart;
   String? _gestureFeedback;
-  String _animeSharpen = 'Fast';
+  String _animeSharpen = 'Off';
   String _sleepTimer = 'Off';
   bool _showNextEpisodeCard = false;
   late List<StreamCandidate> _liveStreams;
@@ -70,6 +76,10 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
   int _failoverHops = 0;
   DateTime _streamOpenedAt = DateTime.now();
   bool _hasManualStreamSwitch = false;
+  late int _currentSeason;
+  late int _currentEpisode;
+  late bool _currentIsDub;
+  String? _currentEpisodeLabel;
 
   static const int _maxFailoverHops = 3;
 
@@ -79,9 +89,19 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
     WidgetsBinding.instance.addObserver(this);
     _enterLandscape();
     _libraryNotifier = ref.read(libraryControllerProvider.notifier);
+    _device = ref.read(playerDeviceControllerProvider);
     _engine = ref.read(videoPlayerEngineFactoryProvider)();
     _state = _engine.currentState;
     _liveStreams = List<StreamCandidate>.from(widget.request.bundle.streams);
+    _currentSeason = widget.request.seasonNumber;
+    _currentEpisode = widget.request.episodeNumber;
+    _currentIsDub = widget.request.isDub;
+    _currentEpisodeLabel = widget.request.episodeLabel;
+
+    final prefs = ref.read(playerPreferencesProvider);
+    unawaited(_engine.applyPreferences(prefs));
+    unawaited(_initDeviceSensors());
+
     _sub = _engine.stateStream.listen((s) {
       if (!mounted) return;
       final nearEnd =
@@ -89,9 +109,18 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
               widget.request.mode == PlayerMode.anime) &&
           s.duration > const Duration(seconds: 60) &&
           (s.duration - s.position) <= const Duration(seconds: 30);
+      final atEnd =
+          s.duration > const Duration(seconds: 30) &&
+          (s.duration - s.position) <= const Duration(seconds: 1);
       setState(() {
         _state = s;
-        if (nearEnd) _showNextEpisodeCard = true;
+        if (atEnd && _sleepTimer == 'End of Ep') {
+          _sleepTimer = 'Off';
+          _showNextEpisodeCard = false;
+          unawaited(_engine.pause());
+        } else if (nearEnd && _sleepTimer != 'End of Ep') {
+          _showNextEpisodeCard = true;
+        }
       });
       if (s.hasError) {
         _maybeAttemptAutoFailover();
@@ -105,6 +134,19 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
     _openInitialOrFallback(initialCandidate);
     _startProgressiveMirrorSync();
     _resetAutoHideTimer();
+  }
+
+  Future<void> _initDeviceSensors() async {
+    final b = await _device.getBrightness();
+    final v = await _device.getVolume();
+    if (!mounted) return;
+    setState(() {
+      _brightnessLevel = b;
+      _volumeLevel = v;
+    });
+    _volumeSub = _device.listenVolume((vol) {
+      if (mounted) setState(() => _volumeLevel = vol);
+    });
   }
 
   void _openInitialOrFallback(StreamCandidate? candidate) {
@@ -134,11 +176,37 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
           candidateUri != null &&
           _isNonMediaManifestUri(candidateUri);
       if (candidateUri != null && !isManifestOrScript) {
-        _engine.open(candidateUri, headers: candidate?.headers ?? const {});
+        final subs = widget.request.externalSubtitles.isNotEmpty
+            ? widget.request.externalSubtitles
+            : (candidate?.subtitles ?? const <SubtitleOption>[]);
+        unawaited(
+          _openResolvedEngineUri(
+            candidateUri,
+            headers: candidate?.headers ?? const {},
+            externalSubtitles: subs,
+            initialPosition: widget.request.initialPosition,
+          ),
+        );
       } else {
         _noStreamFound = true;
       }
     }
+  }
+
+  Future<void> _openResolvedEngineUri(
+    Uri rawUri, {
+    Map<String, String> headers = const {},
+    List<SubtitleOption> externalSubtitles = const [],
+    Duration? initialPosition,
+  }) async {
+    final resolved = await _device.resolveLocalMediaUri(rawUri);
+    if (!mounted) return;
+    await _engine.open(
+      resolved,
+      headers: headers,
+      externalSubtitles: externalSubtitles,
+      initialPosition: initialPosition,
+    );
   }
 
   void _startProgressiveMirrorSync() {
@@ -152,10 +220,11 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
     final priorityMode = ref.read(featureFlagsProvider).sourcePriorityMode;
     final query = StreamResolutionQuery(
       item: widget.request.item,
-      season: widget.request.seasonNumber,
-      episode: widget.request.episodeNumber,
-      isDub: widget.request.isDub,
+      season: _currentSeason,
+      episode: _currentEpisode,
+      isDub: _currentIsDub,
     );
+    _progressiveStreamsSub?.cancel();
     _progressiveStreamsSub = ref
         .read(externalSourceResolverProvider)
         .resolveStreamsProgressively(
@@ -175,7 +244,7 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
           final ranked = ExternalSourceResolver.rankStreams(
             merged,
             mode: priorityMode,
-            preferDub: widget.request.isDub,
+            preferDub: _currentIsDub,
           );
           setState(() {
             _liveStreams = ranked;
@@ -188,6 +257,75 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
             }
           }
         });
+  }
+
+  Future<void> _switchEpisode(EpisodeItem ep, {bool? isDub}) async {
+    _flushPlaybackProgress(markFinal: false);
+    final nextDub = isDub ?? _currentIsDub;
+    final label = widget.request.mode == PlayerMode.series
+        ? 'S${ep.seasonNumber} · E${ep.episodeNumber}'
+        : 'Ep ${ep.episodeNumber} (${nextDub ? "DUB" : "SUB"})';
+    setState(() {
+      _currentSeason = ep.seasonNumber;
+      _currentEpisode = ep.episodeNumber;
+      _currentIsDub = nextDub;
+      _currentEpisodeLabel = label;
+      _showNextEpisodeCard = false;
+      _openPanel = null;
+      _liveStreams = const [];
+      _activeStream = null;
+      _activeEmbedUri = null;
+      _noStreamFound = true;
+      _failedStreamIds.clear();
+      _failoverHops = 0;
+      _hasManualStreamSwitch = false;
+    });
+    _startProgressiveMirrorSync();
+    if (mounted) {
+      PrisvaToast.show(
+        context,
+        'Loading $label…',
+        icon: Icons.play_arrow_rounded,
+      );
+    }
+  }
+
+  void _setSleepTimer(String option) {
+    _sleepCountdownTimer?.cancel();
+    setState(() => _sleepTimer = option);
+    final mins = switch (option) {
+      '15m' => 15,
+      '30m' => 30,
+      _ => 0,
+    };
+    if (mins > 0) {
+      _sleepCountdownTimer = Timer(Duration(minutes: mins), () {
+        if (!mounted) return;
+        unawaited(_engine.pause());
+        setState(() => _sleepTimer = 'Off');
+        PrisvaToast.show(
+          context,
+          'Sleep timer paused playback.',
+          icon: Icons.bedtime_outlined,
+        );
+      });
+      PrisvaToast.show(
+        context,
+        'Sleep timer set for $option',
+        icon: Icons.bedtime_outlined,
+      );
+    }
+  }
+
+  Future<void> _loadExternalSubtitle(String pathOrUri, String title) async {
+    await _engine.loadExternalSubtitle(pathOrUri, title: title);
+    if (mounted) {
+      PrisvaToast.show(
+        context,
+        'Loaded subtitle: $title',
+        icon: Icons.subtitles_outlined,
+      );
+    }
   }
 
   void _maybeAttemptAutoFailover() {
@@ -260,7 +398,7 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
         _embedError = null;
         _openPanel = null;
       });
-      _engine.open(uri, headers: s.headers);
+      _engine.open(uri, headers: s.headers, externalSubtitles: s.subtitles);
     }
   }
 
@@ -280,9 +418,13 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _hideHudTimer?.cancel();
+    _sleepCountdownTimer?.cancel();
     _sub?.cancel();
     _progressiveStreamsSub?.cancel();
+    _volumeSub?.cancel();
     unawaited(LoopbackHeaderProxy.stopActive());
+    unawaited(_device.resetAppBrightness());
+    unawaited(_device.releaseLocalMediaUri());
     _restorePortrait();
     _scheduleRecordPlayback();
     _engine.dispose();
@@ -303,7 +445,8 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
     if (markFinal) _playbackRecorded = true;
     _libraryNotifier.recordPlayback(
       item: widget.request.item,
-      episodeLabel: widget.request.episodeLabel ?? 'Movie',
+      episodeLabel:
+          _currentEpisodeLabel ?? widget.request.episodeLabel ?? 'Movie',
       position: recordPos,
       duration: recordDur,
     );
@@ -319,7 +462,8 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
         ? _embedDuration
         : _state.duration;
     final item = widget.request.item;
-    final epLabel = widget.request.episodeLabel ?? 'Movie';
+    final epLabel =
+        _currentEpisodeLabel ?? widget.request.episodeLabel ?? 'Movie';
     Future.microtask(() {
       try {
         _libraryNotifier.recordPlayback(
@@ -342,10 +486,12 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
     ]);
   }
 
-  Future<void> _restorePortrait() async {
-    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    await SystemChrome.restoreSystemUIOverlays();
-    await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  Future<void> _restorePortrait() {
+    return Future.wait([
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge),
+      SystemChrome.restoreSystemUIOverlays(),
+      SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]),
+    ]);
   }
 
   static bool _isNonMediaManifestUri(Uri uri) {
@@ -398,6 +544,8 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
     if (_isExiting) return;
     _isExiting = true;
     _recordPlaybackNow();
+    unawaited(_device.resetAppBrightness());
+    unawaited(_device.releaseLocalMediaUri());
     await _restorePortrait();
     if (mounted && Navigator.of(context).canPop()) {
       Navigator.of(context).pop();

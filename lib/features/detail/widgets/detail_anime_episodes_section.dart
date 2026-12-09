@@ -273,6 +273,8 @@ extension _DetailAnimeEpisodesSection on _MediaDetailScreenState {
                           bundle,
                           episodeLabel:
                               'Ep ${ep.episodeNumber} (${_isDubSelected ? "DUB" : "SUB"})',
+                          seasonNumber: ep.seasonNumber,
+                          episodeNumber: ep.episodeNumber,
                         )
                       : () {
                           _mutate(() => _notifiedEpisodes.add(ep.id));
@@ -371,6 +373,8 @@ extension _DetailAnimeEpisodesSection on _MediaDetailScreenState {
                   bundle,
                   episodeLabel:
                       'Ep ${ep.episodeNumber} (${_isDubSelected ? "DUB" : "SUB"})',
+                  seasonNumber: ep.seasonNumber,
+                  episodeNumber: ep.episodeNumber,
                 ),
                 onDownloadTap: () => showDownloadOptionsSheet(
                   context,

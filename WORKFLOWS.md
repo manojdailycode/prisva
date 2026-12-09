@@ -115,10 +115,33 @@ flowchart TD
 dart format --output=none --set-exit-if-changed lib test
 flutter analyze
 
-# 2. Automated Test Suite with Global Leak Tracking (69 tests passing)
+# 2. Automated Test Suite with Global Leak Tracking (110 tests passing)
 flutter test
 
 # 3. Build Cleanly Named Obfuscated + R8-Shrunk Release APK
 flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols
 # -> outputs: build/app/outputs/flutter-apk/Prisva-v1.0.1-release.apk (plus split-ABI APKs)
 ```
+
+---
+
+## 7. Hybrid Playback, Real Device Controls & Offline `fd://` Pipeline
+
+```mermaid
+flowchart TD
+    Launch["PlayerLaunchRequest (Stream / Local URI / initialPosition)"] --> CheckType{"Stream Format?"}
+    CheckType -->|"format == embed"| WebView["EmbedWebViewPlayer (webview_flutter + postMessage bridge)"]
+    CheckType -->|"Direct / Local"| ResolveUri["PlayerDeviceController.resolveLocalMediaUri()"]
+    ResolveUri -->|"content:// on Android"| FdBridge["MainActivity media_fd -> openContentFd() -> fd://"]
+    ResolveUri -->|"file:// or https://"| Mpv["MediaKitVideoPlayerEngine (libmpv)"]
+    FdBridge --> Mpv
+    Mpv --> Prefs["Apply hwdec, volume-max=200, sub-font/border/bg, preferred tracks"]
+    Mpv --> Gestures["Left Drag: App Brightness | Right Drag: Media Volume | Horiz Drag: Seek"]
+    Mpv --> Panels["PS1-PS8: Live Tracks, .SRT/.ASS Uri Load, Delays, Chapters, Episode Switch"]
+    WebView --> Exit["PopScope / _exitPlayer(): Record positionMs, Reset Brightness, Release FD, Restore Portrait"]
+    Mpv --> Exit
+```
+
+* **Brightness & Volume (`PlayerDeviceController`):** Left vertical drag updates app-window brightness (`screen_brightness`, reset on exit without needing `WRITE_SETTINGS`); right vertical drag adjusts hardware media volume (`flutter_volume_controller` with system popup hidden and hardware key listener synced); `Volume Boost` (`100%–200%`) uses `libmpv` `volume-max = 200`.
+* **Live Tracks, Sync & Chapters (`MediaKitVideoPlayerEngine`):** Subscribes to `_player.stream.tracks` / `track` to render real embedded audio/subtitle tracks in `PS3`/`PS7`/`PS8`, applies `audio-delay`, `sub-delay`, `sharpen`, `video-aspect-override`, loads external `.SRT`/`.ASS`/`.VTT` via `SubtitleTrack.uri(...)`, and reads MKV `chapter-list`.
+* **Numeric Resume & Offline Sidecars:** `WatchHistoryEntry` persists `positionMs` and `durationMs` so reopening local files or online titles seeks automatically to the saved timestamp; `LocalPlayerLauncher` also auto-discovers sidecar subtitle files alongside local/downloaded videos.

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prisva_app/core/logging/prisva_logger.dart';
 import 'package:prisva_app/core/network/resilient_dio_client.dart';
 import 'package:prisva_app/core/security/prisva_security_guard.dart';
+import 'package:prisva_app/domain/entities/home_section_config.dart';
 import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
 
@@ -131,10 +132,238 @@ class AniListJikanService {
       );
       final items = _parseJikanList(res.data);
       if (items.isNotEmpty) return items;
+      return const [];
     } catch (e) {
       PrisvaLogger.error('Jikan', 'Tertiary anime fetch failed', e);
     }
     return const [];
+  }
+
+  /// Paginated live Anime discovery backed by AniList GraphQL `Page` API
+  /// with automatic Jikan fallback on rate limit or timeout.
+  Future<PaginatedMediaPage> discoverAnimePage({
+    required BrowseQueryConfig query,
+    int page = 1,
+    int perPage = 20,
+    bool includeAdult = false,
+    String proxyUrl = '',
+    String? searchText,
+  }) async {
+    if (query.sourceKind == BrowseSourceKind.anilistRecommendations &&
+        query.seedAnilistId != null &&
+        page == 1) {
+      final recs = await _fetchAniListRecommendations(
+        query.seedAnilistId!,
+        includeAdult: includeAdult,
+      );
+      if (recs.isNotEmpty) {
+        return PaginatedMediaPage(items: recs, page: 1, hasMore: false);
+      }
+    }
+
+    final sortEnum = switch (query.sort) {
+      BrowseSortMode.topRated => 'SCORE_DESC',
+      BrowseSortMode.newest => 'START_DATE_DESC',
+      BrowseSortMode.upcoming => 'POPULARITY_DESC',
+      BrowseSortMode.trending =>
+        query.animeStatus == 'RELEASING' ? 'POPULARITY_DESC' : 'TRENDING_DESC',
+    };
+    final effectiveStatus = query.sort == BrowseSortMode.upcoming
+        ? 'NOT_YET_RELEASED'
+        : query.animeStatus;
+
+    const gql = r'''
+      query (
+        $page: Int,
+        $perPage: Int,
+        $isAdult: Boolean,
+        $sort: [MediaSort],
+        $status: MediaStatus,
+        $season: MediaSeason,
+        $seasonYear: Int,
+        $format: MediaFormat,
+        $genre: String,
+        $minScore: Int,
+        $minPop: Int,
+        $search: String
+      ) {
+        Page(page: $page, perPage: $perPage) {
+          pageInfo {
+            currentPage
+            lastPage
+            hasNextPage
+          }
+          media(
+            type: ANIME,
+            isAdult: $isAdult,
+            sort: $sort,
+            status: $status,
+            season: $season,
+            seasonYear: $seasonYear,
+            format: $format,
+            genre: $genre,
+            averageScore_greater: $minScore,
+            popularity_greater: $minPop,
+            search: $search
+          ) {
+            id
+            format
+            popularity
+            favourites
+            title { english romaji }
+            description(asHtml: false)
+            episodes
+            duration
+            averageScore
+            seasonYear
+            startDate { year month day }
+            status
+            genres
+            coverImage { extraLarge large }
+            bannerImage
+            trailer { id site }
+            studios(isMain: true) { nodes { name } }
+            nextAiringEpisode { episode airingAt }
+          }
+        }
+      }
+    ''';
+
+    final minScore = query.minRating != null
+        ? (query.minRating! * 10).round()
+        : null;
+    final minPop =
+        query.minVoteCount ??
+        (query.sort == BrowseSortMode.topRated && query.minRating == null
+            ? 10000
+            : null);
+
+    try {
+      final variables = <String, dynamic>{
+        'page': page,
+        'perPage': perPage,
+        'isAdult': includeAdult,
+        'sort': [sortEnum],
+        'status': ?effectiveStatus,
+        if (query.animeSeason != null) 'season': query.animeSeason,
+        if (query.animeYear != null || query.year != null)
+          'seasonYear': query.animeYear ?? query.year,
+        if (query.animeFormat != null) 'format': query.animeFormat,
+        if (query.genre != null && query.genre!.isNotEmpty)
+          'genre': query.genre,
+        'minScore': ?minScore,
+        'minPop': ?minPop,
+        if (searchText != null && searchText.trim().isNotEmpty)
+          'search': searchText.trim(),
+      };
+      final res = await _client.postJson(
+        _anilistEndpoint,
+        body: {'query': gql, 'variables': variables},
+      );
+      final pageMap =
+          (res.data as Map<String, dynamic>?)?['data']?['Page']
+              as Map<String, dynamic>?;
+      if (pageMap != null) {
+        final info = pageMap['pageInfo'] as Map<String, dynamic>? ?? const {};
+        final list = (pageMap['media'] as List? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map(_mapAniListMedia)
+            .toList();
+        return PaginatedMediaPage(
+          items: list,
+          page: (info['currentPage'] as int?) ?? page,
+          totalPages: (info['lastPage'] as int?) ?? page,
+          hasMore: (info['hasNextPage'] as bool?) ?? false,
+        );
+      }
+    } catch (e) {
+      PrisvaLogger.error('AniList', 'Paginated query failed, trying Jikan', e);
+    }
+
+    // Tier 2 fallback: Jikan paginated seasonal or top endpoint
+    try {
+      final jikanPath =
+          (query.animeSeason != null || effectiveStatus == 'RELEASING')
+          ? '/v4/seasons/now?page=$page&limit=$perPage'
+          : '/v4/top/anime?page=$page&limit=$perPage';
+      final res = await _client.getJson(
+        jikanUri(jikanPath, proxyUrl: proxyUrl),
+        maxRetries: 0,
+      );
+      final items = _parseJikanList(res.data);
+      final pagination =
+          (res.data as Map<String, dynamic>?)?['pagination']
+              as Map<String, dynamic>? ??
+          const {};
+      final hasNext = (pagination['has_next_page'] as bool?) ?? false;
+      return PaginatedMediaPage(
+        items: items,
+        page: page,
+        hasMore: hasNext && items.isNotEmpty,
+      );
+    } catch (e) {
+      PrisvaLogger.error('Jikan', 'Paginated anime fallback failed', e);
+      return PaginatedMediaPage(items: const [], page: page, hasMore: false);
+    }
+  }
+
+  Future<List<MediaItem>> _fetchAniListRecommendations(
+    int anilistId, {
+    required bool includeAdult,
+  }) async {
+    const gql = r'''
+      query ($id: Int, $isAdult: Boolean) {
+        Media(id: $id, type: ANIME, isAdult: $isAdult) {
+          recommendations(page: 1, perPage: 16, sort: RATING_DESC) {
+            nodes {
+              mediaRecommendation {
+                id
+                format
+                popularity
+                favourites
+                title { english romaji }
+                description(asHtml: false)
+                episodes
+                duration
+                averageScore
+                seasonYear
+                status
+                genres
+                coverImage { extraLarge large }
+                bannerImage
+                trailer { id site }
+                studios(isMain: true) { nodes { name } }
+                nextAiringEpisode { episode airingAt }
+              }
+            }
+          }
+        }
+      }
+    ''';
+    try {
+      final res = await _client.postJson(
+        _anilistEndpoint,
+        body: {
+          'query': gql,
+          'variables': {'id': anilistId, 'isAdult': includeAdult},
+        },
+      );
+      final nodes =
+          ((((res.data as Map<String, dynamic>?)?['data']
+                          as Map<String, dynamic>?)?['Media']
+                      as Map<String, dynamic>?)?['recommendations']
+                  as Map<String, dynamic>?)?['nodes']
+              as List? ??
+          const [];
+      return nodes
+          .whereType<Map<String, dynamic>>()
+          .map((n) => n['mediaRecommendation'])
+          .whereType<Map<String, dynamic>>()
+          .map(_mapAniListMedia)
+          .toList();
+    } catch (_) {
+      return const [];
+    }
   }
 
   Future<List<MediaItem>> searchAnime(

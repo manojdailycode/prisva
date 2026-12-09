@@ -196,6 +196,8 @@ extension _DetailMovieSeriesSections on _MediaDetailScreenState {
                 context,
                 bundle,
                 episodeLabel: 'S${ep.seasonNumber} · E${ep.episodeNumber}',
+                seasonNumber: ep.seasonNumber,
+                episodeNumber: ep.episodeNumber,
               ),
               onDownloadTap: () => showDownloadOptionsSheet(
                 context,

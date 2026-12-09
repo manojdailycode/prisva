@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/widgets/glass_pill_button.dart';
 import 'package:prisva_app/core/widgets/media_cards.dart';
+import 'package:prisva_app/core/widgets/prisva_state_views.dart';
 import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
 import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
@@ -37,11 +38,29 @@ class _AnimeCharacterDetailScreenState
     return Scaffold(
       backgroundColor: tokens.canvas,
       body: asyncChar.when(
-        loading: () => Center(
-          child: CircularProgressIndicator(color: tokens.accentPrimary),
+        loading: () => const PrisvaBrandedLoader(
+          title: 'Loading Character',
+          subtitle: 'Fetching AniList profile & seiyuu roles...',
         ),
-        error: (_, _) => Center(
-          child: Text('Character unavailable', style: tokens.titleCard),
+        error: (_, _) => SafeArea(
+          child: Center(
+            child: Padding(
+              padding: EdgeInsets.all(tokens.gutterLg),
+              child: PrisvaStatusView(
+                icon: Icons.wifi_off_rounded,
+                showBrandEmblem: true,
+                title: 'Character unavailable',
+                message: 'Check your internet connection and retry fetching from AniList.',
+                primaryLabel: 'Try Again',
+                onPrimaryTap: () =>
+                    ref.invalidate(characterDetailProvider(widget.characterId)),
+                secondaryLabel: 'Go Back',
+                secondaryIcon: Icons.arrow_back_rounded,
+                onSecondaryTap: () =>
+                    context.canPop() ? context.pop() : context.go('/home'),
+              ),
+            ),
+          ),
         ),
         data: (character) => CustomScrollView(
           slivers: [
@@ -358,11 +377,30 @@ class _VoiceActorDetailScreenState
     return Scaffold(
       backgroundColor: tokens.canvas,
       body: asyncVa.when(
-        loading: () => Center(
-          child: CircularProgressIndicator(color: tokens.accentPrimary),
+        loading: () => const PrisvaBrandedLoader(
+          title: 'Loading Voice Actor',
+          subtitle: 'Fetching AniList credits...',
         ),
-        error: (_, _) => Center(
-          child: Text('Voice actor unavailable', style: tokens.titleCard),
+        error: (_, _) => SafeArea(
+          child: Center(
+            child: Padding(
+              padding: EdgeInsets.all(tokens.gutterLg),
+              child: PrisvaStatusView(
+                icon: Icons.wifi_off_rounded,
+                showBrandEmblem: true,
+                title: 'Voice actor unavailable',
+                message: 'Check your internet connection and retry fetching from AniList.',
+                primaryLabel: 'Try Again',
+                onPrimaryTap: () => ref.invalidate(
+                  voiceActorDetailProvider(widget.voiceActorId),
+                ),
+                secondaryLabel: 'Go Back',
+                secondaryIcon: Icons.arrow_back_rounded,
+                onSecondaryTap: () =>
+                    context.canPop() ? context.pop() : context.go('/home'),
+              ),
+            ),
+          ),
         ),
         data: (va) {
           final roles = List<SeiyuuRoleEntry>.from(va.roles);

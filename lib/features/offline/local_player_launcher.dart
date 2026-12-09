@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:prisva_app/core/security/prisva_security_guard.dart';
 import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
+import 'package:prisva_app/features/library/library_controller.dart';
 import 'package:prisva_app/features/offline/loopback_header_proxy.dart';
 import 'package:prisva_app/features/offline/offline_controller.dart';
 import 'package:prisva_app/features/player/adaptive_player_screen.dart';
@@ -57,6 +60,17 @@ class LocalPlayerLauncher {
       techSummary: '${file.codecBadge} · ${file.sizeLabel}',
     );
 
+    Duration? resumePos;
+    try {
+      final container = ProviderScope.containerOf(context, listen: false);
+      resumePos = container
+          .read(libraryControllerProvider.notifier)
+          .resumePositionFor(localItem.id);
+    } catch (_) {}
+
+    final sidecarSubs = await _findSidecarSubtitles(playableUri);
+    if (!context.mounted) return;
+
     await Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute<void>(
         builder: (_) => AdaptivePlayerScreen(
@@ -67,10 +81,57 @@ class LocalPlayerLauncher {
             episodeLabel: file.year != null ? '${file.year}' : null,
             bundle: bundle,
             localFileUri: playableUri,
+            externalSubtitles: sidecarSubs,
+            initialPosition: resumePos,
           ),
         ),
       ),
     );
+  }
+
+  static Future<List<SubtitleOption>> _findSidecarSubtitles(
+    Uri? mediaUri,
+  ) async {
+    if (mediaUri == null || mediaUri.scheme.toLowerCase() != 'file') {
+      return const [];
+    }
+    try {
+      final file = File(mediaUri.toFilePath());
+      final dir = file.parent;
+      if (!await dir.exists()) return const [];
+      final baseName = file.uri.pathSegments.last.replaceAll(
+        RegExp(r'\.[^.]+$'),
+        '',
+      );
+      final isDownloadDir = dir.path.toLowerCase().contains('downloads');
+      final subs = <SubtitleOption>[];
+      await for (final entity in dir.list(followLinks: false)) {
+        if (entity is! File) continue;
+        final lower = entity.path.toLowerCase();
+        if (!lower.endsWith('.srt') &&
+            !lower.endsWith('.ass') &&
+            !lower.endsWith('.vtt')) {
+          continue;
+        }
+        final subName = entity.uri.pathSegments.last;
+        if (!isDownloadDir &&
+            baseName.isNotEmpty &&
+            !subName.toLowerCase().startsWith(baseName.toLowerCase())) {
+          continue;
+        }
+        subs.add(
+          SubtitleOption(
+            id: 'sidecar-${subs.length}',
+            label: subName,
+            languageCode: 'und',
+            url: entity.path,
+          ),
+        );
+      }
+      return subs;
+    } catch (_) {
+      return const [];
+    }
   }
 
   static Future<void> openLocalByMediaId(

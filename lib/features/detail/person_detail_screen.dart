@@ -6,6 +6,7 @@ import 'package:prisva_app/core/layout/prisva_layout.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/widgets/glass_pill_button.dart';
 import 'package:prisva_app/core/widgets/media_cards.dart';
+import 'package:prisva_app/core/widgets/prisva_state_views.dart';
 import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
 import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
@@ -37,11 +38,30 @@ class _PersonDetailScreenState extends ConsumerState<PersonDetailScreen> {
     return Scaffold(
       backgroundColor: tokens.canvas,
       body: asyncPerson.when(
-        loading: () => Center(
-          child: CircularProgressIndicator(color: tokens.accentPrimary),
+        loading: () => const PrisvaBrandedLoader(
+          title: 'Loading Profile',
+          subtitle: 'Fetching credits & filmography...',
         ),
-        error: (_, _) => Center(
-          child: Text('Unable to load profile', style: tokens.titleCard),
+        error: (_, _) => SafeArea(
+          child: Center(
+            child: Padding(
+              padding: EdgeInsets.all(tokens.gutterLg),
+              child: PrisvaStatusView(
+                icon: Icons.wifi_off_rounded,
+                showBrandEmblem: true,
+                title: 'Unable to load profile',
+                message:
+                    'Check your internet connection or TMDB key and try again.',
+                primaryLabel: 'Try Again',
+                onPrimaryTap: () =>
+                    ref.invalidate(personDetailProvider(widget.personId)),
+                secondaryLabel: 'Go Back',
+                secondaryIcon: Icons.arrow_back_rounded,
+                onSecondaryTap: () =>
+                    context.canPop() ? context.pop() : context.go('/home'),
+              ),
+            ),
+          ),
         ),
         data: (person) {
           final libState = ref.watch(libraryControllerProvider);

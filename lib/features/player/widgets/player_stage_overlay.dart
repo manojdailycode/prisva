@@ -125,8 +125,10 @@ extension _PlayerStageOverlay on _AdaptivePlayerScreenState {
                       SizedBox(width: tokens.gutterSm),
                       Expanded(
                         child: Text(
-                          widget.request.episodeLabel != null
-                              ? '${widget.request.title} · ${widget.request.episodeLabel}'
+                          (_currentEpisodeLabel ??
+                                      widget.request.episodeLabel) !=
+                                  null
+                              ? '${widget.request.title} · ${_currentEpisodeLabel ?? widget.request.episodeLabel}'
                               : widget.request.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -180,22 +182,60 @@ extension _PlayerStageOverlay on _AdaptivePlayerScreenState {
                 if (_screenLocked) return;
                 final width = MediaQuery.sizeOf(context).width;
                 final delta = -details.delta.dy / 220;
-                _mutate(() {
-                  if (details.localPosition.dx < width * 0.5) {
-                    _brightnessLevel = (_brightnessLevel + delta).clamp(
-                      0.0,
-                      1.0,
-                    );
-                    _gestureFeedback =
-                        'Brightness ${(_brightnessLevel * 100).round()}%';
-                  } else {
-                    _volumeLevel = (_volumeLevel + delta).clamp(0.0, 1.0);
-                    _gestureFeedback =
-                        'Volume ${(_volumeLevel * 100).round()}%';
-                  }
-                });
+                if (details.localPosition.dx < width * 0.5) {
+                  final nextB = (_brightnessLevel + delta).clamp(0.02, 1.0);
+                  _mutate(() {
+                    _brightnessLevel = nextB;
+                    _gestureFeedback = 'Brightness ${(nextB * 100).round()}%';
+                  });
+                  unawaited(_device.setAppBrightness(nextB));
+                } else {
+                  final nextV = (_volumeLevel + delta).clamp(0.0, 1.0);
+                  _mutate(() {
+                    _volumeLevel = nextV;
+                    _gestureFeedback = 'Volume ${(nextV * 100).round()}%';
+                  });
+                  unawaited(_device.setVolume(nextV));
+                }
               },
               onVerticalDragEnd: (_) => _mutate(() => _gestureFeedback = null),
+              onHorizontalDragStart: (_) {
+                if (_screenLocked) return;
+                _horizontalSeekStart = _state.position;
+                _horizontalSeekTarget = _state.position;
+              },
+              onHorizontalDragUpdate: (details) {
+                if (_screenLocked || _horizontalSeekTarget == null) return;
+                final width = MediaQuery.sizeOf(context).width
+                    .clamp(200.0, 4000.0);
+                final deltaMs = ((details.delta.dx / width) * 90000).round();
+                final maxDur = _state.duration > Duration.zero
+                    ? _state.duration
+                    : const Duration(hours: 4);
+                final rawNext =
+                    _horizontalSeekTarget! + Duration(milliseconds: deltaMs);
+                final clamped = rawNext < Duration.zero
+                    ? Duration.zero
+                    : (rawNext > maxDur ? maxDur : rawNext);
+                _horizontalSeekTarget = clamped;
+                final diffSec =
+                    (clamped - (_horizontalSeekStart ?? _state.position))
+                        .inSeconds;
+                final sign = diffSec >= 0 ? '+' : '-';
+                _mutate(() {
+                  _gestureFeedback =
+                      '${_fmtDuration(clamped)} ($sign${diffSec.abs()}s)';
+                });
+              },
+              onHorizontalDragEnd: (_) {
+                final target = _horizontalSeekTarget;
+                _horizontalSeekStart = null;
+                _horizontalSeekTarget = null;
+                if (target != null && !_screenLocked) {
+                  unawaited(_engine.seek(target));
+                }
+                _mutate(() => _gestureFeedback = null);
+              },
             ),
 
           if (_gestureFeedback != null)
@@ -400,14 +440,19 @@ extension _PlayerStageOverlay on _AdaptivePlayerScreenState {
                   onSubtitleTrackChanged: (id) =>
                       _engine.selectSubtitleTrack(id),
                   animeSharpenMode: _animeSharpen,
-                  onAnimeSharpenChanged: (m) =>
-                      _mutate(() => _animeSharpen = m),
+                  onAnimeSharpenChanged: (m) {
+                    _mutate(() => _animeSharpen = m);
+                    unawaited(_engine.setSharpenMode(m));
+                  },
                   sleepTimerLabel: _sleepTimer,
-                  onSleepTimerChanged: (t) => _mutate(() => _sleepTimer = t),
+                  onSleepTimerChanged: _setSleepTimer,
                   activeStream: _activeStream,
                   localFileUri: widget.request.localFileUri,
                   onToggleWebView: _switchToWebViewStream,
                   onOpenExternal: _openExternalPlayer,
+                  onLoadExternalSubtitle: (pathOrUri, name) =>
+                      unawaited(_loadExternalSubtitle(pathOrUri, name)),
+                  onEpisodeSelected: (ep) => unawaited(_switchEpisode(ep)),
                 ),
               ),
             ),
@@ -442,8 +487,22 @@ extension _PlayerStageOverlay on _AdaptivePlayerScreenState {
                             minHeight: 38,
                             horizontalPadding: 10,
                             onTap: () {
-                              _engine.seek(Duration.zero);
-                              _mutate(() => _showNextEpisodeCard = false);
+                              final nextEp = widget.request.bundle.episodes
+                                  .where(
+                                    (e) =>
+                                        e.isReleased() &&
+                                        (e.seasonNumber > _currentSeason ||
+                                            (e.seasonNumber == _currentSeason &&
+                                                e.episodeNumber >
+                                                    _currentEpisode)),
+                                  )
+                                  .firstOrNull;
+                              if (nextEp != null) {
+                                unawaited(_switchEpisode(nextEp));
+                              } else {
+                                _engine.seek(Duration.zero);
+                                _mutate(() => _showNextEpisodeCard = false);
+                              }
                             },
                           ),
                         ),

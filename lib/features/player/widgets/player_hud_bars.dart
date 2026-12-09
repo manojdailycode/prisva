@@ -9,6 +9,8 @@ class PlayerLaunchRequest {
     this.episodeLabel,
     this.initialStream,
     this.localFileUri,
+    this.externalSubtitles = const [],
+    this.initialPosition,
     this.skipToEndPreview = false,
     this.seasonNumber = 1,
     this.episodeNumber = 1,
@@ -22,6 +24,8 @@ class PlayerLaunchRequest {
   final String? episodeLabel;
   final StreamCandidate? initialStream;
   final Uri? localFileUri;
+  final List<SubtitleOption> externalSubtitles;
+  final Duration? initialPosition;
   final bool skipToEndPreview;
   final int seasonNumber;
   final int episodeNumber;
@@ -53,8 +57,8 @@ extension _PlayerHudBars on _AdaptivePlayerScreenState {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                widget.request.episodeLabel != null
-                    ? '${widget.request.title} · ${widget.request.episodeLabel}'
+                (_currentEpisodeLabel ?? widget.request.episodeLabel) != null
+                    ? '${widget.request.title} · ${_currentEpisodeLabel ?? widget.request.episodeLabel}'
                     : widget.request.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -231,14 +235,15 @@ extension _PlayerHudBars on _AdaptivePlayerScreenState {
                               : PlayerPanelType.audioSubsScript),
                   ),
                 ),
-                if (isLocal)
-                  _hudPill(
-                    context,
-                    label: 'Boost ${_state.volumeBoostPercent}%',
-                    onTap: () => _mutate(
-                      () => _openPanel = PlayerPanelType.localBoostSync,
-                    ),
+                _hudPill(
+                  context,
+                  label: 'Boost ${_state.volumeBoostPercent}%',
+                  onTap: () => _mutate(
+                    () => _openPanel = isLocal
+                        ? PlayerPanelType.localBoostSync
+                        : PlayerPanelType.audioSubsScript,
                   ),
+                ),
                 if (mode == PlayerMode.movie)
                   _hudPill(
                     context,

@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'package:prisva_app/core/permissions/prisva_permission_service.dart';
 import 'package:prisva_app/core/security/prisva_security_guard.dart';
@@ -48,6 +51,8 @@ class PlayerSidePanel extends ConsumerStatefulWidget {
     this.localFileUri,
     this.onToggleWebView,
     this.onOpenExternal,
+    this.onLoadExternalSubtitle,
+    this.onEpisodeSelected,
   });
 
   final PlayerPanelType panel;
@@ -72,6 +77,8 @@ class PlayerSidePanel extends ConsumerStatefulWidget {
   final Uri? localFileUri;
   final ValueChanged<StreamCandidate>? onToggleWebView;
   final VoidCallback? onOpenExternal;
+  final void Function(String pathOrUri, String title)? onLoadExternalSubtitle;
+  final ValueChanged<EpisodeItem>? onEpisodeSelected;
 
   @override
   ConsumerState<PlayerSidePanel> createState() => _PlayerSidePanelState();
@@ -466,27 +473,53 @@ class _PlayerSidePanelState extends ConsumerState<PlayerSidePanel> {
         ),
         SizedBox(height: tokens.gutterMd),
         if (_audioSubTab == 0) ...[
-          _selectableTrackTile(
-            context,
-            id: 'track-1',
-            title: 'English · 5.1 AAC',
-            selected: widget.state.activeAudioTrackId == 'track-1',
-            onTap: () => widget.onAudioTrackChanged('track-1'),
+          if (widget.state.audioTracks.isEmpty)
+            Padding(
+              padding: EdgeInsets.only(bottom: tokens.gutterSm),
+              child: Text(
+                'Using default audio track (no alternate embedded tracks detected).',
+                style: tokens.metaLabel.copyWith(
+                  color: tokens.heroTextSecondary,
+                ),
+              ),
+            )
+          else
+            ...widget.state.audioTracks.map(
+              (track) => _selectableTrackTile(
+                context,
+                id: track.id,
+                title: track.label,
+                selected: widget.state.activeAudioTrackId == track.id,
+                onTap: () => widget.onAudioTrackChanged(track.id),
+              ),
+            ),
+          SizedBox(height: tokens.gutterSm),
+          Text(
+            'Volume Boost (${widget.state.volumeBoostPercent}%)',
+            style: tokens.titleCard,
           ),
-          _selectableTrackTile(
+          Slider(
+            min: 100,
+            max: 200,
+            divisions: 10,
+            value: widget.state.volumeBoostPercent.toDouble().clamp(100, 200),
+            onChanged: (v) => widget.onVolumeBoostChanged(v.round()),
+          ),
+          _delayStepper(
             context,
-            id: 'track-2',
-            title: 'Original · Stereo',
-            selected: widget.state.activeAudioTrackId == 'track-2',
-            onTap: () => widget.onAudioTrackChanged('track-2'),
+            label: 'Audio Delay Sync',
+            valueSec: widget.state.audioDelaySec,
+            onChanged: widget.onAudioDelayChanged,
           ),
         ] else if (_audioSubTab == 1) ...[
-          _selectableTrackTile(
-            context,
-            id: 'sub-en',
-            title: 'English (.SRT)',
-            selected: widget.state.activeSubtitleTrackId == 'sub-en',
-            onTap: () => widget.onSubtitleTrackChanged('sub-en'),
+          ...widget.state.subtitleTracks.map(
+            (sub) => _selectableTrackTile(
+              context,
+              id: sub.id,
+              title: sub.isExternal ? '${sub.label} (External)' : sub.label,
+              selected: widget.state.activeSubtitleTrackId == sub.id,
+              onTap: () => widget.onSubtitleTrackChanged(sub.id),
+            ),
           ),
           _selectableTrackTile(
             context,
@@ -516,8 +549,17 @@ class _PlayerSidePanelState extends ConsumerState<PlayerSidePanel> {
 
   Widget _buildChaptersPanel(BuildContext context) {
     final tokens = context.tokens;
+    final chapters = widget.state.chapters.isNotEmpty
+        ? widget.state.chapters
+        : widget.bundle.chapters;
+    if (chapters.isEmpty) {
+      return Text(
+        'No embedded chapters found in this video.',
+        style: tokens.metaLabel.copyWith(color: tokens.heroTextSecondary),
+      );
+    }
     return Column(
-      children: widget.bundle.chapters.map((ch) {
+      children: chapters.map((ch) {
         final active =
             widget.state.position >= ch.timestamp &&
             (widget.state.position - ch.timestamp).inMinutes < 10;
@@ -614,7 +656,13 @@ class _PlayerSidePanelState extends ConsumerState<PlayerSidePanel> {
                           ? tokens.success
                           : tokens.accentPrimary,
                     ),
-                    onTap: () => widget.onSeek(Duration.zero),
+                    onTap: () {
+                      if (widget.onEpisodeSelected != null) {
+                        widget.onEpisodeSelected!(ep);
+                      } else {
+                        widget.onSeek(Duration.zero);
+                      }
+                    },
                   ),
                 ),
               ),
@@ -629,34 +677,39 @@ class _PlayerSidePanelState extends ConsumerState<PlayerSidePanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Audio Version', style: tokens.titleCard),
+        Text('Audio Tracks', style: tokens.titleCard),
         SizedBox(height: tokens.gutterXs),
-        Wrap(
-          spacing: 6,
-          children: [
-            ChoiceChip(
-              label: const Text('Japanese (SUB)'),
-              selected: widget.state.activeAudioTrackId != 'dub-en',
-              selectedColor: tokens.accentPrimary,
-              onSelected: (_) => widget.onAudioTrackChanged('sub-ja'),
-            ),
-            ChoiceChip(
-              label: const Text('English (DUB)'),
-              selected: widget.state.activeAudioTrackId == 'dub-en',
-              selectedColor: tokens.accentPrimary,
-              onSelected: (_) => widget.onAudioTrackChanged('dub-en'),
-            ),
-          ],
-        ),
+        if (widget.state.audioTracks.isEmpty)
+          Text(
+            'Using default audio track.',
+            style: tokens.metaLabel.copyWith(color: tokens.heroTextSecondary),
+          )
+        else
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: widget.state.audioTracks
+                .map(
+                  (track) => ChoiceChip(
+                    label: Text(track.label),
+                    selected: widget.state.activeAudioTrackId == track.id,
+                    selectedColor: tokens.accentPrimary,
+                    onSelected: (_) => widget.onAudioTrackChanged(track.id),
+                  ),
+                )
+                .toList(),
+          ),
         SizedBox(height: tokens.gutterMd),
-        Text('Styled Subtitles (.ASS)', style: tokens.titleCard),
+        Text('Subtitles (.ASS / .SRT)', style: tokens.titleCard),
         SizedBox(height: tokens.gutterXs),
-        _selectableTrackTile(
-          context,
-          id: 'sub-ass',
-          title: 'English (Styled .ASS)',
-          selected: widget.state.activeSubtitleTrackId != 'sub-off',
-          onTap: () => widget.onSubtitleTrackChanged('sub-ass'),
+        ...widget.state.subtitleTracks.map(
+          (sub) => _selectableTrackTile(
+            context,
+            id: sub.id,
+            title: sub.isExternal ? '${sub.label} (External)' : sub.label,
+            selected: widget.state.activeSubtitleTrackId == sub.id,
+            onTap: () => widget.onSubtitleTrackChanged(sub.id),
+          ),
         ),
         _selectableTrackTile(
           context,
@@ -664,6 +717,12 @@ class _PlayerSidePanelState extends ConsumerState<PlayerSidePanel> {
           title: 'Off',
           selected: widget.state.activeSubtitleTrackId == 'sub-off',
           onTap: () => widget.onSubtitleTrackChanged('sub-off'),
+        ),
+        SizedBox(height: tokens.gutterXs),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.upload_file_outlined, size: 16),
+          label: Text(_loadedExternalSubName ?? '+ Load External .SRT/.ASS'),
+          onPressed: _pickExternalSubtitle,
         ),
         SizedBox(height: tokens.gutterMd),
         Text('Anime4K Video Sharpen', style: tokens.titleCard),
@@ -711,20 +770,26 @@ class _PlayerSidePanelState extends ConsumerState<PlayerSidePanel> {
         ),
         SizedBox(height: tokens.gutterMd),
         if (_localTab == 0) ...[
-          _selectableTrackTile(
-            context,
-            id: 'track-1',
-            title: 'Track 1 · English DTS-HD 5.1',
-            selected: widget.state.activeAudioTrackId == 'track-1',
-            onTap: () => widget.onAudioTrackChanged('track-1'),
-          ),
-          _selectableTrackTile(
-            context,
-            id: 'track-2',
-            title: 'Track 2 · Original EAC3 5.1',
-            selected: widget.state.activeAudioTrackId == 'track-2',
-            onTap: () => widget.onAudioTrackChanged('track-2'),
-          ),
+          if (widget.state.audioTracks.isEmpty)
+            Padding(
+              padding: EdgeInsets.only(bottom: tokens.gutterSm),
+              child: Text(
+                'Using default embedded audio track.',
+                style: tokens.metaLabel.copyWith(
+                  color: tokens.heroTextSecondary,
+                ),
+              ),
+            )
+          else
+            ...widget.state.audioTracks.map(
+              (track) => _selectableTrackTile(
+                context,
+                id: track.id,
+                title: track.label,
+                selected: widget.state.activeAudioTrackId == track.id,
+                onTap: () => widget.onAudioTrackChanged(track.id),
+              ),
+            ),
           SizedBox(height: tokens.gutterSm),
           Text(
             'Volume Boost (${widget.state.volumeBoostPercent}%)',
@@ -744,6 +809,23 @@ class _PlayerSidePanelState extends ConsumerState<PlayerSidePanel> {
             onChanged: widget.onAudioDelayChanged,
           ),
         ] else if (_localTab == 1) ...[
+          ...widget.state.subtitleTracks.map(
+            (sub) => _selectableTrackTile(
+              context,
+              id: sub.id,
+              title: sub.isExternal ? '${sub.label} (External)' : sub.label,
+              selected: widget.state.activeSubtitleTrackId == sub.id,
+              onTap: () => widget.onSubtitleTrackChanged(sub.id),
+            ),
+          ),
+          _selectableTrackTile(
+            context,
+            id: 'sub-off',
+            title: 'Off',
+            selected: widget.state.activeSubtitleTrackId == 'sub-off',
+            onTap: () => widget.onSubtitleTrackChanged('sub-off'),
+          ),
+          SizedBox(height: tokens.gutterSm),
           OutlinedButton.icon(
             icon: const Icon(Icons.upload_file_outlined, size: 16),
             label: Text(_loadedExternalSubName ?? '+ Load External .SRT/.ASS'),
@@ -866,8 +948,20 @@ class _PlayerSidePanelState extends ConsumerState<PlayerSidePanel> {
         type: FileType.custom,
         allowedExtensions: ['srt', 'ass', 'vtt'],
       );
-      if (picked != null && mounted) {
-        setState(() => _loadedExternalSubName = picked.name);
+      if (picked == null || !mounted) return;
+      var subPath = picked.path?.trim() ?? '';
+      if (subPath.isEmpty) {
+        final bytes = await picked.readAsBytes();
+        final tmpDir = await getTemporaryDirectory();
+        final safeName = PrisvaSecurityGuard.sanitizeFileName(picked.name);
+        final outFile = File('${tmpDir.path}/$safeName');
+        await outFile.writeAsBytes(bytes, flush: true);
+        subPath = outFile.path;
+      }
+      if (!mounted) return;
+      setState(() => _loadedExternalSubName = picked.name);
+      if (subPath.isNotEmpty) {
+        widget.onLoadExternalSubtitle?.call(subPath, picked.name);
       }
     } catch (_) {
       // Safe fallback in headless test environments

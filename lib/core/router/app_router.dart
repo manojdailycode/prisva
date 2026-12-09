@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:prisva_app/core/widgets/floating_glass_nav_bar.dart';
+import 'package:prisva_app/domain/entities/home_section_config.dart';
 import 'package:prisva_app/features/detail/anime_character_seiyuu_screens.dart';
 import 'package:prisva_app/features/detail/collection_detail_screen.dart';
 import 'package:prisva_app/features/detail/media_detail_screen.dart';
@@ -56,12 +57,40 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/browse/:category',
-        pageBuilder: (context, state) => _appleSlidePage(
-          state,
-          BrowseCatalogScreen(
-            category: state.pathParameters['category'] ?? 'all',
-          ),
-        ),
+        pageBuilder: (context, state) {
+          final category = state.pathParameters['category'] ?? 'all';
+          final qp = state.uri.queryParameters;
+          BrowseQueryConfig? query = state.extra is BrowseQueryConfig
+              ? state.extra as BrowseQueryConfig
+              : null;
+          if (query == null && qp.isNotEmpty) {
+            BrowseSortMode? sortOverride;
+            final sortName = qp['sort'];
+            if (sortName != null) {
+              for (final m in BrowseSortMode.values) {
+                if (m.name == sortName) {
+                  sortOverride = m;
+                  break;
+                }
+              }
+            }
+            query = BrowseQueryConfig.fromSlug(
+              category,
+              titleOverride: qp['title'],
+              sectionId: qp['section'],
+              languageCode: qp['lang'],
+              genre: qp['genre'],
+              sortOverride: sortOverride,
+              animeSeason: qp['season'],
+              animeYear: int.tryParse(qp['year'] ?? ''),
+              seedMediaId: qp['seedId'],
+            );
+          }
+          return _appleSlidePage(
+            state,
+            BrowseCatalogScreen(category: category, initialQuery: query),
+          );
+        },
       ),
       GoRoute(
         path: '/search',
@@ -136,6 +165,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/settings/player',
         pageBuilder: (context, state) =>
             _appleSlidePage(state, const PlayerSubtitlesSettingsScreen()),
+      ),
+      GoRoute(
+        path: '/settings/content-preferences',
+        pageBuilder: (context, state) =>
+            _appleSlidePage(state, const ContentPreferencesScreen()),
       ),
       GoRoute(
         path: '/settings/metadata',

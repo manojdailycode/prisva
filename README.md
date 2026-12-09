@@ -11,7 +11,7 @@
   <img alt="Flutter" src="https://img.shields.io/badge/Flutter-3.x_%2F_Dart_%5E3.14-2C2C2E?style=for-the-badge&logo=flutter&logoColor=white" />
   <img alt="State" src="https://img.shields.io/badge/State-Riverpod_%2B_GoRouter-7C5515?style=for-the-badge" />
   <img alt="Playback" src="https://img.shields.io/badge/Engine-media__kit_(libmpv)-047857?style=for-the-badge" />
-  <img alt="Tests" src="https://img.shields.io/badge/Tests-98_Passing-C81E45?style=for-the-badge" />
+  <img alt="Tests" src="https://img.shields.io/badge/Tests-110_Passing-C81E45?style=for-the-badge" />
 </p>
 
 <br/>
@@ -56,17 +56,18 @@ Prisva combines **Apple TV+ / Infuse 8 polish**, **zero-clutter anime & cinema t
 
 | Screen / Module | Key Features |
 | :--- | :--- |
-| **Home (`HomeScreen`)** | Notification-only top-right bar, expandable frosted `All ⌄` category pill (`All`, `Movies`, `Series`, `Anime`), crystal `w1280` hero backdrop, real Watch History `Up Next`, and Apple TV+ swimlanes (`Trending Movies`, `Top TV Series`, `Airing & Trending Anime`, `Upcoming Releases`) with working **`See All ›`**. |
-| **Browse Catalog (`BrowseCatalogScreen`)** | Responsive 2–5 column poster grid (`/browse/:category`) with sticky `Trending`, `Top Rated`, `Newest`, and `Upcoming` sort pills. |
+| **Home (`HomeScreen`)** | Multi-slide Featured Hero carousel (with honest source-aware CTAs), expandable frosted `All ⌄` category pill (`All`, `Movies`, `Series`, `Anime` dedicated 8–12 row curated feeds), personalized taste/language scoring, Watch History `Up Next`, and lazy horizontal swimlanes with typed **`See All ›`**. |
+| **Browse Catalog (`BrowseCatalogScreen`)** | Responsive 2–4 column infinite-scrolling poster grid (`/browse/:category`) with search-within-category, `Trending` / `Top Rated` / `Newest` / `Upcoming` sort pills, and Genre, Language, Decade & Anime Season filters. |
 | **Adaptive Detail Screens** | **Movies** (collection, tech bar, cast, similar titles), **TV Series** (season picker, released vs locked upcoming episodes), and **Anime** (`SUB \| DUB`, simulcast countdowns, Watch Order, AniList live Character & Seiyuu profiles, live recommendations). |
 | **Release-Date Guard** | Compares release & episode air dates against `DateTime.now()` — hiding `Play` & `Download` on unreleased items and displaying `Notify Me · <Date>`, trailer playback, and saved reminders. |
-| **Library & Offline Cinema** | Persistent `Watching` / `Planning` / `Completed` / `History` tracking (`SharedPreferences`), single non-overlapping progress badges, JSON backup export/import, and **Device Files** `.MKV` / `.MP4` local playback. |
+| **Library & Offline Cinema** | Persistent `Watching` / `Planning` / `Completed` / `History` tracking (`SharedPreferences` + numeric `positionMs` resume), background HLS/MP4 downloads (`background_downloader`), zero-copy Android `content://` → `fd://` local `.MKV` / `.MP4` playback, and automatic sidecar `.srt`/`.ass`/`.vtt` discovery. |
+| **Universal Player (`AdaptivePlayerScreen`)** | Dark-locked `media_kit` (`libmpv`) engine with live embedded audio/subtitle track switching, external `.SRT`/`.ASS` loading, `200%` volume boost (`volume-max=200`), audio/sub delay sync, `libmpv` sharpening, MKV chapter parsing, sleep timer, app-window brightness & hardware media volume swipes, horizontal scrub, plus sandboxed `EmbedWebViewPlayer` (`webview_flutter`) for HTML embeds. |
 | **Sources & Live API Diagnostics** | Encrypted TMDB vault (Android Keystore), optional HTTPS Worker proxy, swipe-to-delete + drag-reorder user `JSON`/`JS`/`M3U8` sources, and **Real-Time API Diagnostics** (`Test All APIs`) measuring live TMDB, Image CDN, AniList, and Jikan latency. |
 | **Universal Search** | Dynamic Mood & Genre Bento cards populated with real backdrop artwork and live TMDB `discover` + AniList genre filtering, debounced multi-search, and device file search. |
 
 ---
 
-## Project Architecture (`lib/` — 85 Dart Files)
+## Project Architecture (`lib/` — 95 Dart Files)
 
 ```text
 prisva_app/
@@ -85,28 +86,32 @@ prisva_app/
 │   │   │   └── secure_vault_service.dart  # Encrypted TMDB credential storage (Android Keystore)
 │   │   ├── theme/prisva_tokens.dart       # W3C ThemeExtension (Light/Dark x 4 non-blue luxury moods)
 │   │   └── widgets/                       # GlassContainer, GlassPillButton, FloatingGlassNavBar, PosterCard
-│   ├── data/metadata/
-│   │   ├── tmdb_metadata_service.dart     # Live TMDB trending, TV, upcoming, discover, search, credits & videos
-│   │   ├── anilist_jikan_service.dart     # Zero-key AniList GraphQL (anime, relations, recs, character, seiyuu)
-│   │   ├── metadata_credentials_controller.dart
-│   │   └── live_catalog_repository.dart   # Production demo-free aggregation & live detail resolution
+│   ├── data/
+│   │   ├── metadata/
+│   │   │   ├── tmdb_metadata_service.dart     # Live TMDB trending, TV, upcoming, discover, search, credits & videos
+│   │   │   ├── anilist_jikan_service.dart     # Zero-key AniList GraphQL (anime, relations, recs, character, seiyuu)
+│   │   │   ├── metadata_credentials_controller.dart
+│   │   │   └── live_catalog_repository.dart   # Production demo-free aggregation & live detail resolution
+│   │   └── sources/
+│   │       └── external_source_resolver.dart  # Progressive JSON / JS / M3U8 stream resolver & ranking
 │   └── features/
 │       ├── onboarding/                    # Animated Prism SplashScreen & single-sheet WelcomeScreen
-│       ├── home/                          # HomeScreen & BrowseCatalogScreen
+│       ├── home/                          # FeaturedHeroCarousel, HomeScreen & Infinite BrowseCatalogScreen
+│       ├── personalization/               # Multi-language ContentPreferences & HomePersonalizationEngine
 │       ├── search/                        # UniversalSearchScreen (live genre Bento & multi-search)
 │       ├── detail/                        # MediaDetailScreen, PersonDetailScreen, AnimeCharacter/Seiyuu, Trailer
 │       ├── notifications/                 # NotificationsScreen & ReleaseAlertsSignInSheet
-│       ├── library/                       # Persistent Watching/Planning/Completed/History & Backup JSON
-│       ├── offline/                       # Local Device Cinema (.mkv/.mp4 picker) & Offline Queue
-│       ├── player/                        # Dark-Locked AdaptivePlayerScreen (media_kit) + PS1-PS8 Drawers
+│       ├── library/                       # Persistent Watching/Planning/Completed/History (positionMs) & JSON Backup
+│       ├── offline/                       # Local Device Cinema (.mkv/.mp4 picker, sidecar subs) & Offline Queue
+│       ├── player/                        # Dark-Locked AdaptivePlayerScreen (media_kit + WebView + Device Bridge) + PS1-PS8
 │       └── sources_settings/              # Sources Hub (swipe-delete, reorder), Auth Sync & Live Diagnostics
-├── test/                                  # 18 Dart test files (flutter_test_config + 98 tests passing)
+├── test/                                  # Dart test suite (flutter_test_config + 110 tests passing)
 ├── assets/
 │   ├── icon/                              # App launcher foreground, background, iOS & monochrome icons
 │   └── media/                             # README & documentation showcase PNGs
 ├── WORKFLOWS.md                           # Visual Mermaid engineering & security workflows
 ├── CHANGELOG.md                           # Standalone release ledger
-└── android/                               # Kotlin Android host (usesCleartextTraffic="false", named APK build)
+└── android/                               # Kotlin Android host (usesCleartextTraffic="false", media_fd bridge, FileProvider)
 ```
 
 ---
@@ -116,7 +121,7 @@ prisva_app/
 * **State & Routing:** `flutter_riverpod` (`^2.6.1`), `go_router` (`^14.6.2`)
 * **Networking & Caching:** `dio` (`^5.11.1`) + custom `DohResolver` & `PrisvaHttpOverrides`, `cached_network_image` (`^4.1.1`)
 * **Security & Storage:** `flutter_secure_storage` (`^11.2.0`), `shared_preferences` (`^2.3.3`)
-* **Playback & Device Files:** `media_kit` (`^1.2.6`), `media_kit_video` (`^2.0.1`), `media_kit_libs_video` (`^1.0.7`), `file_picker` (`^13.4.1`), `url_launcher` (`^6.3.3`)
+* **Playback, Controls & Device Files:** `media_kit` (`^1.2.6`), `media_kit_video` (`^2.0.1`), `media_kit_libs_video` (`^1.0.7`), `webview_flutter` (`^4.14.1`), `screen_brightness` (`^2.1.12`), `flutter_volume_controller` (`^2.0.2`), `background_downloader` (`^9.7.1`), `file_picker` (`^13.4.1`), `url_launcher` (`^6.3.3`)
 
 ---
 
@@ -126,7 +131,7 @@ prisva_app/
 # 1. Install dependencies
 flutter pub get
 
-# 2. Static analysis & full test suite (0 issues, 98/98 tests passing)
+# 2. Static analysis & full test suite (0 issues, 110/110 tests passing)
 dart format --output=none --set-exit-if-changed lib test
 flutter analyze
 flutter test

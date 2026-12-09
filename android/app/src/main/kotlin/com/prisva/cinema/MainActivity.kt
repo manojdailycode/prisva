@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -13,7 +14,10 @@ import java.io.File
 class MainActivity : FlutterActivity() {
     companion object {
         private const val EXTERNAL_PLAYER_CHANNEL = "com.prisva.prisva/external_player"
+        private const val MEDIA_FD_CHANNEL = "com.prisva.prisva/media_fd"
     }
+
+    private val openContentFds = mutableMapOf<Int, ParcelFileDescriptor>()
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -32,6 +36,52 @@ class MainActivity : FlutterActivity() {
                 }
                 else -> result.notImplemented()
             }
+        }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            MEDIA_FD_CHANNEL
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "openContentFd" -> {
+                    val uriString = call.argument<String>("uri") ?: ""
+                    result.success(openContentFd(uriString))
+                }
+                "closeFd" -> {
+                    val fd = call.argument<Int>("fd")
+                    if (fd != null) {
+                        closeContentFd(fd)
+                    }
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        openContentFds.values.forEach { runCatching { it.close() } }
+        openContentFds.clear()
+        super.onDestroy()
+    }
+
+    private fun openContentFd(rawUri: String): Int? {
+        if (rawUri.isBlank()) return null
+        return try {
+            val uri = Uri.parse(rawUri.trim())
+            if (!uri.scheme.equals("content", ignoreCase = true)) return null
+            val pfd = contentResolver.openFileDescriptor(uri, "r") ?: return null
+            val fd = pfd.fd
+            openContentFds[fd] = pfd
+            fd
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun closeContentFd(fd: Int) {
+        openContentFds.remove(fd)?.let { pfd ->
+            runCatching { pfd.close() }
         }
     }
 

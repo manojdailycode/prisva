@@ -3,9 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:prisva_app/core/layout/prisva_layout.dart';
+import 'package:prisva_app/core/network/prisva_network_check.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/widgets/glass_container.dart';
 import 'package:prisva_app/core/widgets/media_cards.dart';
+import 'package:prisva_app/core/widgets/prisva_state_views.dart';
+import 'package:prisva_app/core/widgets/prisva_toast.dart';
 import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
 import 'package:prisva_app/data/mock/mock_catalog_repository.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
@@ -209,55 +212,83 @@ class _UniversalSearchScreenState extends ConsumerState<UniversalSearchScreen> {
                     ]),
                   ),
                 )
+              else if (remoteAsync.isLoading &&
+                  matchingCatalog.isEmpty &&
+                  matchingFiles.isEmpty)
+                const SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: PrisvaBrandedLoader(
+                    title: 'Searching Live Catalog',
+                    subtitle: 'Checking AniList · Kitsu · TMDB...',
+                  ),
+                )
               else if (matchingCatalog.isEmpty && matchingFiles.isEmpty)
                 SliverFillRemaining(
                   hasScrollBody: false,
                   child: Padding(
                     padding: EdgeInsets.all(tokens.gutterLg),
                     child: Center(
-                      child: GlassContainer(
-                        padding: EdgeInsets.all(tokens.gutterXl),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.search_off_rounded,
-                              size: 36,
-                              color: tokens.textSecondary,
-                            ),
-                            SizedBox(height: tokens.gutterMd),
-                            Text(
-                              'No matches found',
-                              style: tokens.titleSection,
-                            ),
-                            SizedBox(height: tokens.gutterXs),
-                            Text(
-                              'Try another title, genre, or switch filter pills.',
-                              textAlign: TextAlign.center,
-                              style: tokens.metaLabel.copyWith(
-                                color: tokens.textSecondary,
-                              ),
-                            ),
-                            SizedBox(height: tokens.gutterMd),
-                            TextButton(
-                              onPressed: () {
-                                _applyQuery('');
-                                controller.setFilter(MediaType.all);
-                              },
-                              child: Text(
-                                'Reset Search',
-                                style: tokens.titleCard.copyWith(
-                                  color: tokens.accentPrimary,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+                      child: PrisvaStatusView(
+                        icon: remoteAsync.hasError
+                            ? Icons.wifi_off_rounded
+                            : Icons.search_off_rounded,
+                        showBrandEmblem: remoteAsync.hasError,
+                        title: remoteAsync.hasError
+                            ? 'Check Your Internet Connection'
+                            : 'No matches found',
+                        message: remoteAsync.hasError
+                            ? 'Prisva couldn\'t reach online search feeds right now. Check Wi-Fi or mobile data and try again.'
+                            : 'Try another title, genre, or switch filter pills.',
+                        primaryLabel: remoteAsync.hasError
+                            ? 'Check & Retry'
+                            : 'Retry Search',
+                        onPrimaryTap: () async {
+                          final online = await PrisvaNetworkCheck.hasInternet();
+                          if (normalizedQuery.length >= 2) {
+                            ref.invalidate(
+                              liveRemoteSearchProvider(state.query.trim()),
+                            );
+                          } else if (_activeGenrePreset != null) {
+                            ref.invalidate(
+                              liveGenreDiscoveryProvider(_activeGenrePreset!),
+                            );
+                          }
+                          if (context.mounted && !online) {
+                            PrisvaToast.show(
+                              context,
+                              'No internet connection — check Wi-Fi or mobile data.',
+                              icon: Icons.wifi_off_rounded,
+                              isError: true,
+                            );
+                          }
+                        },
+                        secondaryLabel: 'Reset Search',
+                        secondaryIcon: Icons.clear_all_rounded,
+                        onSecondaryTap: () {
+                          _applyQuery('');
+                          setState(() => _activeGenrePreset = null);
+                          controller.setFilter(MediaType.all);
+                        },
                       ),
                     ),
                   ),
                 )
               else ...[
+                if (remoteAsync.isLoading)
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      tokens.gutterLg,
+                      0,
+                      tokens.gutterLg,
+                      tokens.gutterSm,
+                    ),
+                    sliver: const SliverToBoxAdapter(
+                      child: PrisvaBrandedLoader.inline(
+                        label: 'Fetching more live results...',
+                        subtitle: 'AniList · TMDB',
+                      ),
+                    ),
+                  ),
                 if (_activeGenrePreset != null)
                   SliverPadding(
                     padding: EdgeInsets.fromLTRB(

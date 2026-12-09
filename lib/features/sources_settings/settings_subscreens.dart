@@ -24,6 +24,7 @@ import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
 import 'package:prisva_app/features/library/library_controller.dart';
 import 'package:prisva_app/features/notifications/notifications_controller.dart';
+import 'package:prisva_app/features/personalization/content_preferences_controller.dart';
 import 'package:prisva_app/features/sources_settings/sources_account_controller.dart';
 import 'package:prisva_app/features/sources_settings/sources_settings_screen.dart';
 
@@ -33,3 +34,4 @@ part 'widgets/metadata_keys_screen.dart';
 part 'widgets/privacy_storage_screen.dart';
 part 'widgets/manage_all_sources_screen.dart';
 part 'widgets/source_detail_inspector_screen.dart';
+part 'widgets/content_preferences_screen.dart';

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/widgets/glass_pill_button.dart';
 import 'package:prisva_app/core/widgets/media_cards.dart';
+import 'package:prisva_app/core/widgets/prisva_state_views.dart';
 import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
 
@@ -25,46 +26,50 @@ class CollectionDetailScreen extends ConsumerWidget {
     return Scaffold(
       backgroundColor: tokens.canvas,
       body: asyncCollection.when(
-        loading: () => Center(
-          child: CircularProgressIndicator(color: tokens.accentPrimary),
+        loading: () => const PrisvaBrandedLoader(
+          title: 'Loading Collection',
+          subtitle: 'Fetching franchise timeline...',
         ),
-        error: (_, _) => Center(
-          child: GlassPillButton(
-            label: 'Go Back',
-            onTap: () => context.canPop() ? context.pop() : context.go('/home'),
+        error: (_, _) => SafeArea(
+          child: Center(
+            child: Padding(
+              padding: EdgeInsets.all(tokens.gutterLg),
+              child: PrisvaStatusView(
+                icon: Icons.wifi_off_rounded,
+                showBrandEmblem: true,
+                title: 'Collection Unavailable',
+                message:
+                    'Check your internet connection or TMDB key and try again.',
+                primaryLabel: 'Try Again',
+                onPrimaryTap: () =>
+                    ref.invalidate(collectionDetailProvider(collectionId)),
+                secondaryLabel: 'Go Back',
+                secondaryIcon: Icons.arrow_back_rounded,
+                onSecondaryTap: () =>
+                    context.canPop() ? context.pop() : context.go('/home'),
+              ),
+            ),
           ),
         ),
         data: (collection) {
           if (collection == null) {
-            return Center(
-              child: Padding(
-                padding: EdgeInsets.all(tokens.gutterXl),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.collections_bookmark_outlined,
-                      size: 42,
-                      color: tokens.textSecondary,
-                    ),
-                    SizedBox(height: tokens.gutterMd),
-                    Text('Collection unavailable', style: tokens.titleSection),
-                    SizedBox(height: tokens.gutterSm),
-                    Text(
-                      'Check your TMDB API key or internet connection in Sources.',
-                      textAlign: TextAlign.center,
-                      style: tokens.metaLabel.copyWith(
-                        color: tokens.textSecondary,
-                      ),
-                    ),
-                    SizedBox(height: tokens.gutterMd),
-                    GlassPillButton(
-                      label: 'Go Back',
-                      onTap: () => context.canPop()
-                          ? context.pop()
-                          : context.go('/home'),
-                    ),
-                  ],
+            return SafeArea(
+              child: Center(
+                child: Padding(
+                  padding: EdgeInsets.all(tokens.gutterLg),
+                  child: PrisvaStatusView(
+                    icon: Icons.collections_bookmark_outlined,
+                    showBrandEmblem: true,
+                    title: 'Collection unavailable',
+                    message: 'Check your TMDB API key or internet connection in Sources.',
+                    primaryLabel: 'Retry',
+                    onPrimaryTap: () =>
+                        ref.invalidate(collectionDetailProvider(collectionId)),
+                    secondaryLabel: 'Go Back',
+                    secondaryIcon: Icons.arrow_back_rounded,
+                    onSecondaryTap: () =>
+                        context.canPop() ? context.pop() : context.go('/home'),
+                  ),
                 ),
               ),
             );

@@ -22,6 +22,7 @@ import 'package:prisva_app/features/player/adaptive_player_screen.dart';
 import 'package:prisva_app/features/player/embed_webview_player.dart';
 import 'package:prisva_app/features/player/video_player_engine.dart';
 import 'package:prisva_app/features/sources_settings/settings_subscreens.dart';
+import 'package:prisva_app/features/sources_settings/sources_account_controller.dart';
 
 void main() {
   const dummySource = SourcePluginConfig(
@@ -1004,12 +1005,20 @@ class _FailFirstVideoPlayerEngine implements VideoPlayerEngine {
   Future<void> open(
     Uri uri, {
     Map<String, String> headers = const {},
-    Duration? startAt,
+    List<SubtitleOption> externalSubtitles = const [],
+    Duration? initialPosition,
   }) async {
     openedUris.add(uri);
     _state = _state.copyWith(hasError: false, isPlaying: true);
     _ctrl.add(_state);
   }
+
+  @override
+  Future<void> applyPreferences(PlayerPreferencesState prefs) async {}
+  @override
+  Future<void> setSharpenMode(String mode) async {}
+  @override
+  Future<void> loadExternalSubtitle(String pathOrUri, {String? title}) async {}
 
   @override
   Future<void> play() async {}

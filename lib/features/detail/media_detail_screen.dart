@@ -9,6 +9,7 @@ import 'package:prisva_app/core/theme/theme_controller.dart';
 import 'package:prisva_app/core/widgets/glass_container.dart';
 import 'package:prisva_app/core/widgets/glass_pill_button.dart';
 import 'package:prisva_app/core/widgets/media_cards.dart';
+import 'package:prisva_app/core/widgets/prisva_state_views.dart';
 import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
 import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
@@ -64,13 +65,27 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
     return Scaffold(
       backgroundColor: tokens.canvas,
       body: detailAsync.when(
-        loading: () => Center(
-          child: CircularProgressIndicator(color: tokens.accentPrimary),
+        loading: () => const PrisvaBrandedLoader(
+          title: 'Loading Details',
+          subtitle: 'Fetching live metadata, cast & trailers...',
         ),
-        error: (_, _) => Center(
-          child: GlassPillButton(
-            label: 'Back to Home',
-            onTap: () => context.go('/home'),
+        error: (_, _) => SafeArea(
+          child: Center(
+            child: Padding(
+              padding: EdgeInsets.all(tokens.gutterLg),
+              child: PrisvaStatusView(
+                icon: Icons.wifi_off_rounded,
+                showBrandEmblem: true,
+                title: 'Couldn\'t Load Title',
+                message: 'Check your Wi-Fi or mobile data connection and try again, or return Home.',
+                primaryLabel: 'Try Again',
+                onPrimaryTap: () =>
+                    ref.invalidate(mediaDetailProvider(widget.mediaId)),
+                secondaryLabel: 'Back to Home',
+                secondaryIcon: Icons.home_outlined,
+                onSecondaryTap: () => context.go('/home'),
+              ),
+            ),
           ),
         ),
         data: (bundle) {

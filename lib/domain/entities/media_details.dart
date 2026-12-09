@@ -715,6 +715,8 @@ class WatchHistoryEntry {
     required this.accentColors,
     this.posterUrl,
     this.updatedAtMs = 0,
+    this.positionMs = 0,
+    this.durationMs = 0,
   });
 
   final String id;
@@ -728,6 +730,8 @@ class WatchHistoryEntry {
   final List<Color> accentColors;
   final String? posterUrl;
   final int updatedAtMs;
+  final int positionMs;
+  final int durationMs;
 }
 
 @immutable

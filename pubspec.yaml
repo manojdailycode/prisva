@@ -34,6 +34,8 @@ dependencies:
   firebase_crashlytics: ^6.1.0
   meta: ^1.16.0
   background_downloader: ^9.7.1
+  screen_brightness: ^2.1.12
+  flutter_volume_controller: ^2.0.2
 
 dev_dependencies:
   flutter_test:

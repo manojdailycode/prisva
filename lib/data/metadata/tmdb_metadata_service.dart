@@ -5,6 +5,7 @@ import 'package:prisva_app/core/logging/prisva_logger.dart';
 import 'package:prisva_app/core/network/resilient_dio_client.dart';
 import 'package:prisva_app/core/security/prisva_security_guard.dart';
 import 'package:prisva_app/data/metadata/metadata_credentials_controller.dart';
+import 'package:prisva_app/domain/entities/home_section_config.dart';
 import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
 
@@ -529,8 +530,170 @@ class TmdbMetadataService {
         size: 'w1280',
         proxyUrl: proxyUrl,
       ),
+      originalLanguage: (raw['original_language'] as String?)
+          ?.trim()
+          .toLowerCase(),
+      popularity: (raw['popularity'] as num?)?.toDouble(),
+      voteCount: (raw['vote_count'] as num?)?.toInt(),
       sourceLabel: proxyUrl.trim().isNotEmpty ? 'TMDB Proxy' : 'TMDB Live',
     );
+  }
+
+  /// Paginated live discovery endpoint supporting Trending, Discover filters
+  /// (language, genre, year, decade, minRating, voteCount, airing status),
+  /// Upcoming, On-the-Air, and per-title Recommendations.
+  Future<PaginatedMediaPage> discoverCatalogPage({
+    required BrowseQueryConfig query,
+    required String apiKey,
+    int page = 1,
+    String proxyUrl = '',
+    String language = 'en-US',
+    bool includeAdult = false,
+  }) async {
+    if (!PrisvaSecurityGuard.isValidTmdbCredential(apiKey)) {
+      return PaginatedMediaPage(items: const [], page: page, hasMore: false);
+    }
+    try {
+      final path = switch (query.sourceKind) {
+        BrowseSourceKind.tmdbUpcomingMovie => 'movie/upcoming',
+        BrowseSourceKind.tmdbOnTheAirTv => 'tv/on_the_air',
+        BrowseSourceKind.tmdbRecommendations =>
+          '${query.seedMediaType == MediaType.series ? 'tv' : 'movie'}/${query.seedTmdbId ?? 0}/recommendations',
+        BrowseSourceKind.tmdbDiscoverTv =>
+          _hasDiscoverFilters(query) ? 'discover/tv' : 'trending/tv/day',
+        BrowseSourceKind.tmdbDiscoverMovie =>
+          _hasDiscoverFilters(query) ? 'discover/movie' : 'trending/movie/day',
+        _ => _hasDiscoverFilters(query) ? 'discover/movie' : 'trending/all/day',
+      };
+
+      final isTv =
+          query.mediaType == MediaType.series ||
+          path.contains('/tv') ||
+          path.startsWith('tv/');
+      final todayStr = DateTime.now().toIso8601String().split('T').first;
+      final sortBy = switch (query.sort) {
+        BrowseSortMode.topRated => 'vote_average.desc',
+        BrowseSortMode.newest =>
+          isTv ? 'first_air_date.desc' : 'primary_release_date.desc',
+        BrowseSortMode.upcoming =>
+          isTv ? 'first_air_date.asc' : 'primary_release_date.asc',
+        BrowseSortMode.trending => 'popularity.desc',
+      };
+
+      final genreId = _genreNameToTmdbId(query.genre, isTv: isTv);
+      final params = <String, String>{
+        'language': language,
+        'page': '$page',
+        'include_adult': includeAdult.toString(),
+        if (path.startsWith('discover/')) 'sort_by': sortBy,
+        if (path.startsWith('discover/') && genreId != null)
+          'with_genres': genreId,
+        if (path.startsWith('discover/') &&
+            query.languageCode != null &&
+            query.languageCode!.isNotEmpty)
+          'with_original_language': query.languageCode!,
+        if (path.startsWith('discover/') && query.year != null)
+          (isTv ? 'first_air_date_year' : 'primary_release_year'):
+              '${query.year}',
+        if (path.startsWith('discover/') &&
+            query.year == null &&
+            query.decadeStart != null) ...{
+          (isTv ? 'first_air_date.gte' : 'primary_release_date.gte'):
+              '${query.decadeStart}-01-01',
+          (isTv ? 'first_air_date.lte' : 'primary_release_date.lte'):
+              '${query.decadeStart! + 9}-12-31',
+        },
+        if (path.startsWith('discover/') && query.minRating != null)
+          'vote_average.gte': query.minRating!.toStringAsFixed(1),
+        if (path.startsWith('discover/') &&
+            (query.minVoteCount != null ||
+                query.sort == BrowseSortMode.topRated))
+          'vote_count.gte':
+              '${query.minVoteCount ?? (query.sort == BrowseSortMode.topRated ? 200 : 20)}',
+        if (path.startsWith('discover/') && query.maxVoteCount != null)
+          'vote_count.lte': '${query.maxVoteCount}',
+        if (path.startsWith('discover/') && query.sort == BrowseSortMode.newest)
+          (isTv ? 'first_air_date.lte' : 'primary_release_date.lte'): todayStr,
+        if (path.startsWith('discover/') &&
+            query.sort == BrowseSortMode.upcoming)
+          (isTv ? 'first_air_date.gte' : 'primary_release_date.gte'): todayStr,
+        if (path.startsWith('discover/') && query.withStatus != null)
+          'with_status': query.withStatus!,
+        if (path.startsWith('discover/') && query.withType != null)
+          'with_type': query.withType!,
+      };
+
+      final data = await _get(
+        path,
+        apiKey: apiKey,
+        proxyUrl: proxyUrl,
+        params: params,
+      );
+      final rawResults = data['results'] as List? ?? const [];
+      final seen = <String>{};
+      final items = <MediaItem>[];
+      for (final entry in rawResults.whereType<Map<String, dynamic>>()) {
+        final mapped = _mapSummary(entry, proxyUrl: proxyUrl);
+        if (mapped != null && seen.add(mapped.id)) {
+          if (query.sort == BrowseSortMode.upcoming &&
+              mapped.releaseDate != null &&
+              !mapped.isUpcoming()) {
+            continue;
+          }
+          items.add(mapped);
+        }
+      }
+      final currentPage = (data['page'] as num?)?.toInt() ?? page;
+      final totalPages = ((data['total_pages'] as num?)?.toInt() ?? 1).clamp(
+        1,
+        500,
+      );
+      return PaginatedMediaPage(
+        items: items,
+        page: currentPage,
+        totalPages: totalPages,
+        hasMore: currentPage < totalPages && items.isNotEmpty,
+      );
+    } catch (e) {
+      PrisvaLogger.error('TMDB', 'Paginated discover failed', e);
+      return PaginatedMediaPage(items: const [], page: page, hasMore: false);
+    }
+  }
+
+  static bool _hasDiscoverFilters(BrowseQueryConfig q) {
+    return q.sort != BrowseSortMode.trending ||
+        (q.genre != null && q.genre!.isNotEmpty) ||
+        (q.languageCode != null && q.languageCode!.isNotEmpty) ||
+        q.year != null ||
+        q.decadeStart != null ||
+        q.minRating != null ||
+        q.minVoteCount != null ||
+        q.maxVoteCount != null ||
+        q.withStatus != null ||
+        q.withType != null;
+  }
+
+  static String? _genreNameToTmdbId(String? rawGenre, {required bool isTv}) {
+    if (rawGenre == null || rawGenre.trim().isEmpty) return null;
+    final key = rawGenre.trim().toLowerCase();
+    return switch (key) {
+      'action' || 'action & adventure' => isTv ? '10759' : '28',
+      'adventure' => isTv ? '10759' : '12',
+      'animation' => '16',
+      'comedy' => '35',
+      'crime' => '80',
+      'documentary' => '99',
+      'drama' => '18',
+      'family' => '10751',
+      'fantasy' => isTv ? '10765' : '14',
+      'horror' => '27',
+      'mystery' => '9648',
+      'romance' => '10749',
+      'sci-fi' || 'science fiction' => isTv ? '10765' : '878',
+      'thriller' => isTv ? '9648' : '53',
+      'war' => isTv ? '10768' : '10752',
+      _ => null,
+    };
   }
 
   /// Discovers real live TMDB titles for Search Mood & Genre Bento cards.

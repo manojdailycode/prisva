@@ -7,6 +7,7 @@ import 'package:prisva_app/core/security/secure_vault_service.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/theme/theme_controller.dart';
 import 'package:prisva_app/core/widgets/floating_glass_nav_bar.dart';
+import 'package:prisva_app/core/widgets/prisva_state_views.dart';
 import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
 import 'package:prisva_app/features/detail/anime_character_seiyuu_screens.dart';
 import 'package:prisva_app/features/detail/media_detail_screen.dart';
@@ -118,6 +119,26 @@ void main() {
           );
           await pumpWithScale(const SignInScreen());
           await pumpWithScale(const MetadataKeysScreen());
+          await pumpWithScale(const ContentPreferencesScreen());
+          await pumpWithScale(
+            Scaffold(
+              body: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: PrisvaStatusView(
+                    icon: Icons.wifi_off_rounded,
+                    showBrandEmblem: true,
+                    title: 'Check Your Internet Connection',
+                    message: 'Check Wi-Fi or mobile data and try again, or open Offline.',
+                    primaryLabel: 'Check & Retry',
+                    onPrimaryTap: () {},
+                    secondaryLabel: 'Open Offline',
+                    onSecondaryTap: () {},
+                  ),
+                ),
+              ),
+            ),
+          );
           await pumpWithScale(const BrowseCatalogScreen(category: 'movies'));
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.pumpAndSettle();
