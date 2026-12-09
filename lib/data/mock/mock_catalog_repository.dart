@@ -19,8 +19,7 @@ class MockCatalogRepository {
         qualityBadge: '4K HDR',
         releaseDate: DateTime(2024, 3, 1),
         accentColors: const [Color(0xFF3E2918), Color(0xFF141114)],
-        synopsis:
-            'Paul Atreides unites with Chani and the Fremen while seeking revenge against the conspirators who destroyed his family.',
+        synopsis: 'Paul Atreides unites with Chani and the Fremen while seeking revenge against the conspirators who destroyed his family.',
       ),
       MediaItem(
         id: 'dune-3',
@@ -222,8 +221,7 @@ class MockCatalogRepository {
         id: 's1',
         sourceName: 'Cinema JSON Backend',
         label: 'Server 1 · 1080p HEVC',
-        url:
-            'https://flutter.github.io/assets-for-api-docs/assets/videos/bee.mp4',
+        url: 'https://cdn.example.invalid/sample-1080p.mp4',
         quality: '1080p',
         format: 'MP4 · HEVC',
         latencyMs: 38,
@@ -244,8 +242,7 @@ class MockCatalogRepository {
         id: 's2',
         sourceName: 'Backup Mirror',
         label: 'Server 2 · 720p HLS',
-        url:
-            'https://flutter.github.io/assets-for-api-docs/assets/videos/butterfly.mp4',
+        url: 'https://cdn.example.invalid/sample-720p.m3u8',
         quality: '720p',
         format: 'M3U8',
         latencyMs: 64,
@@ -395,8 +392,7 @@ class MockCatalogRepository {
             seasonNumber: 2,
             episodeNumber: 4,
             title: 'The Red Door',
-            summary:
-                'A restricted wing opens after hours, forcing the team into an uneasy truce.',
+            summary: 'A restricted wing opens after hours, forcing the team into an uneasy truce.',
             runtimeMinutes: 48,
             progress: 0.66,
           ),
@@ -448,8 +444,7 @@ class MockCatalogRepository {
         role: 'Director',
         department: 'Directing',
         birthInfo: 'Born 1967 · Québec, Canada',
-        bio:
-            'Academy Award-nominated filmmaker known for sweeping sci-fi cinema including Arrival, Blade Runner 2049, and the Dune trilogy.',
+        bio: 'Academy Award-nominated filmmaker known for sweeping sci-fi cinema including Arrival, Blade Runner 2049, and the Dune trilogy.',
         filmography: [
           PersonWork(
             mediaId: 'dune-3',
@@ -481,8 +476,7 @@ class MockCatalogRepository {
         role: 'Paul Atreides',
         department: 'Acting',
         birthInfo: 'Born 1995 · New York, USA',
-        bio:
-            'Actor celebrated for leading roles in Dune, Wonka, and Call Me by Your Name.',
+        bio: 'Actor celebrated for leading roles in Dune, Wonka, and Call Me by Your Name.',
         filmography: [
           PersonWork(
             mediaId: 'dune-2',
@@ -507,8 +501,7 @@ class MockCatalogRepository {
         role: 'Chani',
         department: 'Acting',
         birthInfo: 'Born 1996 · Oakland, USA',
-        bio:
-            'Emmy-winning actress starring across Dune, Euphoria, and Challengers.',
+        bio: 'Emmy-winning actress starring across Dune, Euphoria, and Challengers.',
         filmography: [
           PersonWork(
             mediaId: 'dune-2',
@@ -540,10 +533,8 @@ class MockCatalogRepository {
         nativeName: 'フリーレン',
         roleLabel: 'Main Character',
         favoritesCount: '18.4k Favorites',
-        bio:
-            'An elven mage who traveled alongside the Hero\'s Party for ten years before setting off on a quiet journey to understand humanity.',
-        spoilerBio:
-            'Later passes the First-Class Mage Exam despite hiding the vast scale of her true mana suppression.',
+        bio: 'An elven mage who traveled alongside the Hero\'s Party for ten years before setting off on a quiet journey to understand humanity.',
+        spoilerBio: 'Later passes the First-Class Mage Exam despite hiding the vast scale of her true mana suppression.',
         seiyuu: [seiyuu],
         appearingIn: const [
           PersonWork(
@@ -590,8 +581,7 @@ class MockCatalogRepository {
         nativeName: '種﨑敦美',
         language: 'Japanese VA',
         roleCountLabel: '142 Roles',
-        bio:
-            'Renowned Japanese voice actress acclaimed for her range across Frieren, Spy x Family, and Vivy.',
+        bio: 'Renowned Japanese voice actress acclaimed for her range across Frieren, Spy x Family, and Vivy.',
         roles: [
           SeiyuuRoleEntry(
             characterId: 'char-frieren',

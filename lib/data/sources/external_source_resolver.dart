@@ -135,7 +135,11 @@ class ExternalSourceResolver {
     try {
       switch (source.kind) {
         case SourceKind.json:
-          final res = await _client.getJson(uri, maxRetries: 0);
+          final res = await _client.getJson(
+            uri,
+            maxRetries: 0,
+            allowLocalNetwork: source.allowLocalNetwork,
+          );
           sw.stop();
           final ok = res.statusCode != null && res.statusCode! < 400;
           String? name;
@@ -175,7 +179,11 @@ class ExternalSourceResolver {
 
         case SourceKind.js:
         case SourceKind.m3u:
-          final res = await _client.getText(uri, maxRetries: 0);
+          final res = await _client.getText(
+            uri,
+            maxRetries: 0,
+            allowLocalNetwork: source.allowLocalNetwork,
+          );
           sw.stop();
           final body = res.data ?? '';
           final ok =
@@ -524,7 +532,11 @@ class ExternalSourceResolver {
     var anyReachable = false;
 
     try {
-      final res = await _client.getJson(targetUri, maxRetries: 1);
+      final res = await _client.getJson(
+        targetUri,
+        maxRetries: 1,
+        allowLocalNetwork: source.allowLocalNetwork,
+      );
       sw.stop();
       if (res.statusCode != null && res.statusCode! < 400) {
         anyReachable = true;
@@ -548,7 +560,11 @@ class ExternalSourceResolver {
     // Fallback: single-endpoint JSON backends (`{ "streams": [...] }`) or Stremio `/manifest.json`.
     if (manifestUri != targetUri) {
       try {
-        final rootRes = await _client.getJson(manifestUri, maxRetries: 0);
+        final rootRes = await _client.getJson(
+          manifestUri,
+          maxRetries: 0,
+          allowLocalNetwork: source.allowLocalNetwork,
+        );
         if (!sw.isRunning) sw.start();
         sw.stop();
         if (rootRes.statusCode != null && rootRes.statusCode! < 400) {
@@ -600,7 +616,11 @@ class ExternalSourceResolver {
     );
     if (streamUri == null) return const [];
     if (!sw.isRunning) sw.start();
-    final res = await _client.getJson(streamUri, maxRetries: 1);
+    final res = await _client.getJson(
+      streamUri,
+      maxRetries: 1,
+      allowLocalNetwork: source.allowLocalNetwork,
+    );
     sw.stop();
     if (res.statusCode == null || res.statusCode! >= 400) {
       if (res.statusCode != null && res.statusCode! >= 500) {
@@ -708,7 +728,11 @@ class ExternalSourceResolver {
     StreamResolutionQuery query,
     Stopwatch sw,
   ) async {
-    final res = await _client.getText(playlistUri, maxRetries: 1);
+    final res = await _client.getText(
+      playlistUri,
+      maxRetries: 1,
+      allowLocalNetwork: source.allowLocalNetwork,
+    );
     sw.stop();
     if (res.statusCode == null || res.statusCode! >= 400) {
       throw StateError('HTTP ${res.statusCode ?? 'unknown'}');
@@ -727,7 +751,11 @@ class ExternalSourceResolver {
     StreamResolutionQuery query,
     Stopwatch sw,
   ) async {
-    final res = await _client.getText(scriptUri, maxRetries: 1);
+    final res = await _client.getText(
+      scriptUri,
+      maxRetries: 1,
+      allowLocalNetwork: source.allowLocalNetwork,
+    );
     sw.stop();
     if (res.statusCode == null || res.statusCode! >= 400) {
       throw StateError('HTTP ${res.statusCode ?? 'unknown'}');

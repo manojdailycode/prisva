@@ -17,193 +17,186 @@ import 'package:prisva_app/domain/entities/media_item.dart';
 import 'package:prisva_app/features/sources_settings/sources_settings_screen.dart';
 
 void main() {
-  test(
-    'TmdbMetadataService.fetchDetail requests external_ids and populates imdbId',
-    () async {
-      String? seenAppendToResponse;
-      final dio = Dio(BaseOptions(validateStatus: (s) => s != null && s < 500));
-      dio.httpClientAdapter = _FakeJsonAdapter((options) {
-        seenAppendToResponse = options.uri.queryParameters['append_to_response']
-            ?.toString();
+  test('TmdbMetadataService.fetchDetail requests external_ids and populates imdbId', () async {
+    String? seenAppendToResponse;
+    final dio = Dio(BaseOptions(validateStatus: (s) => s != null && s < 500));
+    dio.httpClientAdapter = _FakeJsonAdapter((options) {
+      seenAppendToResponse = options.uri.queryParameters['append_to_response']
+          ?.toString();
+      return (
+        200,
+        jsonEncode({
+          'id': 693134,
+          'title': 'Dune: Part Two',
+          'overview': 'Sequel',
+          'vote_average': 8.3,
+          'runtime': 166,
+          'release_date': '2024-03-01',
+          'genres': [
+            {'name': 'Sci-Fi'},
+          ],
+          'external_ids': {'imdb_id': 'tt15239678'},
+          'credits': {'cast': <Map<String, dynamic>>[]},
+          'videos': {'results': <Map<String, dynamic>>[]},
+          'recommendations': {'results': <Map<String, dynamic>>[]},
+        }),
+      );
+    });
+
+    final service = TmdbMetadataService(ResilientDioClient(dio: dio));
+    const baseItem = MediaItem(
+      id: 'tmdb-movie-693134',
+      title: 'Dune: Part Two',
+      type: MediaType.movie,
+      year: 2024,
+      rating: 8.3,
+      genres: ['Sci-Fi'],
+      qualityBadge: '4K',
+      accentColors: MediaItem.defaultArtworkColors,
+      tmdbId: 693134,
+    );
+
+    final bundle = await service.fetchMediaDetail(
+      baseItem: baseItem,
+      apiKey: '0123456789abcdef0123456789abcdef',
+    );
+    expect(seenAppendToResponse, contains('external_ids'));
+    expect(bundle, isNotNull);
+    expect(bundle!.item.imdbId, 'tt15239678');
+  });
+
+  test('ExternalSourceResolver auto-detects Stremio /manifest.json and queries /stream/{type}/{imdbId}.json', () async {
+    final requestedPaths = <String>[];
+    final dio = Dio(BaseOptions(validateStatus: (s) => s != null && s < 500));
+    dio.httpClientAdapter = _FakeJsonAdapter((options) {
+      requestedPaths.add(options.uri.path);
+      if (options.uri.path == '/manifest.json') {
         return (
           200,
           jsonEncode({
-            'id': 693134,
-            'title': 'Dune: Part Two',
-            'overview': 'Sequel',
-            'vote_average': 8.3,
-            'runtime': 166,
-            'release_date': '2024-03-01',
-            'genres': [
-              {'name': 'Sci-Fi'},
-            ],
-            'external_ids': {'imdb_id': 'tt15239678'},
-            'credits': {'cast': <Map<String, dynamic>>[]},
-            'videos': {'results': <Map<String, dynamic>>[]},
-            'recommendations': {'results': <Map<String, dynamic>>[]},
+            'id': 'org.example.stremio',
+            'name': 'Demo Stremio Addon',
+            'resources': ['stream'],
+            'types': ['movie', 'series'],
+            'idPrefixes': ['tt'],
           }),
         );
-      });
-
-      final service = TmdbMetadataService(ResilientDioClient(dio: dio));
-      const baseItem = MediaItem(
-        id: 'tmdb-movie-693134',
-        title: 'Dune: Part Two',
-        type: MediaType.movie,
-        year: 2024,
-        rating: 8.3,
-        genres: ['Sci-Fi'],
-        qualityBadge: '4K',
-        accentColors: MediaItem.defaultArtworkColors,
-        tmdbId: 693134,
-      );
-
-      final bundle = await service.fetchMediaDetail(
-        baseItem: baseItem,
-        apiKey: '0123456789abcdef0123456789abcdef',
-      );
-      expect(seenAppendToResponse, contains('external_ids'));
-      expect(bundle, isNotNull);
-      expect(bundle!.item.imdbId, 'tt15239678');
-    },
-  );
-
-  test(
-    'ExternalSourceResolver auto-detects Stremio /manifest.json and queries /stream/{type}/{imdbId}.json',
-    () async {
-      final requestedPaths = <String>[];
-      final dio = Dio(BaseOptions(validateStatus: (s) => s != null && s < 500));
-      dio.httpClientAdapter = _FakeJsonAdapter((options) {
-        requestedPaths.add(options.uri.path);
-        if (options.uri.path == '/manifest.json') {
-          return (
-            200,
-            jsonEncode({
-              'id': 'org.example.stremio',
-              'name': 'Demo Stremio Addon',
-              'resources': ['stream'],
-              'types': ['movie', 'series'],
-              'idPrefixes': ['tt'],
-            }),
-          );
-        }
-        if (options.uri.path == '/stream/movie/tt15239678.json') {
-          return (
-            200,
-            jsonEncode({
-              'streams': [
-                {
-                  'name': 'Demo 4K',
-                  'description': 'Dune.Part.Two.2024.2160p.mkv\n4.2 GB',
-                  'url': 'https://cdn.example.invalid/dune-2160p',
-                  'behaviorHints': {
-                    'videoSize': 4500000000,
-                    'filename': 'Dune.Part.Two.2024.2160p.mkv',
-                    'proxyHeaders': {
-                      'request': {
-                        'Referer': 'https://addon.example.invalid/',
-                        'Cookie': 'secret=drop',
-                      },
+      }
+      if (options.uri.path == '/stream/movie/tt15239678.json') {
+        return (
+          200,
+          jsonEncode({
+            'streams': [
+              {
+                'name': 'Demo 4K',
+                'description': 'Dune.Part.Two.2024.2160p.mkv\n4.2 GB',
+                'url': 'https://cdn.example.invalid/dune-2160p',
+                'behaviorHints': {
+                  'videoSize': 4500000000,
+                  'filename': 'Dune.Part.Two.2024.2160p.mkv',
+                  'proxyHeaders': {
+                    'request': {
+                      'Referer': 'https://addon.example.invalid/',
+                      'Cookie': 'secret=drop',
                     },
                   },
-                  'subtitles': [
-                    {
-                      'lang': 'en',
-                      'url': 'https://addon.example.invalid/subs/en.vtt',
-                    },
-                  ],
                 },
-                {
-                  'name': 'External Web',
-                  'externalUrl':
-                      'https://addon.example.invalid/watch/tt15239678',
-                },
-              ],
-            }),
-          );
-        }
-        if (options.uri.path == '/stream/series/tt0944947:2:4.json') {
-          return (
-            200,
-            jsonEncode({
-              'streams': [
-                {
-                  'name': 'Series 1080p',
-                  'url': 'https://cdn.example.invalid/s02e04.m3u8',
-                  'infoHash': null,
-                },
-              ],
-            }),
-          );
-        }
-        return (404, '{}');
-      });
+                'subtitles': [
+                  {
+                    'lang': 'en',
+                    'url': 'https://addon.example.invalid/subs/en.vtt',
+                  },
+                ],
+              },
+              {
+                'name': 'External Web',
+                'externalUrl': 'https://addon.example.invalid/watch/tt15239678',
+              },
+            ],
+          }),
+        );
+      }
+      if (options.uri.path == '/stream/series/tt0944947:2:4.json') {
+        return (
+          200,
+          jsonEncode({
+            'streams': [
+              {
+                'name': 'Series 1080p',
+                'url': 'https://cdn.example.invalid/s02e04.m3u8',
+                'infoHash': null,
+              },
+            ],
+          }),
+        );
+      }
+      return (404, '{}');
+    });
 
-      final resolver = ExternalSourceResolver(ResilientDioClient(dio: dio));
-      const stremioSource = SourcePluginConfig(
-        id: 'stremio-1',
-        name: 'Stremio Addon',
-        url: 'https://stremio.example.invalid/manifest.json',
-        kind: SourceKind.json,
-      );
+    final resolver = ExternalSourceResolver(ResilientDioClient(dio: dio));
+    const stremioSource = SourcePluginConfig(
+      id: 'stremio-1',
+      name: 'Stremio Addon',
+      url: 'https://stremio.example.invalid/manifest.json',
+      kind: SourceKind.json,
+    );
 
-      const movieItem = MediaItem(
-        id: 'tmdb-movie-693134',
-        title: 'Dune: Part Two',
-        type: MediaType.movie,
-        year: 2024,
-        rating: 8.3,
-        genres: ['Sci-Fi'],
-        qualityBadge: '4K',
-        accentColors: MediaItem.defaultArtworkColors,
-        tmdbId: 693134,
-        imdbId: 'tt15239678',
-      );
-      final movieStreams = await resolver.resolveStreams(
-        sources: const [stremioSource],
-        query: const StreamResolutionQuery(item: movieItem),
-      );
-      expect(requestedPaths, contains('/stream/movie/tt15239678.json'));
-      expect(movieStreams.length, 2);
-      final primary = movieStreams.first;
-      expect(primary.format, 'mkv');
-      expect(primary.quality, '4K');
-      expect(primary.sizeBytes, 4500000000);
-      expect(primary.canDownload, isTrue);
-      expect(primary.headers['Referer'], 'https://addon.example.invalid/');
-      expect(primary.headers.containsKey('Cookie'), isFalse);
-      expect(primary.subtitles.single.languageCode, 'en');
+    const movieItem = MediaItem(
+      id: 'tmdb-movie-693134',
+      title: 'Dune: Part Two',
+      type: MediaType.movie,
+      year: 2024,
+      rating: 8.3,
+      genres: ['Sci-Fi'],
+      qualityBadge: '4K',
+      accentColors: MediaItem.defaultArtworkColors,
+      tmdbId: 693134,
+      imdbId: 'tt15239678',
+    );
+    final movieStreams = await resolver.resolveStreams(
+      sources: const [stremioSource],
+      query: const StreamResolutionQuery(item: movieItem),
+    );
+    expect(requestedPaths, contains('/stream/movie/tt15239678.json'));
+    expect(movieStreams.length, 2);
+    final primary = movieStreams.first;
+    expect(primary.format, 'mkv');
+    expect(primary.quality, '4K');
+    expect(primary.sizeBytes, 4500000000);
+    expect(primary.canDownload, isTrue);
+    expect(primary.headers['Referer'], 'https://addon.example.invalid/');
+    expect(primary.headers.containsKey('Cookie'), isFalse);
+    expect(primary.subtitles.single.languageCode, 'en');
 
-      final externalMirror = movieStreams.last;
-      expect(externalMirror.format, 'embed');
-      expect(externalMirror.canDownload, isFalse);
+    final externalMirror = movieStreams.last;
+    expect(externalMirror.format, 'embed');
+    expect(externalMirror.canDownload, isFalse);
 
-      // Cached Stremio manifest hits /stream/series/... directly without /streams/ probe.
-      requestedPaths.clear();
-      const seriesItem = MediaItem(
-        id: 'tmdb-tv-1399',
-        title: 'Game of Thrones',
-        type: MediaType.series,
-        year: 2011,
-        rating: 8.4,
-        genres: ['Drama'],
-        qualityBadge: 'HD',
-        accentColors: MediaItem.defaultArtworkColors,
-        tmdbId: 1399,
-        imdbId: 'tt0944947',
-      );
-      final seriesStreams = await resolver.resolveStreams(
-        sources: const [stremioSource],
-        query: const StreamResolutionQuery(
-          item: seriesItem,
-          season: 2,
-          episode: 4,
-        ),
-      );
-      expect(requestedPaths, ['/stream/series/tt0944947:2:4.json']);
-      expect(seriesStreams.single.format, 'm3u8');
-    },
-  );
+    // Cached Stremio manifest hits /stream/series/... directly without /streams/ probe.
+    requestedPaths.clear();
+    const seriesItem = MediaItem(
+      id: 'tmdb-tv-1399',
+      title: 'Game of Thrones',
+      type: MediaType.series,
+      year: 2011,
+      rating: 8.4,
+      genres: ['Drama'],
+      qualityBadge: 'HD',
+      accentColors: MediaItem.defaultArtworkColors,
+      tmdbId: 1399,
+      imdbId: 'tt0944947',
+    );
+    final seriesStreams = await resolver.resolveStreams(
+      sources: const [stremioSource],
+      query: const StreamResolutionQuery(
+        item: seriesItem,
+        season: 2,
+        episode: 4,
+      ),
+    );
+    expect(requestedPaths, ['/stream/series/tt0944947:2:4.json']);
+    expect(seriesStreams.single.format, 'm3u8');
+  });
 
   testWidgets(
     'AddSourceSheet opens Backend JSON / Worker Template modal and copies templates at 320px width',

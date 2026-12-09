@@ -172,8 +172,7 @@ final mediaDetailProvider = FutureProvider.family<MediaDetailBundle, String>((
             genres: baseItem.genres,
             qualityBadge: baseItem.qualityBadge,
             accentColors: baseItem.accentColors,
-            synopsis:
-                'Unable to retrieve live details from the metadata provider right now. Check connection or try another entry.',
+            synopsis: 'Unable to retrieve live details from the metadata provider right now. Check connection or try another entry.',
           )
         : baseItem;
     return MediaDetailBundle(

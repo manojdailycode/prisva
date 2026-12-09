@@ -104,8 +104,7 @@ class AppUpdateService {
       PrisvaLogger.error('Updates', 'Update check unavailable', e);
       return const AppUpdateState(
         status: UpdateCheckStatus.error,
-        message:
-            'Could not reach GitHub Releases (repository may be offline or unpublished yet).',
+        message: 'Could not reach GitHub Releases (repository may be offline or unpublished yet).',
       );
     }
   }

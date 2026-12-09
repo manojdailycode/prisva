@@ -131,8 +131,7 @@ class AboutPrisvaScreen extends ConsumerWidget {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              updateState.message ??
-                                  'Checks GitHub Releases for newer signed builds.',
+                              updateState.message ?? 'Checks GitHub Releases for newer signed builds.',
                               style: tokens.metaLabel.copyWith(
                                 color:
                                     updateState.status ==

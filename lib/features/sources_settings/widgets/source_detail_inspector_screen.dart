@@ -360,8 +360,9 @@ class _SourceDetailInspectorScreenState
                       Builder(
                         builder: (_) {
                           final item = catalog.streaming[i];
-                          final enabled =
-                              !disabledSubs.contains(item.id.toLowerCase());
+                          final enabled = !disabledSubs.contains(
+                            item.id.toLowerCase(),
+                          );
                           return SwitchListTile.adaptive(
                             title: Text(item.name, style: tokens.titleCard),
                             subtitle: Text(
@@ -408,10 +409,13 @@ class _SourceDetailInspectorScreenState
                       Builder(
                         builder: (_) {
                           final item = catalog.directDownload[i];
-                          final enabled =
-                              !disabledSubs.contains(item.id.toLowerCase());
+                          final enabled = !disabledSubs.contains(
+                            item.id.toLowerCase(),
+                          );
                           final fmts = item.formats.isNotEmpty
-                              ? item.formats.map((f) => f.toUpperCase()).join(' · ')
+                              ? item.formats
+                                    .map((f) => f.toUpperCase())
+                                    .join(' · ')
                               : item.format.toUpperCase();
                           return SwitchListTile.adaptive(
                             title: Text(item.name, style: tokens.titleCard),

@@ -29,152 +29,148 @@ void main() {
     tmdbId: 335984,
   );
 
-  test(
-    'OfflineController enforces downloadable checks, persists queue, registers local file, and cleans disk on autoDeleteWatched',
-    () async {
-      final tempRoot = Directory.systemTemp.createTempSync('prisva_p3_');
-      addTearDown(() {
-        if (tempRoot.existsSync()) {
-          tempRoot.deleteSync(recursive: true);
-        }
-      });
-
-      SharedPreferences.setMockInitialValues(const {
-        'prisva_flag_wifi_only_downloads': true,
-        'prisva_flag_auto_delete_watched': true,
-      });
-      final prefs = await SharedPreferences.getInstance();
-      final fakeEngine = FakeDownloadEngine(mockSupportPath: tempRoot.path);
-      final container = ProviderContainer(
-        overrides: [
-          sharedPreferencesProvider.overrideWithValue(prefs),
-          prisvaDownloadEngineProvider.overrideWith((ref) {
-            ref.onDispose(fakeEngine.dispose);
-            return fakeEngine;
-          }),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      final offlineCtrl = container.read(offlineControllerProvider.notifier);
-
-      // 1. Blocks embed and magnet links cleanly.
-      const embedStream = StreamCandidate(
-        id: 'emb-1',
-        sourceName: 'Embed',
-        label: 'Iframe',
-        url: 'https://player.example.invalid/embed/1',
-        quality: '1080p',
-        format: 'embed',
-        latencyMs: 30,
-        canDownload: false,
-      );
-      final blocked = await offlineCtrl.enqueueStreamDownload(
-        item: sampleMovie,
-        stream: embedStream,
-      );
-      expect(blocked.ok, isFalse);
-      expect(blocked.errorMessage, contains('streaming'));
-
-      // 2. Enqueues direct MP4 + sidecar subtitle respecting Wi-Fi-only flag.
-      const directStream = StreamCandidate(
-        id: 'mp4-1',
-        sourceName: 'Main CDN',
-        label: 'Main CDN · 1080p MP4',
-        url: 'https://cdn.example.invalid/movie/blade.mp4',
-        quality: '1080p',
-        format: 'mp4',
-        latencyMs: 25,
-        sizeBytes: 1500000000,
-        subtitles: [
-          SubtitleOption(
-            id: 'sub-en',
-            label: 'English',
-            languageCode: 'en',
-            url: 'https://cdn.example.invalid/subs/en.vtt',
-          ),
-        ],
-      );
-      final enqueued = await offlineCtrl.enqueueStreamDownload(
-        item: sampleMovie,
-        stream: directStream,
-      );
-      expect(enqueued.ok, isTrue);
-      final taskId = enqueued.task!.id;
-      expect(fakeEngine.enqueuedVideos.single.requiresWiFi, isTrue);
-      expect(fakeEngine.enqueuedSubtitles.single.filename, 'sub_en_0.vtt');
-
-      // 3. Emits progress + pause/resume + completion + auto-registers local file.
-      fakeEngine.emitProgress(taskId, 0.42, networkSpeedMbPerSec: 5.2);
-      var current = container.read(offlineControllerProvider);
-      expect(current.downloads.single.progress, closeTo(0.42, 0.001));
-      expect(current.downloads.single.speedLabel, '5.2 MB/s');
-
-      await offlineCtrl.togglePauseResume(taskId);
-      expect(fakeEngine.pausedIds, [taskId]);
-      await offlineCtrl.togglePauseResume(taskId);
-      expect(fakeEngine.resumedIds, [taskId]);
-
-      final relDir = current.downloads.single.directoryRelative!;
-      final savedDir = Directory('${tempRoot.path}/$relDir')
-        ..createSync(recursive: true);
-      final savedFile = File('${savedDir.path}/blade.mp4')
-        ..writeAsBytesSync([1, 2, 3, 4]);
-
-      fakeEngine.emitStatus(
-        taskId,
-        DownloadStatus.completed,
-        filePath: savedFile.path,
-      );
-      await Future<void>.delayed(Duration.zero);
-
-      current = container.read(offlineControllerProvider);
-      expect(current.downloads.single.status, DownloadStatus.completed);
-      expect(current.downloads.single.progress, 1.0);
-      expect(current.localFiles.any((f) => f.id == 'offline-$taskId'), isTrue);
-
-      // Persists across container restart cleanly.
-      final container2 = ProviderContainer(
-        overrides: [
-          sharedPreferencesProvider.overrideWithValue(prefs),
-          prisvaDownloadEngineProvider.overrideWith((ref) {
-            final eng = FakeDownloadEngine(mockSupportPath: tempRoot.path);
-            ref.onDispose(eng.dispose);
-            return eng;
-          }),
-        ],
-      );
-      addTearDown(container2.dispose);
-      final restored = container2.read(offlineControllerProvider);
-      expect(restored.downloads.single.id, taskId);
-      expect(restored.downloads.single.status, DownloadStatus.completed);
-
-      // 4. Watching >=95% with autoDeleteWatched removes task, local entry, and disk dir.
-      container
-          .read(libraryControllerProvider.notifier)
-          .recordPlayback(
-            item: sampleMovie,
-            episodeLabel: 'Movie',
-            position: const Duration(minutes: 96),
-            duration: const Duration(minutes: 100),
-          );
-      for (var i = 0; i < 10 && savedDir.existsSync(); i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 50));
+  test('OfflineController enforces downloadable checks, persists queue, registers local file, and cleans disk on autoDeleteWatched', () async {
+    final tempRoot = Directory.systemTemp.createTempSync('prisva_p3_');
+    addTearDown(() {
+      if (tempRoot.existsSync()) {
+        tempRoot.deleteSync(recursive: true);
       }
+    });
 
-      current = container.read(offlineControllerProvider);
-      expect(current.downloads, isEmpty);
-      expect(current.localFiles.any((f) => f.id == 'offline-$taskId'), isFalse);
-      expect(savedDir.existsSync(), isFalse);
-    },
-  );
+    SharedPreferences.setMockInitialValues(const {
+      'prisva_flag_wifi_only_downloads': true,
+      'prisva_flag_auto_delete_watched': true,
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final fakeEngine = FakeDownloadEngine(mockSupportPath: tempRoot.path);
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        prisvaDownloadEngineProvider.overrideWith((ref) {
+          ref.onDispose(fakeEngine.dispose);
+          return fakeEngine;
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final offlineCtrl = container.read(offlineControllerProvider.notifier);
+
+    // 1. Blocks embed and magnet links cleanly.
+    const embedStream = StreamCandidate(
+      id: 'emb-1',
+      sourceName: 'Embed',
+      label: 'Iframe',
+      url: 'https://player.example.invalid/embed/1',
+      quality: '1080p',
+      format: 'embed',
+      latencyMs: 30,
+      canDownload: false,
+    );
+    final blocked = await offlineCtrl.enqueueStreamDownload(
+      item: sampleMovie,
+      stream: embedStream,
+    );
+    expect(blocked.ok, isFalse);
+    expect(blocked.errorMessage, contains('streaming'));
+
+    // 2. Enqueues direct MP4 + sidecar subtitle respecting Wi-Fi-only flag.
+    const directStream = StreamCandidate(
+      id: 'mp4-1',
+      sourceName: 'Main CDN',
+      label: 'Main CDN · 1080p MP4',
+      url: 'https://cdn.example.invalid/movie/blade.mp4',
+      quality: '1080p',
+      format: 'mp4',
+      latencyMs: 25,
+      sizeBytes: 1500000000,
+      subtitles: [
+        SubtitleOption(
+          id: 'sub-en',
+          label: 'English',
+          languageCode: 'en',
+          url: 'https://cdn.example.invalid/subs/en.vtt',
+        ),
+      ],
+    );
+    final enqueued = await offlineCtrl.enqueueStreamDownload(
+      item: sampleMovie,
+      stream: directStream,
+    );
+    expect(enqueued.ok, isTrue);
+    final taskId = enqueued.task!.id;
+    expect(fakeEngine.enqueuedVideos.single.requiresWiFi, isTrue);
+    expect(fakeEngine.enqueuedSubtitles.single.filename, 'sub_en_0.vtt');
+
+    // 3. Emits progress + pause/resume + completion + auto-registers local file.
+    fakeEngine.emitProgress(taskId, 0.42, networkSpeedMbPerSec: 5.2);
+    var current = container.read(offlineControllerProvider);
+    expect(current.downloads.single.progress, closeTo(0.42, 0.001));
+    expect(current.downloads.single.speedLabel, '5.2 MB/s');
+
+    await offlineCtrl.togglePauseResume(taskId);
+    expect(fakeEngine.pausedIds, [taskId]);
+    await offlineCtrl.togglePauseResume(taskId);
+    expect(fakeEngine.resumedIds, [taskId]);
+
+    final relDir = current.downloads.single.directoryRelative!;
+    final savedDir = Directory('${tempRoot.path}/$relDir')
+      ..createSync(recursive: true);
+    final savedFile = File('${savedDir.path}/blade.mp4')
+      ..writeAsBytesSync([1, 2, 3, 4]);
+
+    fakeEngine.emitStatus(
+      taskId,
+      DownloadStatus.completed,
+      filePath: savedFile.path,
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    current = container.read(offlineControllerProvider);
+    expect(current.downloads.single.status, DownloadStatus.completed);
+    expect(current.downloads.single.progress, 1.0);
+    expect(current.localFiles.any((f) => f.id == 'offline-$taskId'), isTrue);
+
+    // Persists across container restart cleanly.
+    final container2 = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        prisvaDownloadEngineProvider.overrideWith((ref) {
+          final eng = FakeDownloadEngine(mockSupportPath: tempRoot.path);
+          ref.onDispose(eng.dispose);
+          return eng;
+        }),
+      ],
+    );
+    addTearDown(container2.dispose);
+    final restored = container2.read(offlineControllerProvider);
+    expect(restored.downloads.single.id, taskId);
+    expect(restored.downloads.single.status, DownloadStatus.completed);
+
+    // 4. Watching >=95% with autoDeleteWatched removes task, local entry, and disk dir.
+    container
+        .read(libraryControllerProvider.notifier)
+        .recordPlayback(
+          item: sampleMovie,
+          episodeLabel: 'Movie',
+          position: const Duration(minutes: 96),
+          duration: const Duration(minutes: 100),
+        );
+    for (var i = 0; i < 10 && savedDir.existsSync(); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+
+    current = container.read(offlineControllerProvider);
+    expect(current.downloads, isEmpty);
+    expect(current.localFiles.any((f) => f.id == 'offline-$taskId'), isFalse);
+    expect(savedDir.existsSync(), isFalse);
+  });
 
   testWidgets(
     'showDownloadOptionsSheet blocks embed-only mirrors cleanly and enqueues MP4 mirrors at 320px width',
     (tester) async {
       SharedPreferences.setMockInitialValues(const {
-        'prisva_user_sources_v1':
-            '[{"id":"s1","name":"Main CDN","url":"https://cdn.example.invalid/manifest.json","kind":"json","isEnabled":true}]',
+        'prisva_user_sources_v1': '[{"id":"s1","name":"Main CDN","url":"https://cdn.example.invalid/manifest.json","kind":"json","isEnabled":true}]',
       });
       final prefs = await SharedPreferences.getInstance();
       final fakeEngine = FakeDownloadEngine();
@@ -354,8 +350,7 @@ void main() {
     'showDownloadOptionsSheet renders Torrent Downloads with filters, metadata pills, and Copy Magnet at 320px',
     (tester) async {
       SharedPreferences.setMockInitialValues(const {
-        'prisva_user_sources_v1':
-            '[{"id":"gw-1","name":"Gateway","url":"https://gw.example.invalid/manifest.json","kind":"json","isEnabled":true}]',
+        'prisva_user_sources_v1': '[{"id":"gw-1","name":"Gateway","url":"https://gw.example.invalid/manifest.json","kind":"json","isEnabled":true}]',
       });
       final prefs = await SharedPreferences.getInstance();
       const torrent1080 = StreamCandidate(

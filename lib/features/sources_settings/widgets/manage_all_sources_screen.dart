@@ -266,7 +266,10 @@ class _ManageAllSourcesScreenState
                                     if (src.enableTorrents) 'Torrent',
                                   ];
                                   final cats = src.enabledTypes
-                                      .map((t) => t[0].toUpperCase() + t.substring(1))
+                                      .map(
+                                        (t) =>
+                                            t[0].toUpperCase() + t.substring(1),
+                                      )
                                       .join('/');
                                   final status = src.isOnline
                                       ? 'Online${src.latencyMs > 0 ? ' · ${src.latencyMs}ms' : ''}'

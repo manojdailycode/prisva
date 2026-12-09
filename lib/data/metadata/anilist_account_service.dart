@@ -297,12 +297,10 @@ class AniListAccountService {
         durationLabel: media['duration'] != null
             ? '${media['duration']}m/ep'
             : null,
-        posterUrl: PrisvaSecurityGuard.validateMediaUri(
-          poster ?? '',
-        )?.toString(),
-        backdropUrl: PrisvaSecurityGuard.validateMediaUri(
-          banner ?? '',
-        )?.toString(),
+        posterUrl: PrisvaSecurityGuard.validateMediaUri(poster ?? '')
+            ?.toString(),
+        backdropUrl: PrisvaSecurityGuard.validateMediaUri(banner ?? '')
+            ?.toString(),
         studioOrNetwork: studio,
         synopsis: (media['description'] ?? '').toString(),
         accentColors: const [Color(0xFF282B36), Color(0xFF101218)],

@@ -363,6 +363,7 @@ class _DownloadOptionsSheetState extends ConsumerState<_DownloadOptionsSheet> {
     if (enabledSources.isEmpty) return;
 
     await _progressiveSub?.cancel();
+    if (!mounted) return;
     setState(() => _isResolving = true);
     final mode = ref.read(featureFlagsProvider).sourcePriorityMode;
     final stream = ref
@@ -523,7 +524,9 @@ class _DownloadOptionsSheetState extends ConsumerState<_DownloadOptionsSheet> {
         .where((s) => s.isEnabled)
         .toList();
     final downloadable = _streams.where((s) => s.isDownloadable).toList();
-    final allMagnets = _sortTorrents(_streams.where((s) => s.isMagnet).toList());
+    final allMagnets = _sortTorrents(
+      _streams.where((s) => s.isMagnet).toList(),
+    );
 
     final availableLanguages = <String>{
       for (final m in allMagnets) ...m.audioLanguages,
@@ -602,7 +605,10 @@ class _DownloadOptionsSheetState extends ConsumerState<_DownloadOptionsSheet> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Downloads & Torrents', style: tokens.titleSection),
+                        Text(
+                          'Downloads & Torrents',
+                          style: tokens.titleSection,
+                        ),
                         const SizedBox(height: 2),
                         Text(
                           widget.episodeLabel != null
@@ -756,7 +762,8 @@ class _DownloadOptionsSheetState extends ConsumerState<_DownloadOptionsSheet> {
                   ),
                 ],
                 if (allMagnets.isNotEmpty) ...[
-                  if (downloadable.isNotEmpty) SizedBox(height: tokens.gutterSm),
+                  if (downloadable.isNotEmpty)
+                    SizedBox(height: tokens.gutterSm),
                   Row(
                     children: [
                       Expanded(
@@ -880,9 +887,7 @@ class _DownloadOptionsSheetState extends ConsumerState<_DownloadOptionsSheet> {
                           final seeds = candidate.seeders;
                           final seedColor = seeds == null || seeds == 0
                               ? tokens.textMuted
-                              : (seeds >= 10
-                                    ? tokens.success
-                                    : tokens.warning);
+                              : (seeds >= 10 ? tokens.success : tokens.warning);
                           final providerText =
                               candidate.providerName?.isNotEmpty == true
                               ? candidate.providerName!
@@ -967,11 +972,10 @@ class _DownloadOptionsSheetState extends ConsumerState<_DownloadOptionsSheet> {
                                               color: tokens.accentPrimary,
                                             ),
                                             onPressed: () =>
-                                                LocalPlayerLauncher
-                                                    .openMagnetIntent(
-                                                      context,
-                                                      candidate.url,
-                                                    ),
+                                                LocalPlayerLauncher.openMagnetIntent(
+                                                  context,
+                                                  candidate.url,
+                                                ),
                                           ),
                                         ],
                                       ),
@@ -1283,7 +1287,7 @@ Future<void> showStreamPickerSheet(
                             .first;
                         final uri = PrisvaSecurityGuard.validateMediaUri(
                           firstPlayable.url,
-                          allowHttpStream: true,
+                          allowLocalNetwork: firstPlayable.allowLocalNetwork,
                         );
                         Navigator.of(ctx).pop();
                         if (uri != null) {

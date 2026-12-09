@@ -2,28 +2,40 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
 
 import 'package:prisva_app/core/logging/prisva_logger.dart';
+import 'package:prisva_app/core/security/ip_cidr_guard.dart';
 import 'package:prisva_app/core/security/prisva_security_guard.dart';
 
 /// Session-scoped loopback (`127.0.0.1`) HTTP header relay for external video
 /// players (VLC / MX Player) that drop `Referer` and `User-Agent` on Android
-/// `ACTION_VIEW` intents.
+/// `ACTION_VIEW` intents. Enforces manual redirect validation, cross-origin header
+/// stripping, DNS CIDR checks, and a 2MB playlist cap.
 class LoopbackHeaderProxy {
   LoopbackHeaderProxy._({
-    required HttpServer server,
-    required String token,
+    required this._server,
+    required this._token,
     required Uri targetUri,
     required Map<String, String> headers,
-    required Duration idleTimeout,
-  }) : _server = server,
-       _token = token,
-       _baseTargetUri = targetUri,
-       _headers = Map<String, String>.unmodifiable(headers),
-       _idleTimeout = idleTimeout {
+    required this._idleTimeout,
+    required this._allowLocalNetwork,
+    this._hostLookup,
+    this._allowLoopbackForTest = false,
+  }) : _baseTargetUri = targetUri,
+       _headers = Map<String, String>.unmodifiable(headers) {
     _server.listen(_handleRequest, cancelOnError: false);
     _resetIdleTimer();
   }
+
+  static const int maxRedirects = 5;
+  static const int maxPlaylistBytes = 2 * 1024 * 1024;
+  static final RegExp _hlsUriAttrRegex = RegExp(
+    r'URI="([^"]+)"',
+    caseSensitive: false,
+  );
 
   static LoopbackHeaderProxy? _activeInstance;
 
@@ -32,6 +44,9 @@ class LoopbackHeaderProxy {
   final Uri _baseTargetUri;
   final Map<String, String> _headers;
   final Duration _idleTimeout;
+  final bool _allowLocalNetwork;
+  final HostLookupCallback? _hostLookup;
+  final bool _allowLoopbackForTest;
   final HttpClient _httpClient = HttpClient()
     ..connectionTimeout = const Duration(seconds: 10);
   Timer? _idleTimer;
@@ -48,13 +63,21 @@ class LoopbackHeaderProxy {
   static Future<LoopbackHeaderProxy?> start({
     required Uri targetUri,
     required Map<String, String> headers,
+    bool allowLocalNetwork = false,
+    HostLookupCallback? hostLookup,
+    @visibleForTesting bool allowLoopbackForTest = false,
     Duration idleTimeout = const Duration(seconds: 60),
   }) async {
     await stopActive();
-    final safeUri = PrisvaSecurityGuard.validateMediaUri(
-      targetUri.toString(),
-      allowHttpStream: true,
-    );
+    final safeUri = allowLoopbackForTest
+        ? _validateForTestOrPolicy(
+            targetUri,
+            allowLocalNetwork: allowLocalNetwork,
+          )
+        : PrisvaSecurityGuard.validateMediaUri(
+            targetUri.toString(),
+            allowLocalNetwork: allowLocalNetwork,
+          );
     if (safeUri == null) return null;
 
     final cleanHeaders = <String, String>{};
@@ -81,6 +104,9 @@ class LoopbackHeaderProxy {
         targetUri: safeUri,
         headers: cleanHeaders,
         idleTimeout: idleTimeout,
+        allowLocalNetwork: allowLocalNetwork,
+        hostLookup: hostLookup,
+        allowLoopbackForTest: allowLoopbackForTest,
       );
       _activeInstance = proxy;
       return proxy;
@@ -111,6 +137,91 @@ class LoopbackHeaderProxy {
     });
   }
 
+  static Uri? _validateForTestOrPolicy(
+    Uri uri, {
+    required bool allowLocalNetwork,
+  }) {
+    if ((uri.scheme == 'http' || uri.scheme == 'https') &&
+        (uri.host == '127.0.0.1' || uri.host == 'localhost')) {
+      return uri;
+    }
+    return PrisvaSecurityGuard.validateMediaUri(
+      uri.toString(),
+      allowLocalNetwork: allowLocalNetwork,
+    );
+  }
+
+  Uri? _validateProxyUri(String rawUrl) {
+    final parsed = Uri.tryParse(rawUrl.trim());
+    if (parsed == null) return null;
+    if (_allowLoopbackForTest) {
+      return _validateForTestOrPolicy(
+        parsed,
+        allowLocalNetwork: _allowLocalNetwork,
+      );
+    }
+    return PrisvaSecurityGuard.validateMediaUri(
+      rawUrl,
+      allowLocalNetwork: _allowLocalNetwork,
+    );
+  }
+
+  Future<({HttpClientResponse response, Uri finalUri})?>
+  _openWithSafeRedirects({
+    required String method,
+    required Uri initialUri,
+    required String? rangeHeader,
+  }) async {
+    var currentUri = initialUri;
+    var activeHeaders = Map<String, String>.from(_headers);
+
+    for (var hop = 0; hop <= maxRedirects; hop++) {
+      final safeUri = _validateProxyUri(currentUri.toString());
+      if (safeUri == null) return null;
+
+      if (!_allowLoopbackForTest) {
+        final ipOk = await IpCidrGuard.verifyHostAddresses(
+          safeUri.host,
+          allowLocalNetwork: _allowLocalNetwork,
+          lookup: _hostLookup,
+        );
+        if (!ipOk) return null;
+      }
+
+      final req = await _httpClient.openUrl(method, safeUri);
+      req.followRedirects = false;
+      for (final h in activeHeaders.entries) {
+        req.headers.set(h.key, h.value);
+      }
+      if (rangeHeader != null && rangeHeader.isNotEmpty) {
+        req.headers.set(HttpHeaders.rangeHeader, rangeHeader);
+      }
+
+      final res = await req.close();
+      final code = res.statusCode;
+      if (code == HttpStatus.movedPermanently ||
+          code == HttpStatus.found ||
+          code == HttpStatus.seeOther ||
+          code == HttpStatus.temporaryRedirect ||
+          code == 308) {
+        await res.drain<void>().catchError((_) {});
+        final location = res.headers.value(HttpHeaders.locationHeader)?.trim();
+        if (location == null || location.isEmpty || hop >= maxRedirects) {
+          return null;
+        }
+        final nextUri = safeUri.resolve(location);
+        if (!PrisvaSecurityGuard.isSameOrigin(safeUri, nextUri)) {
+          activeHeaders = const <String, String>{};
+        }
+        currentUri = nextUri;
+        continue;
+      }
+
+      return (response: res, finalUri: safeUri);
+    }
+    return null;
+  }
+
   Future<void> _handleRequest(HttpRequest request) async {
     if (_closed) {
       request.response.statusCode = HttpStatus.serviceUnavailable;
@@ -134,7 +245,7 @@ class LoopbackHeaderProxy {
 
     final rawTarget = request.uri.queryParameters['url'];
     final targetUri = rawTarget != null
-        ? PrisvaSecurityGuard.validateMediaUri(rawTarget, allowHttpStream: true)
+        ? _validateProxyUri(rawTarget)
         : _baseTargetUri;
     if (targetUri == null) {
       request.response.statusCode = HttpStatus.badRequest;
@@ -143,21 +254,61 @@ class LoopbackHeaderProxy {
     }
 
     try {
-      final upstreamReq = await _httpClient.openUrl(request.method, targetUri);
-      for (final h in _headers.entries) {
-        upstreamReq.headers.set(h.key, h.value);
-      }
       final rangeHeader = request.headers.value(HttpHeaders.rangeHeader);
-      if (rangeHeader != null && rangeHeader.isNotEmpty) {
-        upstreamReq.headers.set(HttpHeaders.rangeHeader, rangeHeader);
+      final opened = await _openWithSafeRedirects(
+        method: request.method,
+        initialUri: targetUri,
+        rangeHeader: rangeHeader,
+      );
+      if (opened == null) {
+        request.response.statusCode = HttpStatus.forbidden;
+        await request.response.close();
+        return;
       }
 
-      final upstreamRes = await upstreamReq.close();
-      request.response.statusCode = upstreamRes.statusCode;
+      final upstreamRes = opened.response;
+      final finalUri = opened.finalUri;
 
       final contentType = upstreamRes.headers.value(
         HttpHeaders.contentTypeHeader,
       );
+      final isPlaylist =
+          finalUri.path.toLowerCase().endsWith('.m3u8') ||
+          (contentType?.toLowerCase().contains('mpegurl') ?? false);
+
+      if (isPlaylist && request.method == 'GET') {
+        if (upstreamRes.headers.contentLength > maxPlaylistBytes) {
+          await upstreamRes.drain<void>().catchError((_) {});
+          request.response.statusCode = HttpStatus.requestEntityTooLarge;
+          await request.response.close();
+          return;
+        }
+        final rawBytes = await _readBoundedResponse(
+          upstreamRes,
+          maxPlaylistBytes,
+        );
+        if (rawBytes == null) {
+          request.response.statusCode = HttpStatus.requestEntityTooLarge;
+          await request.response.close();
+          return;
+        }
+        request.response.statusCode = upstreamRes.statusCode;
+        if (contentType != null) {
+          request.response.headers.set(
+            HttpHeaders.contentTypeHeader,
+            contentType,
+          );
+        }
+        final rawText = utf8.decode(rawBytes, allowMalformed: true);
+        final rewritten = _rewritePlaylist(rawText, finalUri);
+        final outBytes = utf8.encode(rewritten);
+        request.response.headers.contentLength = outBytes.length;
+        request.response.add(outBytes);
+        await request.response.close();
+        return;
+      }
+
+      request.response.statusCode = upstreamRes.statusCode;
       if (contentType != null) {
         request.response.headers.set(
           HttpHeaders.contentTypeHeader,
@@ -182,21 +333,6 @@ class LoopbackHeaderProxy {
           contentRange,
         );
       }
-
-      final isPlaylist =
-          targetUri.path.toLowerCase().endsWith('.m3u8') ||
-          (contentType?.toLowerCase().contains('mpegurl') ?? false);
-
-      if (isPlaylist && request.method == 'GET') {
-        final rawText = await utf8.decodeStream(upstreamRes);
-        final rewritten = _rewritePlaylist(rawText, targetUri);
-        final outBytes = utf8.encode(rewritten);
-        request.response.headers.contentLength = outBytes.length;
-        request.response.add(outBytes);
-        await request.response.close();
-        return;
-      }
-
       if (upstreamRes.headers.contentLength >= 0) {
         request.response.headers.contentLength =
             upstreamRes.headers.contentLength;
@@ -211,22 +347,68 @@ class LoopbackHeaderProxy {
     }
   }
 
+  static Future<Uint8List?> _readBoundedResponse(
+    HttpClientResponse response,
+    int maxBytes,
+  ) async {
+    final builder = BytesBuilder(copy: false);
+    final completer = Completer<Uint8List?>();
+    late final StreamSubscription<List<int>> sub;
+
+    sub = response.listen(
+      (chunk) {
+        if (builder.length + chunk.length > maxBytes) {
+          sub.cancel();
+          if (!completer.isCompleted) completer.complete(null);
+          return;
+        }
+        builder.add(chunk);
+      },
+      onError: (_) {
+        if (!completer.isCompleted) completer.complete(null);
+      },
+      onDone: () {
+        if (!completer.isCompleted) completer.complete(builder.takeBytes());
+      },
+      cancelOnError: true,
+    );
+    return completer.future;
+  }
+
+  String rewritePlaylistForTest(String rawText, Uri playlistUri) =>
+      _rewritePlaylist(rawText, playlistUri);
+
   String _rewritePlaylist(String rawText, Uri playlistUri) {
     final lines = rawText.split('\n');
     final rewritten = <String>[];
     for (final rawLine in lines) {
       final line = rawLine.trim();
-      if (line.isEmpty || line.startsWith('#')) {
+      if (line.isEmpty) {
         rewritten.add(rawLine);
         continue;
       }
+      if (line.startsWith('#')) {
+        if (line.contains('URI=')) {
+          var droppedUnsafe = false;
+          final replaced = rawLine.replaceAllMapped(_hlsUriAttrRegex, (match) {
+            final resolved = playlistUri.resolve(match.group(1)!);
+            final safe = _validateProxyUri(resolved.toString());
+            if (safe == null) {
+              droppedUnsafe = true;
+              return 'URI=""';
+            }
+            return 'URI="http://127.0.0.1:${_server.port}/s/$_token/seg?url=${Uri.encodeQueryComponent(safe.toString())}"';
+          });
+          rewritten.add(droppedUnsafe ? '# blocked unsafe tag URI' : replaced);
+        } else {
+          rewritten.add(rawLine);
+        }
+        continue;
+      }
       final resolved = playlistUri.resolve(line);
-      final safe = PrisvaSecurityGuard.validateMediaUri(
-        resolved.toString(),
-        allowHttpStream: true,
-      );
+      final safe = _validateProxyUri(resolved.toString());
       if (safe == null) {
-        rewritten.add(rawLine);
+        rewritten.add('# blocked unsafe URI');
         continue;
       }
       rewritten.add(

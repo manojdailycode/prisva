@@ -174,11 +174,7 @@ final permissionsStatusProvider =
 /// Coordinates just-in-time first-time pre-permission rationale sheets and
 /// OS permission prompts strictly when a user initiates a requiring action.
 class PrisvaPermissionService {
-  const PrisvaPermissionService({
-    required PermissionGateway gateway,
-    required SharedPreferences prefs,
-  }) : _gateway = gateway,
-       _prefs = prefs;
+  const PrisvaPermissionService({required this._gateway, required this._prefs});
 
   final PermissionGateway _gateway;
   final SharedPreferences _prefs;

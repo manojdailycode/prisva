@@ -411,7 +411,7 @@ class _PlayerSidePanelState extends ConsumerState<PlayerSidePanel> {
                   final targetStr = targetStream != null
                       ? PrisvaSecurityGuard.validateMediaUri(
                           targetStream.url,
-                          allowHttpStream: true,
+                          allowLocalNetwork: targetStream.allowLocalNetwork,
                         )?.toString()
                       : widget.localFileUri?.toString();
                   await LocalPlayerLauncher.openExternalUriString(
@@ -419,6 +419,7 @@ class _PlayerSidePanelState extends ConsumerState<PlayerSidePanel> {
                     targetStr ?? '',
                     title: widget.bundle.item.title,
                     headers: targetStream?.headers ?? const {},
+                    allowLocalNetwork: targetStream?.allowLocalNetwork ?? false,
                   );
                 },
                 icon: Icon(

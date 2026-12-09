@@ -350,9 +350,7 @@ class SourcesController extends Notifier<List<SourcePluginConfig>> {
     String id,
     SourcePluginConfig Function(SourcePluginConfig) transform,
   ) {
-    final next = state
-        .map((s) => s.id == id ? transform(s) : s)
-        .toList();
+    final next = state.map((s) => s.id == id ? transform(s) : s).toList();
     state = next;
     _persist(next);
     final updated = next.where((s) => s.id == id).firstOrNull;

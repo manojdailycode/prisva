@@ -112,6 +112,7 @@ class LocalPlayerLauncher {
     String rawUriOrPath, {
     String title = 'Prisva Video',
     Map<String, String> headers = const {},
+    bool allowLocalNetwork = false,
   }) async {
     var target = rawUriOrPath.trim();
     if (target.isEmpty) {
@@ -131,17 +132,42 @@ class LocalPlayerLauncher {
         (target.startsWith('http://') || target.startsWith('https://'))) {
       final parsedUpstream = PrisvaSecurityGuard.validateMediaUri(
         target,
-        allowHttpStream: true,
+        allowLocalNetwork: allowLocalNetwork,
       );
-      if (parsedUpstream != null) {
-        final proxy = await LoopbackHeaderProxy.start(
-          targetUri: parsedUpstream,
-          headers: headers,
-        );
-        if (proxy != null) {
-          target = proxy.entryUri.toString();
+      if (parsedUpstream == null) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Blocked unsafe external stream URL.'),
+            ),
+          );
         }
+        return;
       }
+      final proxy = await LoopbackHeaderProxy.start(
+        targetUri: parsedUpstream,
+        headers: headers,
+        allowLocalNetwork: allowLocalNetwork,
+      );
+      if (proxy != null) {
+        target = proxy.entryUri.toString();
+      }
+    } else if (target.startsWith('http://') || target.startsWith('https://')) {
+      final parsed = PrisvaSecurityGuard.validateMediaUri(
+        target,
+        allowLocalNetwork: allowLocalNetwork,
+      );
+      if (parsed == null) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Blocked unsafe external stream URL.'),
+            ),
+          );
+        }
+        return;
+      }
+      target = parsed.toString();
     }
 
     var launched = false;

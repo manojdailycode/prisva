@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:prisva_app/core/logging/prisva_logger.dart';
+import 'package:prisva_app/core/security/ip_cidr_guard.dart';
 
 /// Built-in DNS-over-HTTPS (`cloudflare-dns.com` -> `dns.google` fallback)
 /// to bypass ISP DNS poisoning (e.g. Jio 49.44.79.236 sinkhole on api.themoviedb.org)
@@ -28,34 +29,69 @@ class DohResolver {
 
   /// Attaches IPv4 DoH socket resolution with strict SNI + TLS cert validation
   /// onto any [HttpClient] (used by both [ResilientDioClient] and image caches).
-  static HttpClient configureHttpClient(HttpClient client) {
+  /// When [enforceSocketIpGuard] is true, every non-DoH DNS lookup is verified
+  /// against [IpCidrGuard] and connected directly to the validated IP (defeating
+  /// DNS rebinding).
+  static HttpClient configureHttpClient(
+    HttpClient client, {
+    bool enforceSocketIpGuard = false,
+    bool allowLocalNetwork = false,
+  }) {
     client.connectionTimeout = const Duration(seconds: 7);
-    client
-        .connectionFactory = (Uri uri, String? proxyHost, int? proxyPort) async {
-      final host = uri.host;
-      String? targetIp;
-      if (proxyHost == null && uri.scheme == 'https' && shouldUseDoh(host)) {
-        targetIp = await resolveIpv4(host);
-      }
+    client.connectionFactory =
+        (Uri uri, String? proxyHost, int? proxyPort) async {
+          final host = uri.host;
+          dynamic targetHost = host;
+          if (proxyHost == null &&
+              uri.scheme == 'https' &&
+              shouldUseDoh(host)) {
+            final dohIp = await resolveIpv4(host);
+            if (dohIp != null) targetHost = dohIp;
+          } else if (enforceSocketIpGuard && proxyHost == null) {
+            final staticClass = IpCidrGuard.classifyHost(host);
+            if (staticClass == IpNetworkClass.alwaysBlocked ||
+                (staticClass == IpNetworkClass.privateLan &&
+                    !allowLocalNetwork)) {
+              throw SocketException('Blocked restricted host: $host');
+            }
+            if (InternetAddress.tryParse(host) == null) {
+              final resolved = await InternetAddress.lookup(host);
+              InternetAddress? chosen;
+              for (final addr in resolved) {
+                final cls = IpCidrGuard.classifyAddress(addr);
+                if (cls == IpNetworkClass.alwaysBlocked) {
+                  throw SocketException(
+                    'Blocked restricted resolved IP for $host',
+                  );
+                }
+                if (cls == IpNetworkClass.privateLan && !allowLocalNetwork) {
+                  throw SocketException('Blocked private LAN IP for $host');
+                }
+                chosen ??= addr;
+              }
+              if (chosen != null) targetHost = chosen;
+            }
+          }
 
-      final targetHost = targetIp ?? host;
-      final port = uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
+          final port = uri.hasPort
+              ? uri.port
+              : (uri.scheme == 'https' ? 443 : 80);
 
-      Future<Socket> connectSocket() async {
-        final raw = await Socket.connect(
-          targetHost,
-          port,
-          timeout: const Duration(seconds: 6),
-        );
-        if (uri.scheme == 'https') {
-          // Explicitly supply real `host` so TLS 1.3 SNI & cert verification run strictly.
-          return SecureSocket.secure(raw, host: host);
-        }
-        return raw;
-      }
+          Future<Socket> connectSocket() async {
+            final raw = await Socket.connect(
+              targetHost,
+              port,
+              timeout: const Duration(seconds: 6),
+            );
+            if (uri.scheme == 'https') {
+              // Explicitly supply real `host` so TLS 1.3 SNI & cert verification run strictly.
+              return SecureSocket.secure(raw, host: host);
+            }
+            return raw;
+          }
 
-      return ConnectionTask.fromSocket(connectSocket(), () {});
-    };
+          return ConnectionTask.fromSocket(connectSocket(), () {});
+        };
     return client;
   }
 
@@ -107,7 +143,9 @@ class DohResolver {
       final ipv4Regex = RegExp(r'^\d{1,3}(\.\d{1,3}){3}$');
       for (final a in answers.whereType<Map<String, dynamic>>()) {
         final data = a['data']?.toString().trim() ?? '';
-        if (a['type'] == 1 && ipv4Regex.hasMatch(data)) {
+        if (a['type'] == 1 &&
+            ipv4Regex.hasMatch(data) &&
+            IpCidrGuard.classifyHost(data) == IpNetworkClass.publicNetwork) {
           return data;
         }
       }

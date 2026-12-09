@@ -687,9 +687,8 @@ class _ExpandableCategoryPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     return MediaQuery(
-      data: MediaQuery.of(
-        context,
-      ).copyWith(textScaler: PrisvaLayout.clampedChromeTextScaler(context)),
+      data: MediaQuery.of(context)
+          .copyWith(textScaler: PrisvaLayout.clampedChromeTextScaler(context)),
       child: AnimatedSize(
         duration: const Duration(milliseconds: 240),
         curve: Curves.easeOutCubic,

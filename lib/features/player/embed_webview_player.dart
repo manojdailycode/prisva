@@ -8,16 +8,17 @@ import 'package:prisva_app/core/logging/prisva_logger.dart';
 import 'package:prisva_app/core/security/prisva_security_guard.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
 
-typedef EmbedProgressCallback =
-    void Function(Duration position, Duration duration);
-typedef EmbedPlayerWidgetBuilder =
-    Widget Function(
-      BuildContext context, {
-      required Uri embedUri,
-      required EmbedProgressCallback onProgress,
-      required VoidCallback onEnded,
-      required ValueChanged<String> onError,
-    });
+typedef EmbedProgressCallback = void Function(
+  Duration position,
+  Duration duration,
+);
+typedef EmbedPlayerWidgetBuilder = Widget Function(
+  BuildContext context, {
+  required Uri embedUri,
+  required EmbedProgressCallback onProgress,
+  required VoidCallback onEnded,
+  required ValueChanged<String> onError,
+});
 
 /// Overridable builder so unit/widget tests run cleanly without native WebView channels.
 final embedWebViewBuilderProvider = Provider<EmbedPlayerWidgetBuilder>((ref) {
@@ -37,8 +38,9 @@ final embedWebViewBuilderProvider = Provider<EmbedPlayerWidgetBuilder>((ref) {
   };
 });
 
-/// Sandboxed in-app WebView embed player with popup/off-origin redirect blocking
-/// and `postMessage` progress bridge (`vidrift:progress`, `vidrift:state`, `vidrift:ended`).
+/// Sandboxed in-app WebView embed player with PSL-aware origin isolation,
+/// subframe validation, popup blocking, generic HTML5 `<video>` hooks, and
+/// origin-verified `postMessage` progress/completion/error bridge.
 class EmbedWebViewPlayer extends StatefulWidget {
   const EmbedWebViewPlayer({
     super.key,
@@ -46,12 +48,78 @@ class EmbedWebViewPlayer extends StatefulWidget {
     required this.onProgress,
     required this.onEnded,
     required this.onError,
+    this.allowLocalNetwork = false,
   });
 
   final Uri embedUri;
   final EmbedProgressCallback onProgress;
   final VoidCallback onEnded;
   final ValueChanged<String> onError;
+  final bool allowLocalNetwork;
+
+  static ({bool ended, String? error, Duration? position, Duration? duration})?
+  parseBridgePayload(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return null;
+      final type = (decoded['type'] ?? '').toString().trim().toLowerCase();
+      if (type == 'ended' || type.endsWith(':ended')) {
+        return (ended: true, error: null, position: null, duration: null);
+      }
+      if (type == 'wont-play' ||
+          type.endsWith(':wont-play') ||
+          type == 'error' ||
+          type.endsWith(':error') ||
+          type == 'playback-error') {
+        return (
+          ended: false,
+          error: 'No playable stream returned by embed provider.',
+          position: null,
+          duration: null,
+        );
+      }
+      final isProgressType =
+          type.isEmpty ||
+          type == 'progress' ||
+          type.endsWith(':progress') ||
+          type == 'state' ||
+          type.endsWith(':state') ||
+          type == 'timeupdate' ||
+          type.endsWith(':timeupdate');
+      if (!isProgressType) return null;
+
+      final currentSec =
+          _asDouble(decoded['currentTime']) ??
+          _asDouble(decoded['position']) ??
+          _asDouble((decoded['data'] as Map?)?['currentTime']);
+      final durationSec =
+          _asDouble(decoded['duration']) ??
+          _asDouble((decoded['data'] as Map?)?['duration']);
+      if (currentSec != null &&
+          durationSec != null &&
+          currentSec >= 0 &&
+          durationSec > 0 &&
+          durationSec <= 86400 &&
+          currentSec <= durationSec + 60) {
+        return (
+          ended: false,
+          error: null,
+          position: Duration(milliseconds: (currentSec * 1000).round()),
+          duration: Duration(milliseconds: (durationSec * 1000).round()),
+        );
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static double? _asDouble(dynamic v) {
+    if (v is num && v.isFinite) return v.toDouble();
+    if (v is String) {
+      final parsed = double.tryParse(v);
+      return (parsed != null && parsed.isFinite) ? parsed : null;
+    }
+    return null;
+  }
 
   @override
   State<EmbedWebViewPlayer> createState() => _EmbedWebViewPlayerState();
@@ -61,7 +129,21 @@ class _EmbedWebViewPlayerState extends State<EmbedWebViewPlayer> {
   WebViewController? _controller;
   bool _isLoading = true;
   bool _platformUnavailable = false;
+  bool _bridgeDetached = false;
   int _blockedRedirects = 0;
+
+  bool get _effectiveAllowLan =>
+      widget.allowLocalNetwork ||
+      (PrisvaSecurityGuard.validateMediaUri(
+                widget.embedUri.toString(),
+                allowLocalNetwork: false,
+              ) ==
+              null &&
+          PrisvaSecurityGuard.validateMediaUri(
+                widget.embedUri.toString(),
+                allowLocalNetwork: true,
+              ) !=
+              null);
 
   @override
   void initState() {
@@ -92,8 +174,18 @@ class _EmbedWebViewPlayerState extends State<EmbedWebViewPlayer> {
       setState(() {
         _isLoading = true;
         _blockedRedirects = 0;
+        _bridgeDetached = false;
       });
-      _controller?.loadRequest(widget.embedUri);
+      if (oldWidget.embedUri.host.toLowerCase() !=
+          widget.embedUri.host.toLowerCase()) {
+        try {
+          _controller?.removeJavaScriptChannel('PrisvaEmbedBridge');
+        } catch (_) {}
+        _controller = null;
+        _initController();
+      } else {
+        _controller?.loadRequest(widget.embedUri);
+      }
     }
   }
 
@@ -104,8 +196,19 @@ class _EmbedWebViewPlayerState extends State<EmbedWebViewPlayer> {
       return;
     }
 
-    final allowedHost = widget.embedUri.host.toLowerCase();
-    final allowedRoot = _registrableSuffix(allowedHost);
+    final initialSafe = PrisvaSecurityGuard.validateMediaUri(
+      widget.embedUri.toString(),
+      allowLocalNetwork: _effectiveAllowLan,
+    );
+    if (initialSafe == null) {
+      _platformUnavailable = false;
+      _isLoading = false;
+      widget.onError('Blocked unsafe embed URL.');
+      return;
+    }
+
+    final allowedHost = initialSafe.host.toLowerCase();
+    final allowLan = _effectiveAllowLan;
 
     final controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
@@ -119,9 +222,32 @@ class _EmbedWebViewPlayerState extends State<EmbedWebViewPlayer> {
           onPageStarted: (_) {
             if (mounted) setState(() => _isLoading = true);
           },
-          onPageFinished: (_) async {
+          onPageFinished: (finishedUrl) async {
             if (mounted) setState(() => _isLoading = false);
-            await _injectPostMessageBridge();
+            final currentUri = Uri.tryParse(finishedUrl);
+            final onAllowedPage =
+                currentUri != null &&
+                PrisvaSecurityGuard.validateMediaUri(
+                      finishedUrl,
+                      allowLocalNetwork: allowLan,
+                    ) !=
+                    null &&
+                PrisvaSecurityGuard.isSameRegistrableDomainOrSubdomain(
+                  currentUri.host,
+                  allowedHost,
+                );
+            if (!onAllowedPage) {
+              _bridgeDetached = true;
+              try {
+                await _controller?.removeJavaScriptChannel('PrisvaEmbedBridge');
+              } catch (_) {}
+              return;
+            }
+            await _injectPostMessageBridge(
+              allowedHost: allowedHost,
+              allowedOrigin: initialSafe.origin,
+              allowLan: allowLan,
+            );
           },
           onWebResourceError: (err) {
             if (err.isForMainFrame ?? false) {
@@ -129,32 +255,33 @@ class _EmbedWebViewPlayerState extends State<EmbedWebViewPlayer> {
             }
           },
           onNavigationRequest: (request) {
-            final target = Uri.tryParse(request.url);
-            if (target == null) return NavigationDecision.prevent;
-            if (!request.isMainFrame) return NavigationDecision.navigate;
-
+            if (request.url == 'about:blank') {
+              return NavigationDecision.navigate;
+            }
             final safe = PrisvaSecurityGuard.validateMediaUri(
               request.url,
-              allowHttpStream: true,
+              allowLocalNetwork: allowLan,
             );
             if (safe == null) {
               _recordBlocked(request.url);
               return NavigationDecision.prevent;
             }
-            final targetHost = safe.host.toLowerCase();
-            final sameDomain =
-                targetHost == allowedHost ||
-                targetHost.endsWith('.$allowedRoot') ||
-                targetHost == allowedRoot;
-            if (!sameDomain) {
+
+            // Always block main-frame navigation outside the PSL-verified embed site.
+            if (request.isMainFrame &&
+                !PrisvaSecurityGuard.isSameRegistrableDomainOrSubdomain(
+                  safe.host,
+                  allowedHost,
+                )) {
               _recordBlocked(request.url);
               return NavigationDecision.prevent;
             }
+
             return NavigationDecision.navigate;
           },
         ),
       )
-      ..loadRequest(widget.embedUri);
+      ..loadRequest(initialSafe);
 
     _controller = controller;
   }
@@ -166,8 +293,21 @@ class _EmbedWebViewPlayerState extends State<EmbedWebViewPlayer> {
     }
   }
 
-  Future<void> _injectPostMessageBridge() async {
-    const js = '''
+  Future<void> _injectPostMessageBridge({
+    required String allowedHost,
+    required String allowedOrigin,
+    required bool allowLan,
+  }) async {
+    if (_bridgeDetached) return;
+    final allowedRoot =
+        PrisvaSecurityGuard.registrableDomain(allowedHost) ?? allowedHost;
+    final jsAllowedOrigin = jsonEncode(allowedOrigin.toLowerCase());
+    final jsAllowedHost = jsonEncode(allowedHost.toLowerCase());
+    final jsAllowedRoot = jsonEncode(allowedRoot.toLowerCase());
+    final jsAllowLan = allowLan ? 'true' : 'false';
+
+    final js =
+        '''
       (function() {
         if (window.__prisvaBridgeInstalled) return;
         window.__prisvaBridgeInstalled = true;
@@ -177,17 +317,69 @@ class _EmbedWebViewPlayerState extends State<EmbedWebViewPlayer> {
             screen.orientation.lock = function() { return Promise.resolve(); };
           }
         } catch (_) {}
+        var expectedOrigin = $jsAllowedOrigin;
+        var expectedHost = $jsAllowedHost;
+        var expectedRoot = $jsAllowedRoot;
+        var allowLan = $jsAllowLan;
+        function isTrustedOrigin(origin) {
+          if (!origin || origin === 'null') return false;
+          try {
+            var u = new URL(origin);
+            if (u.protocol !== 'https:' && !(allowLan && u.protocol === 'http:')) return false;
+            var h = (u.hostname || '').toLowerCase();
+            if (origin.toLowerCase() === expectedOrigin) return true;
+            if (h === expectedHost || h.endsWith('.' + expectedHost)) return true;
+            if (expectedRoot && (h === expectedRoot || h.endsWith('.' + expectedRoot))) return true;
+            return false;
+          } catch (_) {
+            return false;
+          }
+        }
         window.addEventListener('message', function(event) {
           try {
-            if (!event || !event.data) return;
+            if (!event || !event.data || !event.source) return;
+            if (!isTrustedOrigin(event.origin)) return;
             var payload = typeof event.data === 'string'
               ? JSON.parse(event.data)
               : event.data;
-            if (payload && window.PrisvaEmbedBridge) {
+            if (payload && typeof payload === 'object' && window.PrisvaEmbedBridge) {
               window.PrisvaEmbedBridge.postMessage(JSON.stringify(payload));
             }
           } catch (_) {}
         });
+        var lastTick = 0;
+        function attachVideoHooks(v) {
+          if (!v || v.__prisvaHooked) return;
+          v.__prisvaHooked = true;
+          v.addEventListener('timeupdate', function() {
+            var now = Date.now();
+            if (now - lastTick < 1000) return;
+            lastTick = now;
+            if (isFinite(v.duration) && v.duration > 0 && window.PrisvaEmbedBridge) {
+              window.PrisvaEmbedBridge.postMessage(JSON.stringify({
+                type: 'timeupdate',
+                currentTime: v.currentTime || 0,
+                duration: v.duration
+              }));
+            }
+          });
+          v.addEventListener('ended', function() {
+            if (window.PrisvaEmbedBridge) {
+              window.PrisvaEmbedBridge.postMessage(JSON.stringify({ type: 'ended' }));
+            }
+          });
+          v.addEventListener('error', function() {
+            if (window.PrisvaEmbedBridge && (!v.src && !v.currentSrc)) {
+              window.PrisvaEmbedBridge.postMessage(JSON.stringify({ type: 'error' }));
+            }
+          });
+        }
+        document.querySelectorAll('video').forEach(attachVideoHooks);
+        try {
+          new MutationObserver(function(muts) {
+            document.querySelectorAll('video').forEach(attachVideoHooks);
+          }).observe(document.documentElement || document.body, { childList: true, subtree: true });
+        } catch (_) {}
       })();
     ''';
     try {
@@ -196,44 +388,20 @@ class _EmbedWebViewPlayerState extends State<EmbedWebViewPlayer> {
   }
 
   void _handleBridgeMessage(String raw) {
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map<String, dynamic>) return;
-      final type = (decoded['type'] ?? '').toString();
-      if (type == 'vidrift:ended' || type == 'ended') {
-        widget.onEnded();
-        return;
-      }
-      if (type == 'vidrift:wont-play') {
-        widget.onError('No playable stream returned by embed provider.');
-        return;
-      }
-      final currentSec =
-          _asDouble(decoded['currentTime']) ??
-          _asDouble(decoded['position']) ??
-          _asDouble((decoded['data'] as Map?)?['currentTime']);
-      final durationSec =
-          _asDouble(decoded['duration']) ??
-          _asDouble((decoded['data'] as Map?)?['duration']);
-      if (currentSec != null && durationSec != null && durationSec > 0) {
-        widget.onProgress(
-          Duration(milliseconds: (currentSec * 1000).round()),
-          Duration(milliseconds: (durationSec * 1000).round()),
-        );
-      }
-    } catch (_) {}
-  }
-
-  static double? _asDouble(dynamic v) {
-    if (v is num) return v.toDouble();
-    if (v is String) return double.tryParse(v);
-    return null;
-  }
-
-  static String _registrableSuffix(String host) {
-    final parts = host.split('.');
-    if (parts.length <= 2) return host;
-    return parts.sublist(parts.length - 2).join('.');
+    if (_bridgeDetached) return;
+    final parsed = EmbedWebViewPlayer.parseBridgePayload(raw);
+    if (parsed == null) return;
+    if (parsed.ended) {
+      widget.onEnded();
+      return;
+    }
+    if (parsed.error != null) {
+      widget.onError(parsed.error!);
+      return;
+    }
+    if (parsed.position != null && parsed.duration != null) {
+      widget.onProgress(parsed.position!, parsed.duration!);
+    }
   }
 
   @override

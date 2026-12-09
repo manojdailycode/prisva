@@ -57,8 +57,7 @@ void main() {
 
       final notifier = container.read(offlineControllerProvider.notifier);
       final first = notifier.addLocalFile(
-        path:
-            '/data/user/0/com.prisva.cinema/cache/file_picker/Ghost Train (2024) BluRay.mkv',
+        path: '/data/user/0/com.prisva.cinema/cache/file_picker/Ghost Train (2024) BluRay.mkv',
         fileName: 'Ghost Train (2024) BluRay.mkv',
         sizeLabel: '2.1 GB',
       );
@@ -254,9 +253,8 @@ void main() {
         ProviderScope(
           overrides: [
             sharedPreferencesProvider.overrideWithValue(prefs),
-            voiceActorDetailProvider(
-              'al-va-99',
-            ).overrideWith((_) async => profile),
+            voiceActorDetailProvider('al-va-99')
+                .overrideWith((_) async => profile),
           ],
           child: MaterialApp(
             theme: PrisvaTokens.resolve(
@@ -319,9 +317,8 @@ void main() {
         ProviderScope(
           overrides: [
             sharedPreferencesProvider.overrideWithValue(prefs),
-            collectionDetailProvider(
-              531241,
-            ).overrideWith((_) async => collection),
+            collectionDetailProvider(531241)
+                .overrideWith((_) async => collection),
           ],
           child: MaterialApp(
             theme: PrisvaTokens.resolve(
@@ -354,8 +351,7 @@ void main() {
       container
           .read(offlineControllerProvider.notifier)
           .addLocalFile(
-            path:
-                '/data/user/0/com.prisva.cinema/cache/file_picker/Ghost Train (2024).mkv',
+            path: '/data/user/0/com.prisva.cinema/cache/file_picker/Ghost Train (2024).mkv',
             fileName: 'Ghost Train (2024).mkv',
             sizeLabel: '2.8 GB',
           );

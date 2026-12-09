@@ -257,6 +257,7 @@ class StreamCandidate {
     this.purpose,
     this.priorityScore = 0,
     this.sourceIndex = 0,
+    this.allowLocalNetwork = false,
   });
 
   final String id;
@@ -278,19 +279,22 @@ class StreamCandidate {
   final String? purpose;
   final int priorityScore;
   final int sourceIndex;
+  final bool allowLocalNetwork;
 
   bool get isEmbed => format.toLowerCase() == 'embed';
 
   bool get isDownloadable => canDownload && !isEmbed && !isMagnet;
 
   String get effectivePurpose =>
-      purpose ?? (isMagnet ? 'torrent' : (isDownloadable ? 'download' : 'stream'));
+      purpose ??
+      (isMagnet ? 'torrent' : (isDownloadable ? 'download' : 'stream'));
 
   StreamCandidate copyWith({
     int? priorityScore,
     int? sourceIndex,
     bool? isOnline,
     bool? canDownload,
+    bool? allowLocalNetwork,
   }) {
     return StreamCandidate(
       id: id,
@@ -312,6 +316,7 @@ class StreamCandidate {
       purpose: purpose,
       priorityScore: priorityScore ?? this.priorityScore,
       sourceIndex: sourceIndex ?? this.sourceIndex,
+      allowLocalNetwork: allowLocalNetwork ?? this.allowLocalNetwork,
     );
   }
 }
@@ -335,7 +340,9 @@ class SourceSubItem {
           ? (json['formats'] as List).map((e) => e.toString()).toList()
           : const [],
       types: (json['types'] is List)
-          ? (json['types'] as List).map((e) => e.toString().toLowerCase()).toList()
+          ? (json['types'] as List)
+                .map((e) => e.toString().toLowerCase())
+                .toList()
           : const ['movie', 'series', 'anime'],
     );
   }
@@ -404,9 +411,8 @@ class TorrentIndexerCatalog {
           parsedProviders[key] = (entry.value as List)
               .whereType<Map<dynamic, dynamic>>()
               .map(
-                (p) => TorrentProviderDef.fromJson(
-                  Map<String, dynamic>.from(p),
-                ),
+                (p) =>
+                    TorrentProviderDef.fromJson(Map<String, dynamic>.from(p)),
               )
               .where((p) => p.id.isNotEmpty)
               .toList();
@@ -418,7 +424,9 @@ class TorrentIndexerCatalog {
       name: (json['name'] ?? '').toString(),
       format: (json['format'] ?? 'magnet').toString(),
       types: (json['types'] is List)
-          ? (json['types'] as List).map((e) => e.toString().toLowerCase()).toList()
+          ? (json['types'] as List)
+                .map((e) => e.toString().toLowerCase())
+                .toList()
           : const ['movie', 'series', 'anime'],
       providersByType: parsedProviders,
     );

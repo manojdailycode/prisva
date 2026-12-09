@@ -1,3 +1,5 @@
+import 'package:prisva_app/core/security/ip_cidr_guard.dart';
+
 /// Defense-in-depth input, URL, secret, and payload sanitizer for Prisva.
 class PrisvaSecurityGuard {
   PrisvaSecurityGuard._();
@@ -8,59 +10,111 @@ class PrisvaSecurityGuard {
   );
   static final RegExp _youtubeIdRegex = RegExp(r'^[A-Za-z0-9_-]{11}$');
   static final RegExp _secretQueryRegex = RegExp(
-    r'(api_key|token|key|secret|password)=([^&\s]+)',
+    r'([?&/\s"\x27])(api[-_]?key|apikey|x-api-key|access_token|refresh_token|token|key|secret|password|passwd|auth|authorization|signature|sig|session|session_id)=([^&\s"\x27]+)',
+    caseSensitive: false,
+  );
+  static final RegExp _bareSecretParamRegex = RegExp(
+    r'^(api[-_]?key|apikey|x-api-key|access_token|refresh_token|token|key|secret|password|passwd|auth|authorization|signature|sig|session|session_id)=([^&\s]+)',
+    caseSensitive: false,
+  );
+  static final RegExp _headerSecretRegex = RegExp(
+    r'\b(Authorization|Proxy-Authorization|X-Api-Key|Cookie|Set-Cookie)\s*:\s*([^\r\n,;]+)',
     caseSensitive: false,
   );
   static final RegExp _bearerRegex = RegExp(
     r'Bearer\s+[A-Za-z0-9\-._~+/]+=*',
     caseSensitive: false,
   );
+  static final RegExp _compactJwtRegex = RegExp(
+    r'\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b',
+  );
   static final RegExp _htmlTagRegex = RegExp(r'<[^>]*>');
   static final RegExp _controlCharsRegex = RegExp(r'[\x00-\x08\x0B-\x1F\x7F]');
+
+  /// Multi-label public suffixes (ccTLD second-levels & shared app hosting platforms)
+  /// that must never be treated as a shared registrable parent domain.
+  static const Set<String> _multiLabelPublicSuffixes = {
+    'co.uk',
+    'org.uk',
+    'gov.uk',
+    'ac.uk',
+    'me.uk',
+    'net.uk',
+    'com.au',
+    'net.au',
+    'org.au',
+    'edu.au',
+    'co.jp',
+    'ne.jp',
+    'or.jp',
+    'ac.jp',
+    'co.in',
+    'net.in',
+    'org.in',
+    'gov.in',
+    'com.br',
+    'net.br',
+    'org.br',
+    'com.mx',
+    'co.kr',
+    'com.tw',
+    'com.hk',
+    'com.sg',
+    'co.nz',
+    'co.za',
+    'com.tr',
+    'com.ar',
+    'com.cn',
+    'net.cn',
+    'org.cn',
+    'workers.dev',
+    'pages.dev',
+    'github.io',
+    'gitlab.io',
+    'netlify.app',
+    'vercel.app',
+    'herokuapp.com',
+    'onrender.com',
+    'cloudfront.net',
+    'blogspot.com',
+    'appspot.com',
+  };
 
   /// Validates an external HTTPS endpoint or opt-in LAN media server URL.
   static Uri? validateExternalUrl(
     String rawUrl, {
     bool allowLocalNetwork = false,
   }) {
-    final trimmed = rawUrl.trim();
-    if (trimmed.isEmpty || trimmed.length > 2048) return null;
-    final uri = Uri.tryParse(trimmed);
-    if (uri == null || !uri.hasScheme || uri.host.isEmpty) return null;
-
-    // Never accept embedded credentials in URLs.
-    if (uri.userInfo.isNotEmpty) return null;
-
-    final scheme = uri.scheme.toLowerCase();
-    final host = uri.host.toLowerCase();
-
-    // Cloud metadata & loopback are always blocked for untrusted remote endpoints.
-    if (_isCloudMetadataHost(host)) return null;
-
-    if (scheme == 'https') {
-      if (!allowLocalNetwork && _isPrivateOrLoopbackHost(host)) {
-        return null;
-      }
-      return uri;
-    }
-
-    if (scheme == 'http' && allowLocalNetwork) {
-      if (_isLanOrLocalhost(host)) {
-        return uri;
-      }
-    }
-
-    return null;
+    return _validateNetworkUri(
+      rawUrl,
+      allowLocalNetwork: allowLocalNetwork,
+      allowLocalFile: false,
+    );
   }
 
-  /// Validates a remote media stream or poster URL (`https://` only, or `file://` for local media).
+  /// Validates a remote media stream, subtitle, or poster URL (`https://` public
+  /// by default; RFC1918/ULA LAN `http://`/`https://` requires [allowLocalNetwork],
+  /// and `file://` requires [allowLocalFile]).
   static Uri? validateMediaUri(
     String rawUrl, {
     bool allowLocalFile = false,
-    bool allowHttpStream = false,
+    bool allowLocalNetwork = false,
+  }) {
+    return _validateNetworkUri(
+      rawUrl,
+      allowLocalNetwork: allowLocalNetwork,
+      allowLocalFile: allowLocalFile,
+    );
+  }
+
+  static Uri? _validateNetworkUri(
+    String rawUrl, {
+    required bool allowLocalNetwork,
+    required bool allowLocalFile,
   }) {
     final trimmed = rawUrl.trim();
     if (trimmed.isEmpty || trimmed.length > 2048) return null;
+    if (_controlCharsRegex.hasMatch(trimmed)) return null;
     final uri = Uri.tryParse(trimmed);
     if (uri == null || !uri.hasScheme) return null;
 
@@ -69,15 +123,72 @@ class PrisvaSecurityGuard {
       if (trimmed.contains('..')) return null;
       return uri;
     }
-    if (scheme == 'https') {
-      return _isCloudMetadataHost(uri.host.toLowerCase()) ? null : uri;
+
+    if (uri.host.isEmpty || uri.userInfo.isNotEmpty) return null;
+    if (scheme != 'https' && scheme != 'http') return null;
+
+    final hostClass = IpCidrGuard.classifyHost(uri.host);
+    if (hostClass == IpNetworkClass.alwaysBlocked) return null;
+
+    if (hostClass == IpNetworkClass.privateLan) {
+      return allowLocalNetwork ? uri : null;
     }
-    if (allowHttpStream && scheme == 'http') {
-      final host = uri.host.toLowerCase();
-      if (_isCloudMetadataHost(host) || host.isEmpty) return null;
-      return uri;
+
+    // Globally routable public targets must always use HTTPS.
+    return scheme == 'https' ? uri : null;
+  }
+
+  /// Checks whether two HTTP origins match cleanly (`scheme`, `host`, effective port).
+  static bool isSameOrigin(Uri a, Uri b) {
+    final portA = a.hasPort ? a.port : (a.scheme == 'https' ? 443 : 80);
+    final portB = b.hasPort ? b.port : (b.scheme == 'https' ? 443 : 80);
+    return a.scheme.toLowerCase() == b.scheme.toLowerCase() &&
+        a.host.toLowerCase() == b.host.toLowerCase() &&
+        portA == portB;
+  }
+
+  /// Public-suffix-aware same-site domain check so `video.example.co.uk` allows
+  /// `cdn.example.co.uk` while rejecting `evil.co.uk` or `other.workers.dev`.
+  static bool isSameRegistrableDomainOrSubdomain(
+    String candidateHost,
+    String allowedHost,
+  ) {
+    final cand = _normalizeHost(candidateHost);
+    final allowed = _normalizeHost(allowedHost);
+    if (cand.isEmpty || allowed.isEmpty) return false;
+    if (cand == allowed || cand.endsWith('.$allowed')) return true;
+
+    final candRoot = registrableDomain(cand);
+    final allowedRoot = registrableDomain(allowed);
+    if (candRoot == null || allowedRoot == null) return false;
+    return candRoot == allowedRoot;
+  }
+
+  /// Extracts eTLD+1 when a host has a valid registrable domain; returns `null` for
+  /// bare IP addresses, single-label hosts, or bare public suffixes (`co.uk`, `workers.dev`).
+  static String? registrableDomain(String rawHost) {
+    final host = _normalizeHost(rawHost);
+    if (host.isEmpty || host.contains(':')) return null;
+    final parts = host.split('.').where((p) => p.isNotEmpty).toList();
+    if (parts.length < 2) return null;
+    if (parts.every((p) => RegExp(r'^\d+$').hasMatch(p))) return null;
+
+    if (parts.length >= 2) {
+      final lastTwo = '${parts[parts.length - 2]}.${parts[parts.length - 1]}';
+      if (_multiLabelPublicSuffixes.contains(lastTwo)) {
+        if (parts.length == 2) return null; // Bare public suffix itself.
+        return '${parts[parts.length - 3]}.$lastTwo';
+      }
     }
-    return null;
+    return '${parts[parts.length - 2]}.${parts[parts.length - 1]}';
+  }
+
+  static String _normalizeHost(String raw) {
+    var h = raw.trim().toLowerCase();
+    while (h.endsWith('.')) {
+      h = h.substring(0, h.length - 1);
+    }
+    return h;
   }
 
   /// Validates an explicit `magnet:?xt=urn:btih:...` URI for external torrent handoff only.
@@ -146,11 +257,23 @@ class PrisvaSecurityGuard {
     return cleaned;
   }
 
-  /// Redacts API keys & bearer tokens before writing diagnostic logs.
+  /// Redacts API keys, auth headers, signatures, cookies, and JWTs before writing logs.
   static String redactSecrets(String input) {
     return input
-        .replaceAllMapped(_secretQueryRegex, (m) => '${m.group(1)}=[REDACTED]')
-        .replaceAll(_bearerRegex, 'Bearer [REDACTED]');
+        .replaceAllMapped(
+          _bareSecretParamRegex,
+          (m) => '${m.group(1)}=[REDACTED]',
+        )
+        .replaceAllMapped(
+          _secretQueryRegex,
+          (m) => '${m.group(1)}${m.group(2)}=[REDACTED]',
+        )
+        .replaceAllMapped(
+          _headerSecretRegex,
+          (m) => '${m.group(1)}: [REDACTED]',
+        )
+        .replaceAll(_bearerRegex, 'Bearer [REDACTED]')
+        .replaceAll(_compactJwtRegex, '[REDACTED_JWT]');
   }
 
   /// Ensures backup or downloaded filenames cannot traverse parent directories.
@@ -160,37 +283,5 @@ class PrisvaSecurityGuard {
         .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')
         .trim();
     return stripped.isEmpty ? 'prisva_backup' : stripped;
-  }
-
-  static bool _isCloudMetadataHost(String host) {
-    return host == '169.254.169.254' ||
-        host == 'metadata.google.internal' ||
-        host == 'metadata' ||
-        host.startsWith('169.254.');
-  }
-
-  static bool _isPrivateOrLoopbackHost(String host) {
-    return _isLanOrLocalhost(host) || _isCloudMetadataHost(host);
-  }
-
-  static bool _isLanOrLocalhost(String host) {
-    if (host == 'localhost' ||
-        host == '127.0.0.1' ||
-        host == '0.0.0.0' ||
-        host == '::1' ||
-        host.endsWith('.local')) {
-      return true;
-    }
-    if (host.startsWith('10.') ||
-        host.startsWith('127.') ||
-        host.startsWith('192.168.')) {
-      return true;
-    }
-    final match172 = RegExp(r'^172\.(\d+)\.').firstMatch(host);
-    if (match172 != null) {
-      final octet = int.tryParse(match172.group(1) ?? '') ?? 0;
-      if (octet >= 16 && octet <= 31) return true;
-    }
-    return false;
   }
 }

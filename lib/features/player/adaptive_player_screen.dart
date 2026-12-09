@@ -11,7 +11,6 @@ import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/widgets/glass_container.dart';
 import 'package:prisva_app/core/widgets/glass_pill_button.dart';
 import 'package:prisva_app/core/widgets/prisva_toast.dart';
-import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
 import 'package:prisva_app/data/sources/external_source_resolver.dart';
 import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
@@ -120,7 +119,7 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
     if (widget.request.localFileUri == null && candidate?.isEmbed == true) {
       _activeEmbedUri = PrisvaSecurityGuard.validateMediaUri(
         candidate!.url,
-        allowHttpStream: true,
+        allowLocalNetwork: candidate.allowLocalNetwork,
       );
       if (_activeEmbedUri == null) _noStreamFound = true;
     } else {
@@ -128,7 +127,7 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
           widget.request.localFileUri ??
           PrisvaSecurityGuard.validateMediaUri(
             candidate?.url ?? '',
-            allowHttpStream: true,
+            allowLocalNetwork: candidate?.allowLocalNetwork ?? false,
           );
       final isManifestOrScript =
           widget.request.localFileUri == null &&
@@ -136,12 +135,6 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
           _isNonMediaManifestUri(candidateUri);
       if (candidateUri != null && !isManifestOrScript) {
         _engine.open(candidateUri, headers: candidate?.headers ?? const {});
-      } else if (ref.read(useDemoCatalogSeedProvider)) {
-        _engine.open(
-          Uri.parse(
-            'https://flutter.github.io/assets-for-api-docs/assets/videos/bee.mp4',
-          ),
-        );
       } else {
         _noStreamFound = true;
       }
@@ -243,7 +236,7 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
     }
     final uri = PrisvaSecurityGuard.validateMediaUri(
       s.url,
-      allowHttpStream: true,
+      allowLocalNetwork: s.allowLocalNetwork,
     );
     if (uri == null) {
       if (mounted) setState(() => _openPanel = null);
@@ -366,7 +359,7 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
         (_activeStream != null
             ? PrisvaSecurityGuard.validateMediaUri(
                 _activeStream!.url,
-                allowHttpStream: true,
+                allowLocalNetwork: _activeStream!.allowLocalNetwork,
               )?.toString()
             : null);
     await LocalPlayerLauncher.openExternalUriString(
@@ -374,13 +367,14 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
       target ?? '',
       title: widget.request.title,
       headers: _activeStream?.headers ?? const {},
+      allowLocalNetwork: _activeStream?.allowLocalNetwork ?? false,
     );
   }
 
   void _switchToWebViewStream(StreamCandidate stream) {
     final uri = PrisvaSecurityGuard.validateMediaUri(
       stream.url,
-      allowHttpStream: true,
+      allowLocalNetwork: stream.allowLocalNetwork,
     );
     if (uri == null) {
       if (mounted) {

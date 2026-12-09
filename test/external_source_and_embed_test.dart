@@ -252,299 +252,292 @@ function getStreams(ctx) { return []; }
     },
   );
 
-  testWidgets('AdaptivePlayerScreen routes embed format to WebView embed builder', (
-    tester,
-  ) async {
-    SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
-    final vault = InMemorySecureVault();
-    Uri? capturedEmbedUri;
+  testWidgets(
+    'AdaptivePlayerScreen routes embed format to WebView embed builder',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final vault = InMemorySecureVault();
+      Uri? capturedEmbedUri;
 
-    const item = MediaItem(
-      id: 'tmdb-movie-693134',
-      title: 'Dune: Part Two',
-      type: MediaType.movie,
-      year: 2024,
-      rating: 8.8,
-      genres: ['Sci-Fi'],
-      qualityBadge: '4K',
-      accentColors: MediaItem.defaultArtworkColors,
-      tmdbId: 693134,
-    );
+      const item = MediaItem(
+        id: 'tmdb-movie-693134',
+        title: 'Dune: Part Two',
+        type: MediaType.movie,
+        year: 2024,
+        rating: 8.8,
+        genres: ['Sci-Fi'],
+        qualityBadge: '4K',
+        accentColors: MediaItem.defaultArtworkColors,
+        tmdbId: 693134,
+      );
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          sharedPreferencesProvider.overrideWithValue(prefs),
-          secureVaultProvider.overrideWithValue(vault),
-          videoPlayerEngineFactoryProvider.overrideWithValue(
-            FakeVideoPlayerEngine.new,
-          ),
-          embedWebViewBuilderProvider.overrideWithValue((
-            context, {
-            required embedUri,
-            required onProgress,
-            required onEnded,
-            required onError,
-          }) {
-            capturedEmbedUri = embedUri;
-            return Container(
-              key: const Key('fake-embed-webview'),
-              alignment: Alignment.center,
-              child: Text('WEBVIEW: ${embedUri.path}'),
-            );
-          }),
-        ],
-        child: MaterialApp(
-          theme: PrisvaTokens.resolve(
-            brightness: Brightness.dark,
-            mood: PrisvaMood.platinum,
-          ).toThemeData(),
-          home: Builder(
-            builder: (context) => Scaffold(
-              body: Center(
-                child: ElevatedButton(
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const AdaptivePlayerScreen(
-                          request: PlayerLaunchRequest(
-                            mode: PlayerMode.movie,
-                            item: item,
-                            title: 'Dune: Part Two',
-                            bundle: MediaDetailBundle(
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            secureVaultProvider.overrideWithValue(vault),
+            videoPlayerEngineFactoryProvider.overrideWithValue(
+              FakeVideoPlayerEngine.new,
+            ),
+            embedWebViewBuilderProvider.overrideWithValue((
+              context, {
+              required embedUri,
+              required onProgress,
+              required onEnded,
+              required onError,
+            }) {
+              capturedEmbedUri = embedUri;
+              return Container(
+                key: const Key('fake-embed-webview'),
+                alignment: Alignment.center,
+                child: Text('WEBVIEW: ${embedUri.path}'),
+              );
+            }),
+          ],
+          child: MaterialApp(
+            theme: PrisvaTokens.resolve(
+              brightness: Brightness.dark,
+              mood: PrisvaMood.platinum,
+            ).toThemeData(),
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: Center(
+                  child: ElevatedButton(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const AdaptivePlayerScreen(
+                            request: PlayerLaunchRequest(
+                              mode: PlayerMode.movie,
                               item: item,
-                              streams: [
-                                StreamCandidate(
-                                  id: 'emb-1',
-                                  sourceName: 'External Gateway',
-                                  label: 'Gateway Embed',
-                                  url:
-                                      'https://player.example.invalid/embed/movie/693134',
-                                  quality: 'Auto',
-                                  format: 'embed',
-                                  latencyMs: 32,
-                                ),
-                              ],
-                            ),
-                            initialStream: StreamCandidate(
-                              id: 'emb-1',
-                              sourceName: 'External Gateway',
-                              label: 'Gateway Embed',
-                              url:
-                                  'https://player.example.invalid/embed/movie/693134',
-                              quality: 'Auto',
-                              format: 'embed',
-                              latencyMs: 32,
+                              title: 'Dune: Part Two',
+                              bundle: MediaDetailBundle(
+                                item: item,
+                                streams: [
+                                  StreamCandidate(
+                                    id: 'emb-1',
+                                    sourceName: 'External Gateway',
+                                    label: 'Gateway Embed',
+                                    url: 'https://player.example.invalid/embed/movie/693134',
+                                    quality: 'Auto',
+                                    format: 'embed',
+                                    latencyMs: 32,
+                                  ),
+                                ],
+                              ),
+                              initialStream: StreamCandidate(
+                                id: 'emb-1',
+                                sourceName: 'External Gateway',
+                                label: 'Gateway Embed',
+                                url: 'https://player.example.invalid/embed/movie/693134',
+                                quality: 'Auto',
+                                format: 'embed',
+                                latencyMs: 32,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    );
-                  },
-                  child: const Text('Launch Player'),
+                      );
+                    },
+                    child: const Text('Launch Player'),
+                  ),
                 ),
               ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.tap(find.text('Launch Player'));
-    await tester.pumpAndSettle();
+      );
+      await tester.tap(find.text('Launch Player'));
+      await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('fake-embed-webview')), findsOneWidget);
-    expect(
-      capturedEmbedUri?.toString(),
-      'https://player.example.invalid/embed/movie/693134',
-    );
-    expect(find.text('External Gateway'), findsOneWidget);
+      expect(find.byKey(const Key('fake-embed-webview')), findsOneWidget);
+      expect(
+        capturedEmbedUri?.toString(),
+        'https://player.example.invalid/embed/movie/693134',
+      );
+      expect(find.text('External Gateway'), findsOneWidget);
 
-    final platformCalls = <String>[];
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
-          platformCalls.add('${call.method}:${call.arguments}');
-          return null;
-        });
-    addTearDown(
-      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(SystemChannels.platform, null),
+      final platformCalls = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+            platformCalls.add('${call.method}:${call.arguments}');
+            return null;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+
+      await tester.tap(find.bySemanticsLabel('Exit player'));
+      await tester.pumpAndSettle();
+
+      expect(
+        platformCalls.any(
+          (c) =>
+              c.contains('SystemChrome.setPreferredOrientations') &&
+              c.contains('DeviceOrientation.portraitUp'),
+        ),
+        isTrue,
+      );
+      expect(
+        platformCalls.any(
+          (c) =>
+              c.contains('SystemChrome.setEnabledSystemUIMode') &&
+              c.contains('SystemUiMode.edgeToEdge'),
+        ),
+        isTrue,
+      );
+    },
+  );
+
+  test('ExternalSourceResolver ranks Auto Best Quality vs Strict User Order, parses magnet links, and enforces Circuit Breaker cooldown', () async {
+    const sEmbed = StreamCandidate(
+      id: 'c-embed',
+      sourceName: 'Source 1',
+      label: 'Web Embed 1080p',
+      url: 'https://embed.example/1',
+      quality: '1080p',
+      format: 'embed',
+      latencyMs: 20,
+      sourceIndex: 0,
+    );
+    const sMp4 = StreamCandidate(
+      id: 'c-mp4',
+      sourceName: 'Source 2',
+      label: 'Fast CDN 4K',
+      url: 'https://cdn.example/video.mp4',
+      quality: '4K',
+      format: 'mp4',
+      latencyMs: 40,
+      sourceIndex: 1,
+    );
+    const sMagnet = StreamCandidate(
+      id: 'c-magnet',
+      sourceName: 'Source 0',
+      label: 'Torrent 4K',
+      url: 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567',
+      quality: '4K',
+      format: 'magnet',
+      latencyMs: 10,
+      isMagnet: true,
+      canDownload: false,
+      sourceIndex: 0,
     );
 
-    await tester.tap(find.bySemanticsLabel('Exit player'));
-    await tester.pumpAndSettle();
+    final autoRanked = ExternalSourceResolver.rankStreams(const [
+      sEmbed,
+      sMagnet,
+      sMp4,
+    ], mode: SourcePriorityMode.autoBestQuality);
+    expect(autoRanked.map((e) => e.id).toList(), [
+      'c-mp4',
+      'c-embed',
+      'c-magnet',
+    ]);
 
-    expect(
-      platformCalls.any(
-        (c) =>
-            c.contains('SystemChrome.setPreferredOrientations') &&
-            c.contains('DeviceOrientation.portraitUp'),
-      ),
-      isTrue,
+    final userRanked = ExternalSourceResolver.rankStreams(const [
+      sMp4,
+      sMagnet,
+      sEmbed,
+    ], mode: SourcePriorityMode.strictUserOrder);
+    expect(userRanked.map((e) => e.id).toList(), [
+      'c-embed',
+      'c-mp4',
+      'c-magnet',
+    ]);
+
+    // Circuit breaker triggers cooldown after 3 failures
+    var calls = 0;
+    final dio = Dio();
+    dio.httpClientAdapter = _FakeGatewayAdapter((_) {
+      calls++;
+      throw DioException(
+        requestOptions: RequestOptions(path: '/'),
+        type: DioExceptionType.connectionTimeout,
+      );
+    });
+    final resolver = ExternalSourceResolver(ResilientDioClient(dio: dio));
+    const badSource = SourcePluginConfig(
+      id: 'bad-src',
+      name: 'Broken Addon',
+      url: 'https://broken.example.invalid/manifest.json',
+      kind: SourceKind.json,
     );
-    expect(
-      platformCalls.any(
-        (c) =>
-            c.contains('SystemChrome.setEnabledSystemUIMode') &&
-            c.contains('SystemUiMode.edgeToEdge'),
-      ),
-      isTrue,
+    const item = MediaItem(
+      id: 'tmdb-movie-1',
+      title: 'Test Movie',
+      type: MediaType.movie,
+      year: 2025,
+      rating: 8.0,
+      genres: ['Action'],
+      qualityBadge: '4K',
+      accentColors: MediaItem.defaultArtworkColors,
+      tmdbId: 1,
     );
+    const query = StreamResolutionQuery(item: item);
+    for (var i = 0; i < 3; i++) {
+      await resolver.resolveStreams(sources: const [badSource], query: query);
+    }
+    expect(resolver.cooldownRemaining('bad-src'), isNotNull);
+    final callsBeforeCooldown = calls;
+    await resolver.resolveStreams(sources: const [badSource], query: query);
+    expect(calls, callsBeforeCooldown);
+    resolver.resetCooldown('bad-src');
+    expect(resolver.cooldownRemaining('bad-src'), isNull);
   });
 
-  test(
-    'ExternalSourceResolver ranks Auto Best Quality vs Strict User Order, parses magnet links, and enforces Circuit Breaker cooldown',
-    () async {
-      const sEmbed = StreamCandidate(
-        id: 'c-embed',
-        sourceName: 'Source 1',
-        label: 'Web Embed 1080p',
-        url: 'https://embed.example/1',
-        quality: '1080p',
-        format: 'embed',
-        latencyMs: 20,
-        sourceIndex: 0,
+  test('ExternalSourceResolver.resolveStreamsProgressively emits Wave 1 before Wave 2 across 6 sources', () async {
+    final dio = Dio(BaseOptions(validateStatus: (s) => s != null && s < 500));
+    dio.httpClientAdapter = _FakeGatewayAdapter((options) {
+      final host = options.uri.host;
+      return (
+        200,
+        jsonEncode({
+          'streams': [
+            {
+              'id': 'id-$host',
+              'label': '$host 1080p',
+              'url': 'https://$host/video.m3u8',
+              'quality': '1080p',
+              'format': 'm3u8',
+            },
+          ],
+        }),
       );
-      const sMp4 = StreamCandidate(
-        id: 'c-mp4',
-        sourceName: 'Source 2',
-        label: 'Fast CDN 4K',
-        url: 'https://cdn.example/video.mp4',
-        quality: '4K',
-        format: 'mp4',
-        latencyMs: 40,
-        sourceIndex: 1,
-      );
-      const sMagnet = StreamCandidate(
-        id: 'c-magnet',
-        sourceName: 'Source 0',
-        label: 'Torrent 4K',
-        url: 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567',
-        quality: '4K',
-        format: 'magnet',
-        latencyMs: 10,
-        isMagnet: true,
-        canDownload: false,
-        sourceIndex: 0,
-      );
-
-      final autoRanked = ExternalSourceResolver.rankStreams(const [
-        sEmbed,
-        sMagnet,
-        sMp4,
-      ], mode: SourcePriorityMode.autoBestQuality);
-      expect(autoRanked.map((e) => e.id).toList(), [
-        'c-mp4',
-        'c-embed',
-        'c-magnet',
-      ]);
-
-      final userRanked = ExternalSourceResolver.rankStreams(const [
-        sMp4,
-        sMagnet,
-        sEmbed,
-      ], mode: SourcePriorityMode.strictUserOrder);
-      expect(userRanked.map((e) => e.id).toList(), [
-        'c-embed',
-        'c-mp4',
-        'c-magnet',
-      ]);
-
-      // Circuit breaker triggers cooldown after 3 failures
-      var calls = 0;
-      final dio = Dio();
-      dio.httpClientAdapter = _FakeGatewayAdapter((_) {
-        calls++;
-        throw DioException(
-          requestOptions: RequestOptions(path: '/'),
-          type: DioExceptionType.connectionTimeout,
-        );
-      });
-      final resolver = ExternalSourceResolver(ResilientDioClient(dio: dio));
-      const badSource = SourcePluginConfig(
-        id: 'bad-src',
-        name: 'Broken Addon',
-        url: 'https://broken.example.invalid/manifest.json',
+    });
+    final resolver = ExternalSourceResolver(ResilientDioClient(dio: dio));
+    final sources = List.generate(
+      6,
+      (i) => SourcePluginConfig(
+        id: 's-$i',
+        name: 'Source $i',
+        url: 'https://s$i.example.invalid/manifest.json',
         kind: SourceKind.json,
-      );
-      const item = MediaItem(
-        id: 'tmdb-movie-1',
-        title: 'Test Movie',
-        type: MediaType.movie,
-        year: 2025,
-        rating: 8.0,
-        genres: ['Action'],
-        qualityBadge: '4K',
-        accentColors: MediaItem.defaultArtworkColors,
-        tmdbId: 1,
-      );
-      const query = StreamResolutionQuery(item: item);
-      for (var i = 0; i < 3; i++) {
-        await resolver.resolveStreams(sources: const [badSource], query: query);
-      }
-      expect(resolver.cooldownRemaining('bad-src'), isNotNull);
-      final callsBeforeCooldown = calls;
-      await resolver.resolveStreams(sources: const [badSource], query: query);
-      expect(calls, callsBeforeCooldown);
-      resolver.resetCooldown('bad-src');
-      expect(resolver.cooldownRemaining('bad-src'), isNull);
-    },
-  );
+      ),
+    );
+    const item = MediaItem(
+      id: 'tmdb-movie-9',
+      title: 'Wave Test',
+      type: MediaType.movie,
+      year: 2026,
+      rating: 8.5,
+      genres: ['Sci-Fi'],
+      qualityBadge: '1080p',
+      accentColors: MediaItem.defaultArtworkColors,
+      tmdbId: 9,
+    );
 
-  test(
-    'ExternalSourceResolver.resolveStreamsProgressively emits Wave 1 before Wave 2 across 6 sources',
-    () async {
-      final dio = Dio(BaseOptions(validateStatus: (s) => s != null && s < 500));
-      dio.httpClientAdapter = _FakeGatewayAdapter((options) {
-        final host = options.uri.host;
-        return (
-          200,
-          jsonEncode({
-            'streams': [
-              {
-                'id': 'id-$host',
-                'label': '$host 1080p',
-                'url': 'https://$host/video.m3u8',
-                'quality': '1080p',
-                'format': 'm3u8',
-              },
-            ],
-          }),
-        );
-      });
-      final resolver = ExternalSourceResolver(ResilientDioClient(dio: dio));
-      final sources = List.generate(
-        6,
-        (i) => SourcePluginConfig(
-          id: 's-$i',
-          name: 'Source $i',
-          url: 'https://s$i.example.invalid/manifest.json',
-          kind: SourceKind.json,
-        ),
-      );
-      const item = MediaItem(
-        id: 'tmdb-movie-9',
-        title: 'Wave Test',
-        type: MediaType.movie,
-        year: 2026,
-        rating: 8.5,
-        genres: ['Sci-Fi'],
-        qualityBadge: '1080p',
-        accentColors: MediaItem.defaultArtworkColors,
-        tmdbId: 9,
-      );
-
-      final emissions = await resolver
-          .resolveStreamsProgressively(
-            sources: sources,
-            query: const StreamResolutionQuery(item: item),
-          )
-          .toList();
-      expect(emissions.length, 2);
-      expect(emissions.first.length, 4);
-      expect(emissions.last.length, 6);
-    },
-  );
+    final emissions = await resolver
+        .resolveStreamsProgressively(
+          sources: sources,
+          query: const StreamResolutionQuery(item: item),
+        )
+        .toList();
+    expect(emissions.length, 2);
+    expect(emissions.first.length, 4);
+    expect(emissions.last.length, 6);
+  });
 
   testWidgets(
     'AdaptivePlayerScreen auto-failovers when stream 1 errors and PS2 hides download-only magnet links',
@@ -648,201 +641,204 @@ function getStreams(ctx) { return []; }
     },
   );
 
-  test(
-    'ExternalSourceResolver parses v2.1 manifest catalog and forwards purpose/provider filters',
-    () async {
-      Uri? capturedUri;
-      final dio = Dio(BaseOptions(validateStatus: (s) => s != null && s < 500));
-      dio.httpClientAdapter = _FakeGatewayAdapter((options) {
-        if (options.uri.path == '/manifest.json') {
-          return (
-            200,
-            jsonEncode({
-              'id': 'gw-v21',
-              'name': 'Gateway v2.1',
-              'version': '2.0.0',
-              'schemaVersion': '2.1',
-              'types': ['movie', 'series', 'anime'],
-              'sources': {
-                'streaming': [
-                  {
-                    'id': 'embed-primary',
-                    'name': 'embed.vidrift.net',
-                    'format': 'embed',
-                    'types': ['movie', 'series', 'anime'],
-                  },
-                ],
-                'directDownload': [
-                  {
-                    'id': 'direct-hls',
-                    'name': 'Direct HLS',
-                    'formats': ['m3u8'],
-                    'types': ['movie', 'series'],
-                  },
-                ],
-                'torrent': [
-                  {
-                    'id': 'torrentio',
-                    'name': 'Torrentio Multi-Indexer',
-                    'format': 'magnet',
-                    'types': ['movie', 'series', 'anime'],
-                    'providersByType': {
-                      'movie': [
-                        {'id': 'yts', 'name': 'YTS', 'defaultEnabled': true},
-                        {
-                          'id': 'rutor',
-                          'name': 'RU Rutor',
-                          'defaultEnabled': false,
-                        },
-                      ],
-                    },
-                  },
-                ],
-              },
-            }),
-          );
-        }
-        if (options.uri.path.startsWith('/streams/movie/')) {
-          capturedUri = options.uri;
-          return (
-            200,
-            jsonEncode({
-              'streams': [
+  test('ExternalSourceResolver parses v2.1 manifest catalog and forwards purpose/provider filters', () async {
+    Uri? capturedUri;
+    final dio = Dio(BaseOptions(validateStatus: (s) => s != null && s < 500));
+    dio.httpClientAdapter = _FakeGatewayAdapter((options) {
+      if (options.uri.path == '/manifest.json') {
+        return (
+          200,
+          jsonEncode({
+            'id': 'gw-v21',
+            'name': 'Gateway v2.1',
+            'version': '2.0.0',
+            'schemaVersion': '2.1',
+            'types': ['movie', 'series', 'anime'],
+            'sources': {
+              'streaming': [
                 {
-                  'id': 'yts-1',
-                  'label': 'YTS 1080p',
-                  'url':
-                      'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567',
-                  'quality': '1080p',
-                  'format': 'magnet',
-                  'provider': 'YTS',
-                  'purpose': 'torrent',
-                  'canDownload': false,
-                },
-                {
-                  'id': 'embed-1',
-                  'label': 'Vidrift',
-                  'url': 'https://embed.vidrift.net/embed/movie/550',
-                  'quality': 'Auto',
+                  'id': 'embed-primary',
+                  'name': 'embed.vidrift.net',
                   'format': 'embed',
-                  'purpose': 'stream',
-                  'canDownload': false,
+                  'types': ['movie', 'series', 'anime'],
                 },
               ],
-            }),
-          );
-        }
-        return (404, '{}');
-      });
-
-      final resolver = ExternalSourceResolver(ResilientDioClient(dio: dio));
-      final baseCfg = const SourcePluginConfig(
-        id: 'gw-1',
-        name: 'GW',
-        url: 'https://gw.example.invalid/manifest.json',
-        kind: SourceKind.json,
-        enableStreaming: false,
-        enableDirectDownload: false,
-        enableTorrents: true,
-        disabledProviders: ['rutor'],
-      );
-
-      final ping = await resolver.pingSource(baseCfg);
-      expect(ping.isOnline, isTrue);
-      expect(ping.discoveredCatalog?.streaming.single.id, 'embed-primary');
-      expect(ping.discoveredCatalog?.torrent.single.providersByType['movie']?.length, 2);
-
-      const movie = MediaItem(
-        id: 'tmdb-movie-550',
-        title: 'Fight Club',
-        type: MediaType.movie,
-        year: 1999,
-        rating: 8.8,
-        genres: ['Drama'],
-        qualityBadge: '4K',
-        accentColors: MediaItem.defaultArtworkColors,
-        tmdbId: 550,
-      );
-
-      final resolved = await resolver.resolveStreams(
-        sources: [baseCfg],
-        query: const StreamResolutionQuery(item: movie),
-      );
-      expect(capturedUri?.queryParameters['purpose'], 'torrent');
-      expect(capturedUri?.queryParameters['disabledProviders'], 'rutor');
-      expect(resolved.length, 1);
-      expect(resolved.single.isMagnet, isTrue);
-
-      // Disabling movie category skips querying altogether.
-      final skipped = await resolver.resolveStreams(
-        sources: [baseCfg.copyWith(enabledTypes: const ['anime'])],
-        query: const StreamResolutionQuery(item: movie),
-      );
-      expect(skipped, isEmpty);
-    },
-  );
-
-  test(
-    'TmdbMetadataService falls back to similar titles and Writer when recommendations/Director are absent',
-    () async {
-      final dio = Dio(BaseOptions(validateStatus: (s) => s != null && s < 500));
-      dio.httpClientAdapter = _FakeGatewayAdapter((options) {
-        if (options.uri.path.endsWith('/movie/1368166')) {
-          return (
-            200,
-            jsonEncode({
-              'id': 1368166,
-              'title': 'The Odyssey',
-              'overview': 'Epic journey.',
-              'release_date': '2026-07-17',
-              'vote_average': 8.0,
-              'credits': {
-                'crew': [
-                  {'id': 525, 'name': 'Christopher Nolan', 'job': 'Writer', 'department': 'Writing'},
-                ],
-                'cast': [
-                  {'id': 1892, 'name': 'Matt Damon', 'character': 'Odysseus'},
-                ],
-              },
-              'recommendations': {'results': <dynamic>[]},
-              'similar': {
-                'results': [
-                  {
-                    'id': 98,
-                    'title': 'Gladiator',
-                    'release_date': '2000-05-05',
-                    'vote_average': 8.2,
+              'directDownload': [
+                {
+                  'id': 'direct-hls',
+                  'name': 'Direct HLS',
+                  'formats': ['m3u8'],
+                  'types': ['movie', 'series'],
+                },
+              ],
+              'torrent': [
+                {
+                  'id': 'torrentio',
+                  'name': 'Torrentio Multi-Indexer',
+                  'format': 'magnet',
+                  'types': ['movie', 'series', 'anime'],
+                  'providersByType': {
+                    'movie': [
+                      {'id': 'yts', 'name': 'YTS', 'defaultEnabled': true},
+                      {
+                        'id': 'rutor',
+                        'name': 'RU Rutor',
+                        'defaultEnabled': false,
+                      },
+                    ],
                   },
-                ],
+                },
+              ],
+            },
+          }),
+        );
+      }
+      if (options.uri.path.startsWith('/streams/movie/')) {
+        capturedUri = options.uri;
+        return (
+          200,
+          jsonEncode({
+            'streams': [
+              {
+                'id': 'yts-1',
+                'label': 'YTS 1080p',
+                'url': 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567',
+                'quality': '1080p',
+                'format': 'magnet',
+                'provider': 'YTS',
+                'purpose': 'torrent',
+                'canDownload': false,
               },
-            }),
-          );
-        }
-        return (404, '{}');
-      });
+              {
+                'id': 'embed-1',
+                'label': 'Vidrift',
+                'url': 'https://embed.vidrift.net/embed/movie/550',
+                'quality': 'Auto',
+                'format': 'embed',
+                'purpose': 'stream',
+                'canDownload': false,
+              },
+            ],
+          }),
+        );
+      }
+      return (404, '{}');
+    });
 
-      final tmdb = TmdbMetadataService(ResilientDioClient(dio: dio));
-      const baseItem = MediaItem(
-        id: 'tmdb-movie-1368166',
-        title: 'The Odyssey',
-        type: MediaType.movie,
-        year: 2026,
-        rating: 8.0,
-        genres: ['Adventure'],
-        qualityBadge: '4K HDR',
-        accentColors: MediaItem.defaultArtworkColors,
-        tmdbId: 1368166,
-      );
-      final bundle = await tmdb.fetchMediaDetail(
-        baseItem: baseItem,
-        apiKey: '0123456789abcdef0123456789abcdef',
-      );
-      expect(bundle, isNotNull);
-      expect(bundle!.cast.first.name, 'Christopher Nolan');
-      expect(bundle.cast.first.role, 'Writer');
-      expect(bundle.recommendations.single.title, 'Gladiator');
-    },
-  );
+    final resolver = ExternalSourceResolver(ResilientDioClient(dio: dio));
+    final baseCfg = const SourcePluginConfig(
+      id: 'gw-1',
+      name: 'GW',
+      url: 'https://gw.example.invalid/manifest.json',
+      kind: SourceKind.json,
+      enableStreaming: false,
+      enableDirectDownload: false,
+      enableTorrents: true,
+      disabledProviders: ['rutor'],
+    );
+
+    final ping = await resolver.pingSource(baseCfg);
+    expect(ping.isOnline, isTrue);
+    expect(ping.discoveredCatalog?.streaming.single.id, 'embed-primary');
+    expect(
+      ping.discoveredCatalog?.torrent.single.providersByType['movie']?.length,
+      2,
+    );
+
+    const movie = MediaItem(
+      id: 'tmdb-movie-550',
+      title: 'Fight Club',
+      type: MediaType.movie,
+      year: 1999,
+      rating: 8.8,
+      genres: ['Drama'],
+      qualityBadge: '4K',
+      accentColors: MediaItem.defaultArtworkColors,
+      tmdbId: 550,
+    );
+
+    final resolved = await resolver.resolveStreams(
+      sources: [baseCfg],
+      query: const StreamResolutionQuery(item: movie),
+    );
+    expect(capturedUri?.queryParameters['purpose'], 'torrent');
+    expect(capturedUri?.queryParameters['disabledProviders'], 'rutor');
+    expect(resolved.length, 1);
+    expect(resolved.single.isMagnet, isTrue);
+
+    // Disabling movie category skips querying altogether.
+    final skipped = await resolver.resolveStreams(
+      sources: [
+        baseCfg.copyWith(enabledTypes: const ['anime']),
+      ],
+      query: const StreamResolutionQuery(item: movie),
+    );
+    expect(skipped, isEmpty);
+  });
+
+  test('TmdbMetadataService falls back to similar titles and Writer when recommendations/Director are absent', () async {
+    final dio = Dio(BaseOptions(validateStatus: (s) => s != null && s < 500));
+    dio.httpClientAdapter = _FakeGatewayAdapter((options) {
+      if (options.uri.path.endsWith('/movie/1368166')) {
+        return (
+          200,
+          jsonEncode({
+            'id': 1368166,
+            'title': 'The Odyssey',
+            'overview': 'Epic journey.',
+            'release_date': '2026-07-17',
+            'vote_average': 8.0,
+            'credits': {
+              'crew': [
+                {
+                  'id': 525,
+                  'name': 'Christopher Nolan',
+                  'job': 'Writer',
+                  'department': 'Writing',
+                },
+              ],
+              'cast': [
+                {'id': 1892, 'name': 'Matt Damon', 'character': 'Odysseus'},
+              ],
+            },
+            'recommendations': {'results': <dynamic>[]},
+            'similar': {
+              'results': [
+                {
+                  'id': 98,
+                  'title': 'Gladiator',
+                  'release_date': '2000-05-05',
+                  'vote_average': 8.2,
+                },
+              ],
+            },
+          }),
+        );
+      }
+      return (404, '{}');
+    });
+
+    final tmdb = TmdbMetadataService(ResilientDioClient(dio: dio));
+    const baseItem = MediaItem(
+      id: 'tmdb-movie-1368166',
+      title: 'The Odyssey',
+      type: MediaType.movie,
+      year: 2026,
+      rating: 8.0,
+      genres: ['Adventure'],
+      qualityBadge: '4K HDR',
+      accentColors: MediaItem.defaultArtworkColors,
+      tmdbId: 1368166,
+    );
+    final bundle = await tmdb.fetchMediaDetail(
+      baseItem: baseItem,
+      apiKey: '0123456789abcdef0123456789abcdef',
+    );
+    expect(bundle, isNotNull);
+    expect(bundle!.cast.first.name, 'Christopher Nolan');
+    expect(bundle.cast.first.role, 'Writer');
+    expect(bundle.recommendations.single.title, 'Gladiator');
+  });
 
   testWidgets(
     'SourceDetailInspectorScreen renders categories, purposes, and providers cleanly at 320px',
@@ -868,7 +864,11 @@ function getStreams(ctx) { return []; }
             name: 'Torrentio',
             providersByType: {
               'movie': [
-                TorrentProviderDef(id: 'yts', name: 'YTS', defaultEnabled: true),
+                TorrentProviderDef(
+                  id: 'yts',
+                  name: 'YTS',
+                  defaultEnabled: true,
+                ),
               ],
             },
           ),
@@ -886,7 +886,9 @@ function getStreams(ctx) { return []; }
           'discoveredCatalog': catalog.toJson(),
         },
       ]);
-      SharedPreferences.setMockInitialValues({'prisva_user_sources_v1': srcJson});
+      SharedPreferences.setMockInitialValues({
+        'prisva_user_sources_v1': srcJson,
+      });
       final prefs = await SharedPreferences.getInstance();
 
       await tester.binding.setSurfaceSize(const Size(320, 640));

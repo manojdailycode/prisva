@@ -111,23 +111,35 @@ class _InAppTrailerSheetState extends State<_InAppTrailerSheet> {
         ..setNavigationDelegate(
           NavigationDelegate(
             onNavigationRequest: (request) {
-              if (!request.isMainFrame) return NavigationDecision.navigate;
-              final uri = Uri.tryParse(request.url);
-              if (uri == null) return NavigationDecision.prevent;
               if (request.url == 'about:blank' ||
                   request.url.startsWith(_appOriginHost)) {
                 return NavigationDecision.navigate;
               }
-              if (uri.scheme != 'https') return NavigationDecision.prevent;
-              final host = uri.host.toLowerCase();
-              const allowedHosts = {
+              final safeUri = PrisvaSecurityGuard.validateMediaUri(request.url);
+              if (safeUri == null) return NavigationDecision.prevent;
+              final host = safeUri.host.toLowerCase();
+              const allowedMainHosts = {
                 'www.youtube.com',
                 'youtube.com',
                 'm.youtube.com',
                 'www.youtube-nocookie.com',
                 'youtube-nocookie.com',
               };
-              return allowedHosts.contains(host)
+              const allowedSubframeRoots = {
+                'youtube.com',
+                'youtube-nocookie.com',
+                'googlevideo.com',
+                'ytimg.com',
+              };
+              if (request.isMainFrame) {
+                return allowedMainHosts.contains(host)
+                    ? NavigationDecision.navigate
+                    : NavigationDecision.prevent;
+              }
+              final trustedSubframe = allowedSubframeRoots.any(
+                (root) => host == root || host.endsWith('.$root'),
+              );
+              return trustedSubframe
                   ? NavigationDecision.navigate
                   : NavigationDecision.prevent;
             },
@@ -168,8 +180,14 @@ class _InAppTrailerSheetState extends State<_InAppTrailerSheet> {
     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share">
   </iframe>
   <script>
+    var frame = document.getElementById('ytplayer');
     window.addEventListener('message', function(e) {
       try {
+        if (e.origin !== 'https://www.youtube.com' &&
+            e.origin !== 'https://www.youtube-nocookie.com') {
+          return;
+        }
+        if (!frame || e.source !== frame.contentWindow) return;
         var d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
         if (d && (d.event === 'onError' || (d.info && typeof d.info.errorCode === 'number'))) {
           if (window.PrisvaTrailerBridge) {
@@ -178,10 +196,12 @@ class _InAppTrailerSheetState extends State<_InAppTrailerSheet> {
         }
       } catch (_) {}
     });
-    var frame = document.getElementById('ytplayer');
     frame.addEventListener('load', function() {
       try {
-        frame.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1 }), '*');
+        frame.contentWindow.postMessage(
+          JSON.stringify({ event: 'listening', id: 1 }),
+          'https://www.youtube.com'
+        );
       } catch (_) {}
     });
   </script>
@@ -215,7 +235,7 @@ class _InAppTrailerSheetState extends State<_InAppTrailerSheet> {
 
   void _sendYouTubeCommand(String func) {
     _webController?.runJavaScript(
-      "document.getElementById('ytplayer')?.contentWindow?.postMessage(JSON.stringify({event:'command',func:'$func',args:''}),'*');",
+      "document.getElementById('ytplayer')?.contentWindow?.postMessage(JSON.stringify({event:'command',func:'$func',args:''}),'https://www.youtube.com');",
     );
   }
 

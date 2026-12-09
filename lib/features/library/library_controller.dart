@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart' show Color;
 import 'package:prisva_app/core/config/feature_flags.dart';
 import 'package:prisva_app/core/firebase/prisva_firebase_service.dart';
 import 'package:prisva_app/core/logging/prisva_logger.dart';
+import 'package:prisva_app/core/security/prisva_security_guard.dart';
 import 'package:prisva_app/core/theme/theme_controller.dart';
 import 'package:prisva_app/data/metadata/anilist_account_service.dart';
 import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
@@ -516,20 +517,33 @@ class LibraryController extends Notifier<LibraryState> {
       final rawSources = decoded['sources'];
       if (rawSources is List) {
         for (final raw in rawSources.whereType<Map<String, dynamic>>()) {
-          final id = (raw['id'] ?? '').toString();
+          if (parsedSources.length >= 25) break;
+          final id = PrisvaSecurityGuard.sanitizeText(
+            (raw['id'] ?? '').toString(),
+            maxLength: 80,
+          );
           final url = (raw['url'] ?? '').toString();
-          if (id.isEmpty || url.isEmpty) continue;
+          final allowLan = (raw['allowLocalNetwork'] as bool?) ?? false;
+          final safeUri = PrisvaSecurityGuard.validateExternalUrl(
+            url,
+            allowLocalNetwork: allowLan,
+          );
+          if (id.isEmpty || safeUri == null) continue;
+          final safeName = PrisvaSecurityGuard.sanitizeText(
+            (raw['name'] ?? id).toString(),
+            maxLength: 60,
+          );
           parsedSources.add(
             SourcePluginConfig(
               id: id,
-              name: (raw['name'] ?? id).toString(),
-              url: url,
+              name: safeName.isNotEmpty ? safeName : safeUri.host,
+              url: safeUri.toString(),
               kind: SourceKind.values.firstWhere(
                 (k) => k.name == raw['kind']?.toString(),
                 orElse: () => SourceKind.json,
               ),
               isEnabled: (raw['isEnabled'] as bool?) ?? true,
-              allowLocalNetwork: (raw['allowLocalNetwork'] as bool?) ?? false,
+              allowLocalNetwork: allowLan,
               updatedAtMs: (raw['updatedAtMs'] as num?)?.toInt() ?? nowMs,
             ),
           );

@@ -37,8 +37,7 @@ class PrisvaLayout {
     BuildContext context, {
     double maxFactor = 1.2,
   }) {
-    return MediaQuery.textScalerOf(
-      context,
-    ).clamp(minScaleFactor: 0.9, maxScaleFactor: maxFactor);
+    return MediaQuery.textScalerOf(context)
+        .clamp(minScaleFactor: 0.9, maxScaleFactor: maxFactor);
   }
 }

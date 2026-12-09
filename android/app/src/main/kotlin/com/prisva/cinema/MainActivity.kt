@@ -46,22 +46,38 @@ class MainActivity : FlutterActivity() {
         return matches.isNotEmpty()
     }
 
+    private fun isWithinAllowedDir(candidate: File, allowedRoot: File): Boolean {
+        val rootPath = allowedRoot.canonicalPath
+        val filePath = candidate.canonicalPath
+        return filePath.startsWith("$rootPath${File.separator}")
+    }
+
     private fun launchExternalVideo(rawUri: String, title: String): Boolean {
         if (rawUri.isBlank()) return false
         return try {
-            val targetUri: Uri = if (rawUri.startsWith("http://") ||
-                rawUri.startsWith("https://") ||
-                rawUri.startsWith("content://")
+            val lower = rawUri.trim().lowercase()
+            val targetUri: Uri = if (lower.startsWith("http://") ||
+                lower.startsWith("https://") ||
+                lower.startsWith("content://")
             ) {
-                Uri.parse(rawUri)
+                Uri.parse(rawUri.trim())
             } else {
-                val path = if (rawUri.startsWith("file://")) {
-                    Uri.parse(rawUri).path ?: return false
-                } else {
-                    rawUri
+                val parsed = Uri.parse(rawUri.trim())
+                if (parsed.scheme != null && parsed.scheme != "file") {
+                    return false
                 }
-                val file = File(path)
-                if (!file.exists()) return false
+                val path = if (lower.startsWith("file://")) {
+                    parsed.path ?: return false
+                } else {
+                    rawUri.trim()
+                }
+                val file = File(path).canonicalFile
+                if (!file.exists() || !file.isFile) return false
+                val downloadsDir = File(filesDir, "downloads")
+                val pickerCacheDir = File(cacheDir, "file_picker")
+                if (!isWithinAllowedDir(file, downloadsDir) && !isWithinAllowedDir(file, pickerCacheDir)) {
+                    return false
+                }
                 FileProvider.getUriForFile(
                     this,
                     "${applicationContext.packageName}.fileprovider",

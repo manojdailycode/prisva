@@ -30,6 +30,7 @@ class _TimeoutDioClient extends ResilientDioClient {
     Uri url, {
     Map<String, String>? headers,
     int maxRetries = 1,
+    bool allowLocalNetwork = false,
     CancelToken? cancelToken,
   }) async {
     if (statusCode != null) {
@@ -47,98 +48,90 @@ class _TimeoutDioClient extends ResilientDioClient {
 }
 
 void main() {
-  test(
-    'Tampered SharedPreferences & corrupted JSON never crash controllers and keep valid items',
-    () async {
-      SharedPreferences.setMockInitialValues({
-        'prisva_library_entries_v1': jsonEncode([
-          {
-            'mediaId': 'dune-2',
-            'title': 'Dune: Part Two',
-            'year': '2024', // string instead of int
-            'genres': 'Sci-Fi', // string instead of List
-            'score': '9',
-            'status': 'completed',
-          },
-          'not-a-map-corrupt',
-          {'title': 'missing-id'},
-        ]),
-        'prisva_watch_history_v1': '{invalid-json',
-        'prisva_offline_files_v1': jsonEncode([
-          {'id': 'f1', 'fileName': 'Frieren.S01E01.1080p.mkv', 'year': '2023'},
-          42,
-        ]),
-        'prisva_user_sources_v1': jsonEncode([
-          {
-            'id': 's1',
-            'name': 'Custom',
-            'url': 'https://example.com/manifest.json',
-            'latencyMs': '120',
-            'isEnabled': 'yes',
-          },
-        ]),
-      });
-      final prefs = await SharedPreferences.getInstance();
-      final vault = InMemorySecureVault();
+  test('Tampered SharedPreferences & corrupted JSON never crash controllers and keep valid items', () async {
+    SharedPreferences.setMockInitialValues({
+      'prisva_library_entries_v1': jsonEncode([
+        {
+          'mediaId': 'dune-2',
+          'title': 'Dune: Part Two',
+          'year': '2024', // string instead of int
+          'genres': 'Sci-Fi', // string instead of List
+          'score': '9',
+          'status': 'completed',
+        },
+        'not-a-map-corrupt',
+        {'title': 'missing-id'},
+      ]),
+      'prisva_watch_history_v1': '{invalid-json',
+      'prisva_offline_files_v1': jsonEncode([
+        {'id': 'f1', 'fileName': 'Frieren.S01E01.1080p.mkv', 'year': '2023'},
+        42,
+      ]),
+      'prisva_user_sources_v1': jsonEncode([
+        {
+          'id': 's1',
+          'name': 'Custom',
+          'url': 'https://example.com/manifest.json',
+          'latencyMs': '120',
+          'isEnabled': 'yes',
+        },
+      ]),
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final vault = InMemorySecureVault();
 
-      final container = ProviderContainer(
-        overrides: [
-          sharedPreferencesProvider.overrideWithValue(prefs),
-          secureVaultProvider.overrideWithValue(vault),
-        ],
-      );
-      addTearDown(container.dispose);
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        secureVaultProvider.overrideWithValue(vault),
+      ],
+    );
+    addTearDown(container.dispose);
 
-      final lib = container.read(libraryControllerProvider);
-      expect(lib.entries, hasLength(1));
-      expect(lib.entries.first.item.year, 2024);
-      expect(lib.entries.first.score, 9);
-      expect(lib.history, isEmpty);
+    final lib = container.read(libraryControllerProvider);
+    expect(lib.entries, hasLength(1));
+    expect(lib.entries.first.item.year, 2024);
+    expect(lib.entries.first.score, 9);
+    expect(lib.history, isEmpty);
 
-      final offline = container.read(offlineControllerProvider);
-      expect(offline.localFiles, hasLength(1));
-      expect(offline.localFiles.first.year, 2023);
+    final offline = container.read(offlineControllerProvider);
+    expect(offline.localFiles, hasLength(1));
+    expect(offline.localFiles.first.year, 2023);
 
-      final sources = container.read(sourcesControllerProvider);
-      expect(sources, hasLength(1));
-      expect(sources.first.latencyMs, 120);
+    final sources = container.read(sourcesControllerProvider);
+    expect(sources, hasLength(1));
+    expect(sources.first.latencyMs, 120);
 
-      // Path traversal local file is rejected safely
-      final badLocal = container
-          .read(offlineControllerProvider.notifier)
-          .addLocalFile(path: '../../etc/passwd', fileName: 'passwd');
-      expect(badLocal.id, 'invalid');
-    },
-  );
+    // Path traversal local file is rejected safely
+    final badLocal = container
+        .read(offlineControllerProvider.notifier)
+        .addLocalFile(path: '../../etc/passwd', fileName: 'passwd');
+    expect(badLocal.id, 'invalid');
+  });
 
-  test(
-    'Network timeout and HTTP 404 errors degrade cleanly in TMDB & AppUpdateService',
-    () async {
-      final timeoutClient = _TimeoutDioClient();
-      final tmdb = TmdbMetadataService(timeoutClient);
+  test('Network timeout and HTTP 404 errors degrade cleanly in TMDB & AppUpdateService', () async {
+    final timeoutClient = _TimeoutDioClient();
+    final tmdb = TmdbMetadataService(timeoutClient);
 
-      final trending = await tmdb.fetchTrendingAndUpcoming(
-        apiKey: '0123456789abcdef0123456789abcdef',
-      );
-      final search = await tmdb.searchMulti(
-        query: 'Dune',
-        apiKey: '0123456789abcdef0123456789abcdef',
-      );
-      expect(trending, isEmpty);
-      expect(search, isEmpty);
+    final trending = await tmdb.fetchTrendingAndUpcoming(
+      apiKey: '0123456789abcdef0123456789abcdef',
+    );
+    final search = await tmdb.searchMulti(
+      query: 'Dune',
+      apiKey: '0123456789abcdef0123456789abcdef',
+    );
+    expect(trending, isEmpty);
+    expect(search, isEmpty);
 
-      final updateTimeout = await AppUpdateService(
-        timeoutClient,
-      ).checkForUpdates();
-      expect(updateTimeout.status, UpdateCheckStatus.error);
-      expect(updateTimeout.message, isNotEmpty);
+    final updateTimeout = await AppUpdateService(timeoutClient)
+        .checkForUpdates();
+    expect(updateTimeout.status, UpdateCheckStatus.error);
+    expect(updateTimeout.message, isNotEmpty);
 
-      final update404 = await AppUpdateService(
-        _TimeoutDioClient(statusCode: 404),
-      ).checkForUpdates();
-      expect(update404.status, UpdateCheckStatus.error);
-    },
-  );
+    final update404 = await AppUpdateService(_TimeoutDioClient(statusCode: 404))
+        .checkForUpdates();
+    expect(update404.status, UpdateCheckStatus.error);
+  });
 
   testWidgets(
     'SignInScreen & AddSourceSheet validate wrong inputs and stay overflow-free with keyboard',

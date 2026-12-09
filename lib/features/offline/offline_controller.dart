@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart' show Color;
 
 import 'package:prisva_app/core/config/feature_flags.dart';
 import 'package:prisva_app/core/logging/prisva_logger.dart';
+import 'package:prisva_app/core/network/resilient_dio_client.dart';
 import 'package:prisva_app/core/security/prisva_security_guard.dart';
 import 'package:prisva_app/core/theme/theme_controller.dart';
 import 'package:prisva_app/data/metadata/anilist_jikan_service.dart';
@@ -121,18 +122,31 @@ class OfflineController extends Notifier<OfflineState> {
     if (!stream.isDownloadable) {
       return const DownloadEnqueueResult(
         ok: false,
-        errorMessage:
-            'This source only supports in-app streaming and cannot be saved offline.',
+        errorMessage: 'This source only supports in-app streaming and cannot be saved offline.',
       );
     }
-    final safeUri = PrisvaSecurityGuard.validateMediaUri(
+    var safeUri = PrisvaSecurityGuard.validateMediaUri(
       stream.url,
-      allowHttpStream: true,
+      allowLocalNetwork: stream.allowLocalNetwork,
     );
     if (safeUri == null) {
       return const DownloadEnqueueResult(
         ok: false,
         errorMessage: 'Blocked unsafe download URL.',
+      );
+    }
+    try {
+      safeUri = await ref
+          .read(resilientDioClientProvider)
+          .resolveSafeDownloadUri(
+            safeUri,
+            headers: stream.headers,
+            allowLocalNetwork: stream.allowLocalNetwork,
+          );
+    } catch (_) {
+      return const DownloadEnqueueResult(
+        ok: false,
+        errorMessage: 'Blocked unsafe download redirect URL.',
       );
     }
 
@@ -233,7 +247,7 @@ class OfflineController extends Notifier<OfflineState> {
         final sub = stream.subtitles[i];
         final subUri = PrisvaSecurityGuard.validateMediaUri(
           sub.url ?? '',
-          allowHttpStream: true,
+          allowLocalNetwork: stream.allowLocalNetwork,
         );
         if (subUri == null) continue;
         final subExt = subUri.path.toLowerCase().endsWith('.srt')

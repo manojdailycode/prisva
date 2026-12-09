@@ -11,9 +11,7 @@ extension _OfflineSheets on _OfflineScreenState {
     if (!context.mounted) return;
     PrisvaToast.show(
       context,
-      count > 0
-          ? 'Matched posters & metadata for $count local file(s).'
-          : 'No new artwork matches found. Long-press a file to edit its title.',
+      count > 0 ? 'Matched posters & metadata for $count local file(s).' : 'No new artwork matches found. Long-press a file to edit its title.',
       icon: count > 0 ? Icons.auto_awesome_rounded : Icons.info_outline_rounded,
     );
   }

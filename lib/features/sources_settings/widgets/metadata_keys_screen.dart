@@ -336,8 +336,7 @@ class _MetadataKeysScreenState extends ConsumerState<MetadataKeysScreen> {
                   decoration: const InputDecoration(
                     labelText: 'Custom HTTPS TMDB Proxy (Optional)',
                     hintText: 'https://your-tmdb-worker.workers.dev',
-                    helperText:
-                        'Bypass ISP timeouts on api.themoviedb.org safely over HTTPS.',
+                    helperText: 'Bypass ISP timeouts on api.themoviedb.org safely over HTTPS.',
                   ),
                 ),
                 SizedBox(height: tokens.gutterMd),

@@ -27,25 +27,31 @@ List<StreamCandidate> _parseJsonStreamsPayload({
     final magnetFromUrl = PrisvaSecurityGuard.validateMagnetUri(rawUrl);
     final magnetFromHash =
         magnetFromUrl == null &&
-            RegExp(
-              r'^(?:[A-Fa-f0-9]{40}|[A-Za-z2-7]{32})$',
-            ).hasMatch(rawInfoHash)
+            RegExp(r'^(?:[A-Fa-f0-9]{40}|[A-Za-z2-7]{32})$')
+                .hasMatch(rawInfoHash)
         ? PrisvaSecurityGuard.validateMagnetUri(
             'magnet:?xt=urn:btih:$rawInfoHash',
           )
         : null;
     final magnetUri = magnetFromUrl ?? magnetFromHash;
     Uri? safeUri = magnetUri == null
-        ? PrisvaSecurityGuard.validateMediaUri(rawUrl, allowHttpStream: true)
+        ? PrisvaSecurityGuard.validateMediaUri(
+            rawUrl,
+            allowLocalNetwork: source.allowLocalNetwork,
+          )
         : null;
     var forcedExternalEmbed = false;
     if (magnetUri == null && safeUri == null && rawExternalUrl.isNotEmpty) {
-      safeUri = PrisvaSecurityGuard.validateMediaUri(rawExternalUrl);
+      safeUri = PrisvaSecurityGuard.validateMediaUri(
+        rawExternalUrl,
+        allowLocalNetwork: source.allowLocalNetwork,
+      );
       forcedExternalEmbed = safeUri != null;
     } else if (magnetUri == null &&
         safeUri == null &&
-        RegExp(r'^[A-Za-z0-9_-]{6,20}$').hasMatch(rawYtId)) {
-      safeUri = Uri.tryParse('https://www.youtube.com/watch?v=$rawYtId');
+        PrisvaSecurityGuard.sanitizeYouTubeId(rawYtId) != null) {
+      final canonicalYt = PrisvaSecurityGuard.sanitizeYouTubeId(rawYtId)!;
+      safeUri = Uri.tryParse('https://www.youtube.com/watch?v=$canonicalYt');
       forcedExternalEmbed = safeUri != null;
     }
     if (magnetUri == null && safeUri == null) continue;
@@ -149,7 +155,7 @@ List<StreamCandidate> _parseJsonStreamsPayload({
         if (sub is! Map) continue;
         final subUri = PrisvaSecurityGuard.validateMediaUri(
           sub['url']?.toString() ?? '',
-          allowHttpStream: source.allowLocalNetwork,
+          allowLocalNetwork: source.allowLocalNetwork,
         );
         if (subUri == null) continue;
         subs.add(
@@ -189,6 +195,7 @@ List<StreamCandidate> _parseJsonStreamsPayload({
         seeders: seeders,
         providerName: providerName,
         purpose: entry['purpose']?.toString().trim().toLowerCase(),
+        allowLocalNetwork: source.allowLocalNetwork,
       ),
     );
   }
@@ -203,7 +210,10 @@ int? _extractSeedersFromMeta(String text) {
 String? _extractProviderFromMeta(String text) {
   final match = RegExp(r'⚙️\s*([^\r\n]+)').firstMatch(text);
   if (match == null) return null;
-  final clean = PrisvaSecurityGuard.sanitizeText(match.group(1)!, maxLength: 32);
+  final clean = PrisvaSecurityGuard.sanitizeText(
+    match.group(1)!,
+    maxLength: 32,
+  );
   return clean.isEmpty ? null : clean;
 }
 
@@ -273,7 +283,7 @@ List<StreamCandidate> _parseM3uPlaylistText({
 
     final safeUri = PrisvaSecurityGuard.validateMediaUri(
       line,
-      allowHttpStream: true,
+      allowLocalNetwork: source.allowLocalNetwork,
     );
     if (safeUri == null) {
       pendingTitle = null;
@@ -319,6 +329,7 @@ List<StreamCandidate> _parseM3uPlaylistText({
       quality: 'Playlist',
       format: _inferFormatFromMediaUri(entry.uri),
       latencyMs: latencyMs,
+      allowLocalNetwork: source.allowLocalNetwork,
     );
   }).toList();
 }
@@ -364,7 +375,7 @@ List<StreamCandidate> _evaluateDeclarativeJsScript({
       }
       final safeUri = PrisvaSecurityGuard.validateMediaUri(
         full,
-        allowHttpStream: true,
+        allowLocalNetwork: source.allowLocalNetwork,
       );
       if (safeUri != null) {
         return [
@@ -376,17 +387,20 @@ List<StreamCandidate> _evaluateDeclarativeJsScript({
             quality: 'Auto',
             format: 'embed',
             latencyMs: latencyMs,
+            allowLocalNetwork: source.allowLocalNetwork,
           ),
         ];
       }
     }
   }
 
-  final urlMatch = RegExp(
-    r'''url\s*:\s*["'](https://[^"']+)["']''',
-  ).firstMatch(scriptText);
+  final urlMatch = RegExp(r'''url\s*:\s*["'](https://[^"']+)["']''')
+      .firstMatch(scriptText);
   if (urlMatch != null) {
-    final safeUri = PrisvaSecurityGuard.validateMediaUri(urlMatch.group(1)!);
+    final safeUri = PrisvaSecurityGuard.validateMediaUri(
+      urlMatch.group(1)!,
+      allowLocalNetwork: source.allowLocalNetwork,
+    );
     if (safeUri != null) {
       return [
         StreamCandidate(
@@ -397,6 +411,7 @@ List<StreamCandidate> _evaluateDeclarativeJsScript({
           quality: 'Auto',
           format: _inferFormatFromMediaUri(safeUri),
           latencyMs: latencyMs,
+          allowLocalNetwork: source.allowLocalNetwork,
         ),
       ];
     }
