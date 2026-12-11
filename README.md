@@ -85,7 +85,7 @@ prisva_app/
 │   │   │   ├── prisva_security_guard.dart # SSRF CIDR block, secret redactor, YouTube allowlist, XSS strip
 │   │   │   └── secure_vault_service.dart  # Encrypted TMDB credential storage (Android Keystore)
 │   │   ├── theme/prisva_tokens.dart       # W3C ThemeExtension (Light/Dark x 4 non-blue luxury moods)
-│   │   └── widgets/                       # GlassContainer, GlassPillButton, FloatingGlassNavBar, PosterCard
+│   │   └── widgets/                       # Glass surfaces, LiquidDock, state views, PosterCard
 │   ├── data/
 │   │   ├── metadata/
 │   │   │   ├── tmdb_metadata_service.dart     # Live TMDB trending, TV, upcoming, discover, search, credits & videos

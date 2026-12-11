@@ -6,9 +6,10 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:prisva_app/core/layout/prisva_layout.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
-import 'package:prisva_app/core/widgets/glass_container.dart';
 import 'package:prisva_app/core/widgets/glass_pill_button.dart';
 import 'package:prisva_app/core/widgets/media_cards.dart';
+import 'package:prisva_app/core/widgets/prisva_state_views.dart';
+import 'package:prisva_app/core/widgets/profile_avatar_button.dart';
 import 'package:prisva_app/core/widgets/prisva_toast.dart';
 import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
@@ -28,21 +29,17 @@ class FeaturedHeroCarousel extends ConsumerStatefulWidget {
     required this.slides,
     required this.heroHeight,
     required this.selectedMode,
-    required this.categoryExpanded,
     required this.hasUnread,
-    required this.onToggleCategoryExpanded,
     required this.onSelectCategory,
-    required this.onDismissCategory,
+    this.isLoading = false,
   });
 
   final List<MediaItem> slides;
   final double heroHeight;
   final MediaType selectedMode;
-  final bool categoryExpanded;
   final bool hasUnread;
-  final VoidCallback onToggleCategoryExpanded;
   final ValueChanged<MediaType> onSelectCategory;
-  final VoidCallback onDismissCategory;
+  final bool isLoading;
 
   @override
   ConsumerState<FeaturedHeroCarousel> createState() =>
@@ -194,12 +191,6 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
                 ),
               ),
             ),
-            if (widget.categoryExpanded)
-              GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                onTap: widget.onDismissCategory,
-                child: const SizedBox.expand(),
-              ),
             // Floating Top Header: Prisva Brand + Notification Bell + Category Pill
             Positioned(
               top: topInset + tokens.gutterMd,
@@ -210,11 +201,9 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
                 children: [
                   Row(
                     children: [
-                      GlassContainer(
+                      SizedBox(
                         width: 34,
                         height: 34,
-                        borderRadius: BorderRadius.circular(tokens.radiusSm),
-                        padding: const EdgeInsets.all(6),
                         child: Image.asset(
                           'assets/icon/icon_foreground.png',
                           fit: BoxFit.contain,
@@ -232,20 +221,20 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
                         ),
                       ),
                       GlassCircleButton(
-                        size: 44,
+                        size: 48,
                         icon: Icons.notifications_outlined,
                         semanticLabel: 'Release notifications',
                         showBadgeDot: widget.hasUnread,
                         iconColor: tokens.textPrimary,
                         onTap: () => context.push('/notifications'),
                       ),
+                      SizedBox(width: tokens.gutterXs),
+                      const ProfileAvatarButton(),
                     ],
                   ),
                   SizedBox(height: tokens.gutterMd),
                   _HeroCategoryPill(
                     selected: widget.selectedMode,
-                    expanded: widget.categoryExpanded,
-                    onToggleExpand: widget.onToggleCategoryExpanded,
                     onSelected: widget.onSelectCategory,
                   ),
                 ],
@@ -456,6 +445,51 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
                   ],
                 ),
               ),
+            if (widget.isLoading)
+              Positioned(
+                left: tokens.gutterLg,
+                right: tokens.gutterLg,
+                bottom: tokens.gutterMd,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    PrisvaSkeletonBlock(
+                      width: 84,
+                      height: 16,
+                      borderRadius: tokens.radiusPill,
+                    ),
+                    SizedBox(height: tokens.gutterSm),
+                    PrisvaSkeletonBlock(
+                      width: MediaQuery.sizeOf(context).width * 0.62,
+                      height: 30,
+                      borderRadius: tokens.radiusSm,
+                    ),
+                    SizedBox(height: tokens.gutterXs),
+                    PrisvaSkeletonBlock(
+                      width: MediaQuery.sizeOf(context).width * 0.38,
+                      height: 13,
+                      borderRadius: tokens.radiusPill,
+                    ),
+                    SizedBox(height: tokens.gutterMd),
+                    Row(
+                      children: [
+                        PrisvaSkeletonBlock(
+                          width: 112,
+                          height: 44,
+                          borderRadius: tokens.radiusPill,
+                        ),
+                        SizedBox(width: tokens.gutterSm),
+                        PrisvaSkeletonBlock(
+                          width: 112,
+                          height: 44,
+                          borderRadius: tokens.radiusPill,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
           ],
         ),
       ),
@@ -520,16 +554,9 @@ class _HeroBackdropSlide extends StatelessWidget {
 }
 
 class _HeroCategoryPill extends StatelessWidget {
-  const _HeroCategoryPill({
-    required this.selected,
-    required this.expanded,
-    required this.onToggleExpand,
-    required this.onSelected,
-  });
+  const _HeroCategoryPill({required this.selected, required this.onSelected});
 
   final MediaType selected;
-  final bool expanded;
-  final VoidCallback onToggleExpand;
   final ValueChanged<MediaType> onSelected;
 
   static const _modes = [
@@ -539,116 +566,71 @@ class _HeroCategoryPill extends StatelessWidget {
     (type: MediaType.anime, label: 'Anime'),
   ];
 
-  String get _activeLabel {
-    for (final m in _modes) {
-      if (m.type == selected) return m.label;
-    }
-    return 'All';
-  }
-
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     return MediaQuery(
       data: MediaQuery.of(context)
           .copyWith(textScaler: PrisvaLayout.clampedChromeTextScaler(context)),
-      child: AnimatedSize(
-        duration: const Duration(milliseconds: 240),
-        curve: Curves.easeOutCubic,
-        alignment: Alignment.centerLeft,
-        child: expanded
-            ? SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: GlassContainer(
-                  borderRadius: BorderRadius.circular(tokens.radiusPill),
-                  padding: EdgeInsets.all(tokens.gutterXs),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ..._modes.map((m) {
-                        final active = m.type == selected;
-                        return GestureDetector(
-                          onTap: () => onSelected(m.type),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            curve: Curves.easeOutCubic,
-                            constraints: const BoxConstraints(minHeight: 36),
-                            padding: EdgeInsets.symmetric(
-                              horizontal: tokens.gutterLg,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: active
-                                  ? tokens.accentPrimary
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(
-                                tokens.radiusPill,
-                              ),
-                            ),
-                            child: Center(
-                              child: Text(
-                                m.label,
-                                maxLines: 1,
-                                softWrap: false,
-                                style: tokens.metaLabel.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                  color: active
-                                      ? tokens.onAccent
-                                      : tokens.textPrimary,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Container(
+          padding: EdgeInsets.all(tokens.gutterXs),
+          decoration: BoxDecoration(
+            color: tokens.glassFill,
+            borderRadius: BorderRadius.circular(tokens.radiusPill),
+            border: Border.all(color: tokens.glassRimTopLeft),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final mode in _modes)
+                Semantics(
+                  button: true,
+                  selected: mode.type == selected,
+                  label: mode.label,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => onSelected(mode.type),
+                    child: AnimatedContainer(
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 200),
+                      curve: Curves.easeOutCubic,
+                      constraints: const BoxConstraints(minHeight: 48),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: tokens.gutterMd,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: mode.type == selected
+                            ? tokens.accentPrimary.withValues(alpha: 0.3)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(tokens.radiusPill),
+                        border: mode.type == selected
+                            ? Border.all(
+                                color: tokens.accentPrimary.withValues(
+                                  alpha: 0.45,
                                 ),
-                              ),
-                            ),
-                          ),
-                        );
-                      }),
-                      GestureDetector(
-                        onTap: onToggleExpand,
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: tokens.gutterSm,
-                            vertical: 6,
-                          ),
-                          child: Icon(
-                            Icons.close_rounded,
-                            size: 16,
-                            color: tokens.textSecondary,
-                          ),
-                        ),
+                              )
+                            : null,
                       ),
-                    ],
-                  ),
-                ),
-              )
-            : GestureDetector(
-                onTap: onToggleExpand,
-                child: GlassContainer(
-                  borderRadius: BorderRadius.circular(tokens.radiusPill),
-                  padding: EdgeInsets.fromLTRB(
-                    tokens.gutterLg,
-                    8,
-                    tokens.gutterMd,
-                    8,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        _activeLabel,
+                      alignment: Alignment.center,
+                      child: Text(
+                        mode.label,
+                        maxLines: 1,
+                        softWrap: false,
                         style: tokens.metaLabel.copyWith(
+                          fontWeight: FontWeight.w600,
                           color: tokens.textPrimary,
-                          fontWeight: FontWeight.w700,
                         ),
                       ),
-                      SizedBox(width: tokens.gutterXs),
-                      Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        size: 18,
-                        color: tokens.textPrimary,
-                      ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
+            ],
+          ),
+        ),
       ),
     );
   }

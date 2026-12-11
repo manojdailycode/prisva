@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:prisva_app/core/security/prisva_security_guard.dart';
+import 'package:prisva_app/core/permissions/prisva_permission_service.dart';
 import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
 import 'package:prisva_app/features/library/library_controller.dart';
@@ -87,6 +89,81 @@ class LocalPlayerLauncher {
         ),
       ),
     );
+  }
+
+  static Future<void> pickAndOpenLocalFile(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final allowed = await ref
+        .read(prisvaPermissionServiceProvider)
+        .ensurePermission(context, PrisvaPermissionScope.mediaStorage);
+    if (!allowed || !context.mounted) return;
+
+    PlatformFile? picked;
+    try {
+      picked = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: ['mkv', 'mp4', 'mov', 'avi', 'webm'],
+      );
+    } on MissingPluginException {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('File selection is unavailable here.')),
+        );
+      }
+      return;
+    } on PlatformException catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              error.message ?? 'Could not open the device file picker.',
+            ),
+          ),
+        );
+      }
+      return;
+    } on UnimplementedError {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('File selection is unavailable here.')),
+        );
+      }
+      return;
+    }
+
+    if (picked == null || !context.mounted) return;
+    final byteLen = picked.lengthSync() ?? (await picked.length()) ?? 0;
+    if (!context.mounted) return;
+    final sizeLabel = byteLen > 0
+        ? '${(byteLen / (1024 * 1024)).toStringAsFixed(1)} MB'
+        : 'Local Video';
+    final path = picked.path?.trim() ?? '';
+    final Uri fileUri;
+    if (path.isNotEmpty) {
+      fileUri = Uri.file(path);
+    } else if (picked.uri.toString().isNotEmpty) {
+      fileUri = picked.uri;
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('The selected video has no playable path.'),
+        ),
+      );
+      return;
+    }
+
+    final savedFile = ref
+        .read(offlineControllerProvider.notifier)
+        .addLocalFile(
+          path: path.isNotEmpty ? path : 'Device Storage',
+          fileName: picked.name,
+          sizeLabel: sizeLabel,
+          fileUri: fileUri.toString(),
+        );
+    ref.invalidate(permissionsStatusProvider);
+    await openFile(context, savedFile, overrideUri: fileUri);
   }
 
   static Future<List<SubtitleOption>> _findSidecarSubtitles(

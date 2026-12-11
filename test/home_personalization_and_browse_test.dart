@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -28,6 +29,7 @@ import 'package:prisva_app/features/home/browse_pagination_controller.dart';
 import 'package:prisva_app/features/home/home_screen.dart';
 import 'package:prisva_app/features/onboarding/welcome_screen.dart';
 import 'package:prisva_app/features/personalization/content_preferences_controller.dart';
+import 'package:prisva_app/features/personalization/edit_home_sheet.dart';
 import 'package:prisva_app/features/personalization/home_personalization_engine.dart';
 import 'package:prisva_app/features/sources_settings/settings_subscreens.dart';
 import 'package:prisva_app/features/sources_settings/sources_account_controller.dart';
@@ -134,7 +136,88 @@ MediaItem _item({
   );
 }
 
+class _EmptyLiveCatalogNotifier extends LiveCatalogNotifier {
+  @override
+  Future<List<MediaItem>> build() async => const <MediaItem>[];
+}
+
+const _cachedCatalogItem = MediaItem(
+  id: 'cached-title',
+  title: 'Cached title',
+  type: MediaType.movie,
+  year: 2025,
+  rating: 7,
+  genres: ['Drama'],
+  qualityBadge: 'HD',
+  accentColors: MediaItem.defaultArtworkColors,
+);
+
+class _CachedThenEmptyLiveCatalogNotifier extends LiveCatalogNotifier {
+  var _buildCount = 0;
+
+  @override
+  Future<List<MediaItem>> build() async {
+    _buildCount++;
+    return _buildCount == 1 ? const [_cachedCatalogItem] : const [];
+  }
+}
+
+class _PendingLiveCatalogNotifier extends LiveCatalogNotifier {
+  @override
+  Future<List<MediaItem>> build() => Completer<List<MediaItem>>().future;
+}
+
 void main() {
+  testWidgets('Home shows layout-matched skeletons while catalog loads', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          secureVaultProvider.overrideWithValue(InMemorySecureVault()),
+          useDemoCatalogSeedProvider.overrideWithValue(false),
+          liveCatalogProvider.overrideWith(_PendingLiveCatalogNotifier.new),
+        ],
+        child: MaterialApp(
+          theme: PrisvaTokens.resolve(
+            brightness: Brightness.dark,
+            mood: PrisvaMood.platinum,
+          ).toThemeData(),
+          home: const HomeScreen(),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byType(PrisvaPosterSkeleton), findsWidgets);
+    expect(find.byType(PrisvaBrandedLoader), findsNothing);
+  });
+
+  test(
+    'catalog refresh retains cached titles when live refresh is empty',
+    () async {
+      final container = ProviderContainer(
+        overrides: [
+          liveCatalogProvider.overrideWith(
+            _CachedThenEmptyLiveCatalogNotifier.new,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(liveCatalogProvider.future);
+      await container.read(liveCatalogProvider.notifier).refreshCatalog();
+
+      final refreshed = container.read(liveCatalogProvider);
+      expect(refreshed.hasError, isTrue);
+      expect(refreshed.valueOrNull, const [_cachedCatalogItem]);
+    },
+  );
+
   test('Locale suggestion detects Telugu, English, and safe default', () {
     expect(
       ContentPreferencesController.suggestLanguagesFromLocale(
@@ -182,6 +265,85 @@ void main() {
       'ja',
     ]);
     expect(container.read(featureFlagsProvider).autoSkipFiller, isFalse);
+  });
+
+  test(
+    'Home presets persist row groups and keep Continue Watching enabled',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final container = ProviderContainer(
+        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+      );
+      addTearDown(container.dispose);
+
+      final controller = container.read(contentPreferencesProvider.notifier);
+      await controller.setHomePreset('anime_fan');
+      var state = container.read(contentPreferencesProvider);
+      expect(state.homePreset, 'anime_fan');
+      expect(state.isSectionEnabled('simulcasts'), isTrue);
+      expect(state.isSectionEnabled('popular_lang'), isFalse);
+      expect(state.isSectionEnabled('up_next'), isTrue);
+
+      await controller.setSectionEnabled('up_next', false);
+      expect(
+        container.read(contentPreferencesProvider).isSectionEnabled('up_next'),
+        isTrue,
+      );
+      await controller.setSectionEnabled('trending', false);
+      state = container.read(contentPreferencesProvider);
+      expect(state.homePreset, 'custom');
+      expect(state.isSectionEnabled('trending'), isFalse);
+      expect(prefs.getString('prisva_home_preset_v1'), 'custom');
+    },
+  );
+
+  testWidgets('Canceling Edit Home restores the previous preset', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final container = ProviderContainer(
+      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+    );
+    addTearDown(container.dispose);
+    final theme = PrisvaTokens.resolve(
+      brightness: Brightness.dark,
+      mood: PrisvaMood.platinum,
+    ).toThemeData();
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () {
+                  showEditHomeSheet(context);
+                },
+                child: const Text('Open Home editor'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open Home editor'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Minimal'));
+    await tester.tap(find.text('Minimal'));
+    await tester.pumpAndSettle();
+    expect(container.read(contentPreferencesProvider).homePreset, 'minimal');
+
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(container.read(contentPreferencesProvider).homePreset, 'balanced');
+    expect(
+      container.read(contentPreferencesProvider).disabledSectionIds,
+      isEmpty,
+    );
   });
 
   test('HomePersonalizationEngine scores taste, builds multi-category Hero, hidden gems, and deduplicates rows', () {
@@ -282,6 +444,28 @@ void main() {
       animeSections.any((s) => s.type == HomeSectionType.seasonalAnime),
       isTrue,
     );
+
+    final minimalAnimeSections = HomePersonalizationEngine.buildHomeSections(
+      mode: MediaType.anime,
+      contentPrefs: const ContentPreferencesState(
+        disabledSectionIds: [
+          'for_you',
+          'popular_lang',
+          'because_watched',
+          'simulcasts',
+          'top_rated',
+          'hidden_gems',
+          'upcoming',
+          'new_releases',
+          'genre_spotlight',
+        ],
+      ),
+      taste: taste,
+      hasTmdbKey: false,
+    );
+    expect(minimalAnimeSections.map((section) => section.id), [
+      'anime_trending',
+    ]);
   });
 
   test('TmdbMetadataService.discoverCatalogPage parses language/votes/pagination and AniListJikanService falls back to Jikan', () async {
@@ -640,7 +824,7 @@ void main() {
       expect(find.text('View Details'), findsWidgets);
       expect(find.text('Play'), findsNothing);
 
-      // Expand category pill and switch to Movies -> shows dedicated Movie quick filters
+      // The visible category row switches modes directly.
       await tester.tap(find.text('All'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Movies'));
@@ -707,6 +891,34 @@ void main() {
       await tester.tap(find.byIcon(Icons.search_rounded));
       await tester.pumpAndSettle();
       expect(find.text('Filter Trending Movies...'), findsOneWidget);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            secureVaultProvider.overrideWithValue(vault),
+            useDemoCatalogSeedProvider.overrideWithValue(true),
+          ],
+          child: MaterialApp(
+            theme: PrisvaTokens.resolve(
+              brightness: Brightness.light,
+              mood: PrisvaMood.platinum,
+            ).toThemeData(),
+            home: BrowseCatalogScreen(
+              key: const ValueKey('discover-root'),
+              category: 'all',
+              initialQuery: BrowseQueryConfig.fromSlug(
+                'all',
+                titleOverride: 'Discover',
+              ),
+              isRootDestination: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Discover'), findsOneWidget);
+      expect(find.bySemanticsLabel('Profile and settings'), findsOneWidget);
     },
   );
 
@@ -757,6 +969,7 @@ void main() {
           overrides: [
             sharedPreferencesProvider.overrideWithValue(prefs),
             secureVaultProvider.overrideWithValue(vault),
+            liveCatalogProvider.overrideWith(_EmptyLiveCatalogNotifier.new),
           ],
           child: MaterialApp(
             theme: PrisvaTokens.resolve(
@@ -771,7 +984,7 @@ void main() {
 
       expect(find.text('Check Your Internet Connection'), findsOneWidget);
       expect(find.text('Check & Retry'), findsOneWidget);
-      expect(find.text('Open Offline'), findsOneWidget);
+      expect(find.text('Open Downloads'), findsOneWidget);
 
       // 2. PrisvaBrandedLoader renders brand prism & title cleanly
       await tester.pumpWidget(

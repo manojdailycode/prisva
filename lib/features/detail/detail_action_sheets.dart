@@ -1304,3 +1304,85 @@ Future<void> showStreamPickerSheet(
     },
   );
 }
+
+Future<void> showFirstPlayGuideSheet(
+  BuildContext context, {
+  required MediaItem item,
+  required bool hasActiveSource,
+  required VoidCallback onAddSource,
+  required VoidCallback onPlayLocalFile,
+  required VoidCallback onWatchTrailer,
+}) {
+  final tokens = context.tokens;
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    barrierColor: tokens.scrimTop,
+    builder: (sheetContext) => SafeArea(
+      top: false,
+      child: GlassContainer(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(tokens.radiusHero),
+        ),
+        fillColor: tokens.surfaceElevated.withValues(
+          alpha: tokens.isDark ? 0.96 : 0.98,
+        ),
+        padding: EdgeInsets.fromLTRB(
+          tokens.gutterLg,
+          tokens.gutterLg,
+          tokens.gutterLg,
+          MediaQuery.paddingOf(sheetContext).bottom + tokens.gutterLg,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              hasActiveSource ? 'No stream found yet' : 'Ready when you are',
+              style: tokens.titleSection,
+            ),
+            SizedBox(height: tokens.gutterXs),
+            Text(
+              hasActiveSource
+                  ? 'Your sources don\'t have a playable stream for ${item.title}. Try a local video or a trailer.'
+                  : 'Add your own streaming source to play ${item.title}, or open a local video.',
+              style: tokens.metaLabel.copyWith(
+                color: tokens.textSecondary,
+                height: 1.4,
+              ),
+            ),
+            SizedBox(height: tokens.gutterLg),
+            GlassPillButton(
+              label: 'Add a source',
+              icon: Icons.extension_outlined,
+              isPrimary: true,
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                onAddSource();
+              },
+            ),
+            SizedBox(height: tokens.gutterSm),
+            GlassPillButton(
+              label: 'Play local file',
+              icon: Icons.folder_open_outlined,
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                onPlayLocalFile();
+              },
+            ),
+            SizedBox(height: tokens.gutterSm),
+            GlassPillButton(
+              label: 'Watch trailer',
+              icon: Icons.smart_display_outlined,
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                onWatchTrailer();
+              },
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}

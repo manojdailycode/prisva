@@ -17,47 +17,7 @@ extension _OfflineSheets on _OfflineScreenState {
   }
 
   Future<void> _pickLocalVideo(BuildContext context) async {
-    final allowed = await ref
-        .read(prisvaPermissionServiceProvider)
-        .ensurePermission(context, PrisvaPermissionScope.mediaStorage);
-    if (!allowed || !context.mounted) return;
-    try {
-      final picked = await FilePicker.pickFile(
-        type: FileType.custom,
-        allowedExtensions: ['mkv', 'mp4', 'mov', 'avi', 'webm'],
-      );
-      if (picked == null) return;
-      final byteLen = picked.lengthSync() ?? (await picked.length()) ?? 0;
-      final sizeLabel = byteLen > 0
-          ? '${(byteLen / (1024 * 1024)).toStringAsFixed(1)} MB'
-          : 'Local Video';
-      final pathStr = picked.path?.trim() ?? '';
-      final fileUriStr = pathStr.isNotEmpty
-          ? Uri.file(pathStr).toString()
-          : picked.uri.toString();
-      final savedFile = ref
-          .read(offlineControllerProvider.notifier)
-          .addLocalFile(
-            path: pathStr.isNotEmpty ? pathStr : 'Device Storage',
-            fileName: picked.name,
-            sizeLabel: sizeLabel,
-            fileUri: fileUriStr,
-          );
-      ref.invalidate(permissionsStatusProvider);
-      if (!context.mounted) return;
-      final overrideUri = pathStr.isNotEmpty
-          ? Uri.file(pathStr)
-          : (picked.uri.toString().isNotEmpty ? picked.uri : null);
-      if (overrideUri != null) {
-        await LocalPlayerLauncher.openFile(
-          context,
-          savedFile,
-          overrideUri: overrideUri,
-        );
-      }
-    } catch (_) {
-      // Headless tests may omit file picker platform channel.
-    }
+    await LocalPlayerLauncher.pickAndOpenLocalFile(context, ref);
   }
 
   Future<void> _playOfflineTitle(

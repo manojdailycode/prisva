@@ -15,10 +15,12 @@ flowchart LR
     Prefs --> Splash["SplashScreen + Prism Animation (<= 520ms)"]
     Splash --> Check{"kHasSeenOnboarding?"}
     Check -->|false| Welcome["WelcomeScreen (3-Row Overview + Theme Pill)"]
-    Check -->|true| Shell["StatefulShellRoute (Home | Library | Offline | Sources)"]
+    Check -->|true| Shell["StatefulShellRoute (Home | Discover | Library | Downloads)"]
     Welcome --> Shell
-    Shell --> Search["Detached Glass Search Circle (/search)"]
+    Shell --> Search["Detached Liquid Glass Search Circle (/search)"]
     Shell --> Browse["Category Browse Grid (/browse/:category)"]
+    Shell --> Profile["Profile Sheet (Account, Content, Sources, Appearance, Privacy)"]
+    Shell --> Minimized["Scroll-aware dock (minimizes down, restores up)"]
 ```
 
 ---
@@ -90,8 +92,9 @@ flowchart TD
 
 ## 5. Persistence, User Sources & Security Boundaries
 
-1. **Zero Built-In Demo / Piracy Feeds:** Production builds default `useDemoCatalogSeedProvider` to `false`. Users bring their own JSON / JS / M3U8 endpoints under **Sources → Add Source** (or toggle LAN mode for `192.168.x.x` self-hosted servers).
+1. **Zero Built-In Demo / Piracy Feeds:** Production builds default `useDemoCatalogSeedProvider` to `false`. Users bring their own JSON / JS / M3U8 endpoints under **Profile → Sources → Add Source** (or toggle LAN mode for `192.168.x.x` self-hosted servers).
 2. **Swipe & Manage Sources:** Swipe left/right cleanly deletes any source; **Manage Sources** supports drag reordering, switch toggling, live latency ping, and trash delete.
+3. **Home presets:** Home row visibility is persisted through `ContentPreferencesController`. Balanced, Movie Night, Binge Series, Anime Fan, My Language First, and Minimal presets map to the existing row-group toggles; Continue Watching stays enabled and first. Home is capped at eight content rows, and edits can be undone for six seconds.
 3. **Full Local Persistence:**
    * `prisva_library_entries_v1`: Watching / Planning / Completed / On Hold / Dropped + progress & poster URLs
    * `prisva_watch_history_v1`: Chronological timeline + Home **Up Next** rail
@@ -115,7 +118,7 @@ flowchart TD
 dart format --output=none --set-exit-if-changed lib test
 flutter analyze
 
-# 2. Automated Test Suite with Global Leak Tracking (110 tests passing)
+# 2. Automated Test Suite with Global Leak Tracking
 flutter test
 
 # 3. Build Cleanly Named Obfuscated + R8-Shrunk Release APK
@@ -145,3 +148,13 @@ flowchart TD
 * **Brightness & Volume (`PlayerDeviceController`):** Left vertical drag updates app-window brightness (`screen_brightness`, reset on exit without needing `WRITE_SETTINGS`); right vertical drag adjusts hardware media volume (`flutter_volume_controller` with system popup hidden and hardware key listener synced); `Volume Boost` (`100%–200%`) uses `libmpv` `volume-max = 200`.
 * **Live Tracks, Sync & Chapters (`MediaKitVideoPlayerEngine`):** Subscribes to `_player.stream.tracks` / `track` to render real embedded audio/subtitle tracks in `PS3`/`PS7`/`PS8`, applies `audio-delay`, `sub-delay`, `sharpen`, `video-aspect-override`, loads external `.SRT`/`.ASS`/`.VTT` via `SubtitleTrack.uri(...)`, and reads MKV `chapter-list`.
 * **Numeric Resume & Offline Sidecars:** `WatchHistoryEntry` persists `positionMs` and `durationMs` so reopening local files or online titles seeks automatically to the saved timestamp; `LocalPlayerLauncher` also auto-discovers sidecar subtitle files alongside local/downloaded videos.
+
+---
+
+## 8. Loading, Offline & First-Play Recovery
+
+* **Shape-matched loading:** Home keeps the full hero geometry while the catalog is pending and uses poster-rail skeletons; Browse uses poster-grid skeletons; Detail keeps its hero and action layout with a back control. Reduced-motion preferences are respected by avoiding shimmer loops.
+* **Stale catalog recovery:** Refreshes retain the last successful catalog if a live refresh returns no titles or fails. Home keeps those titles visible and shows a retry banner; an empty initial catalog gets the full offline status and Downloads action.
+* **First Play without a stream:** Detail launches a source guide instead of an empty player. It can open Profile → Sources, pick and play a local video through the shared `LocalPlayerLauncher`, or open the title’s trailer. An exact matching local file opens directly.
+* **Library empty state:** Every empty segment includes an Explore Discover action.
+* **Player buffering:** The buffering surface appears after 400ms; after 6s it offers the source/quality picker without interrupting playback.

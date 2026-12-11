@@ -162,6 +162,17 @@ void main() {
             runtimeMinutes: 24,
           ),
         ],
+        streams: [
+          StreamCandidate(
+            id: 'test-stream',
+            sourceName: 'Test source',
+            label: 'Episode stream',
+            url: 'https://media.example.com/episode.mp4',
+            quality: '1080p',
+            format: 'MP4',
+            latencyMs: 1,
+          ),
+        ],
       );
 
       await tester.pumpWidget(

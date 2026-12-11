@@ -92,6 +92,12 @@ void main() {
             sharedPreferencesProvider.overrideWithValue(prefs),
             secureVaultProvider.overrideWithValue(vault),
             useDemoCatalogSeedProvider.overrideWithValue(true),
+            mediaDetailProvider('dune-3').overrideWith((ref) async {
+              final item = MockCatalogRepository().fetchCatalog().firstWhere(
+                (item) => item.id == 'dune-3',
+              );
+              return MockCatalogRepository().fetchDetailBundle(item);
+            }),
           ],
           child: MaterialApp(
             theme: PrisvaTokens.resolve(
@@ -110,10 +116,17 @@ void main() {
       // Verify Anime detail Segmented Tabs & Filler Filter
       await tester.pumpWidget(
         ProviderScope(
+          key: const ValueKey('frieren-details'),
           overrides: [
             sharedPreferencesProvider.overrideWithValue(prefs),
             secureVaultProvider.overrideWithValue(vault),
             useDemoCatalogSeedProvider.overrideWithValue(true),
+            mediaDetailProvider('frieren').overrideWith((ref) async {
+              final item = MockCatalogRepository().fetchCatalog().firstWhere(
+                (item) => item.id == 'frieren',
+              );
+              return MockCatalogRepository().fetchDetailBundle(item);
+            }),
           ],
           child: MaterialApp(
             theme: PrisvaTokens.resolve(

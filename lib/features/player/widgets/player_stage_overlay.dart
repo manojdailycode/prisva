@@ -326,7 +326,10 @@ extension _PlayerStageOverlay on _AdaptivePlayerScreenState {
                 ),
               ),
             )
-          else if (_activeEmbedUri == null && _state.isBuffering && !isLocal)
+          else if (_activeEmbedUri == null &&
+              _state.isBuffering &&
+              _showBufferingIndicator &&
+              !isLocal)
             Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -340,7 +343,7 @@ extension _PlayerStageOverlay on _AdaptivePlayerScreenState {
                         CircularProgressIndicator(color: tokens.accentPrimary),
                         SizedBox(height: tokens.gutterSm),
                         Text(
-                          'Buffering · ${widget.request.initialStream?.quality ?? '1080p'}',
+                          'Buffering · ${_activeStream?.quality ?? 'Auto'}',
                           style: tokens.metaLabel.copyWith(
                             color: tokens.heroTextPrimary,
                           ),
@@ -348,13 +351,15 @@ extension _PlayerStageOverlay on _AdaptivePlayerScreenState {
                       ],
                     ),
                   ),
-                  SizedBox(height: tokens.gutterMd),
-                  GlassPillButton(
-                    label: 'Slow source? Switch Mirror ›',
-                    minHeight: 40,
-                    onTap: () =>
-                        _mutate(() => _openPanel = PlayerPanelType.sources),
-                  ),
+                  if (_showBufferingRecovery) ...[
+                    SizedBox(height: tokens.gutterMd),
+                    GlassPillButton(
+                      label: 'Choose lower quality or another source ›',
+                      minHeight: 40,
+                      onTap: () =>
+                          _mutate(() => _openPanel = PlayerPanelType.sources),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -548,7 +553,8 @@ extension _PlayerStageOverlay on _AdaptivePlayerScreenState {
       child: Padding(
         padding: EdgeInsets.only(bottom: context.tokens.gutterSm),
         child: GlassPillButton(
-          label: label ??
+          label:
+              label ??
               (mode == PlayerMode.anime ? 'Skip OP (+85s) ›' : 'Skip Intro ›'),
           isPrimary: true,
           minHeight: 40,

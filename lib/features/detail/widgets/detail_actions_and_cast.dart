@@ -66,6 +66,59 @@ extension _DetailSheetsAndCast on _MediaDetailScreenState {
     int? seasonNumber,
     int? episodeNumber,
   }) {
+    final playableStreams = bundle.streams.where((s) => !s.isMagnet).toList();
+    if (stream == null && playableStreams.isEmpty) {
+      if (bundle.streams.isNotEmpty) {
+        showStreamPickerSheet(
+          context,
+          bundle: bundle,
+          onSelectStream: (selected) => _openPlayer(
+            context,
+            bundle,
+            stream: selected,
+            episodeLabel: episodeLabel,
+            seasonNumber: seasonNumber,
+            episodeNumber: episodeNumber,
+          ),
+        );
+        return;
+      }
+
+      final localFiles = ref.read(offlineControllerProvider).localFiles;
+      final title = bundle.item.title.trim().toLowerCase();
+      final localMatch = localFiles.where((file) {
+        if (file.matchedMediaId == bundle.item.id) return true;
+        final localTitle = (file.cleanTitle ?? file.fileName)
+            .replaceAll(RegExp(r'\.[^.]+$'), '')
+            .trim()
+            .toLowerCase();
+        return localTitle == title;
+      }).firstOrNull;
+      if (localMatch != null) {
+        unawaited(LocalPlayerLauncher.openFile(context, localMatch));
+        return;
+      }
+
+      final hasActiveSource = ref
+          .read(sourcesControllerProvider)
+          .any((source) => source.isEnabled && source.enableStreaming);
+      showFirstPlayGuideSheet(
+        context,
+        item: bundle.item,
+        hasActiveSource: hasActiveSource,
+        onAddSource: () => context.push('/settings/sources'),
+        onPlayLocalFile: () =>
+            LocalPlayerLauncher.pickAndOpenLocalFile(context, ref),
+        onWatchTrailer: () => showInAppTrailerSheet(
+          context,
+          item: bundle.item,
+          youtubeId: bundle.trailerYouTubeId,
+          trailerTitle: bundle.trailerTitle,
+        ),
+      );
+      return;
+    }
+
     final mode = bundle.item.type == MediaType.anime
         ? PlayerMode.anime
         : (bundle.item.type == MediaType.series
@@ -87,10 +140,7 @@ extension _DetailSheetsAndCast on _MediaDetailScreenState {
                   ? 'S1 · E1'
                   : (mode == PlayerMode.anime ? 'Ep 1' : null)));
 
-    final firstPlayable =
-        stream ??
-        bundle.streams.where((s) => !s.isMagnet).firstOrNull ??
-        bundle.streams.firstOrNull;
+    final firstPlayable = stream ?? playableStreams.firstOrNull;
     final resumePos = ref
         .read(libraryControllerProvider.notifier)
         .resumePositionFor(bundle.item.id, episodeLabel: effectiveEpisodeLabel);

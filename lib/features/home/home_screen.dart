@@ -22,6 +22,7 @@ import 'package:prisva_app/features/home/widgets/home_swimlane_section.dart';
 import 'package:prisva_app/features/library/library_controller.dart';
 import 'package:prisva_app/features/notifications/notifications_controller.dart';
 import 'package:prisva_app/features/personalization/content_preferences_controller.dart';
+import 'package:prisva_app/features/personalization/edit_home_sheet.dart';
 import 'package:prisva_app/features/personalization/home_personalization_engine.dart';
 
 final homeModeFilterProvider = StateProvider<MediaType>((ref) => MediaType.all);
@@ -36,8 +37,35 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
-  bool _categoryExpanded = false;
   bool _checkingInternet = false;
+
+  Future<void> _editHome() async {
+    final result = await showEditHomeSheet(context);
+    if (!mounted || result == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text('Home preferences updated'),
+        duration: const Duration(seconds: 6),
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () {
+            ref
+                .read(contentPreferencesProvider.notifier)
+                .restoreHomeConfiguration(
+                  disabledSectionIds: result.previousDisabledSectionIds,
+                  presetId: result.previousPreset,
+                );
+            ref
+                .read(contentPreferencesProvider.notifier)
+                .setPreferredLanguages(
+                  result.previousLanguages,
+                  markPromptCompleted: false,
+                );
+          },
+        ),
+      ),
+    );
+  }
 
   Future<void> _checkAndRetryCatalog(List<HomeSectionConfig> sections) async {
     if (_checkingInternet) return;
@@ -73,6 +101,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
     final catalogAsync = ref.watch(liveCatalogProvider);
     final liveItems = catalogAsync.valueOrNull ?? const <MediaItem>[];
+    final isLoadingCatalog =
+        catalogAsync.isLoading && liveItems.isEmpty && !useDemoSeed;
     final allCatalog = liveItems.isNotEmpty
         ? liveItems
         : (useDemoSeed ? repo.fetchCatalog() : const <MediaItem>[]);
@@ -105,6 +135,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       taste: taste,
       hasTmdbKey: creds.hasTmdbKey,
     );
+    final visibleSections = sections
+        .take((continueWatching.isNotEmpty ? 7 : 8))
+        .toList();
 
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     final screenWidth = MediaQuery.sizeOf(context).width;
@@ -114,7 +147,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final swimlaneHeight = posterHeight + textHeight;
     final continueWidth = PrisvaLayout.continueCardWidth(screenWidth);
     final continueHeight = (continueWidth * 9 / 16) + textHeight;
-    final heroHeight = heroSlides.isNotEmpty
+    final heroHeight = heroSlides.isNotEmpty || isLoadingCatalog
         ? PrisvaLayout.heroHeight(context)
         : (MediaQuery.paddingOf(context).top + 140.0);
     final quickShortcuts = _quickShortcutsForMode(
@@ -161,18 +194,59 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     slides: heroSlides,
                     heroHeight: heroHeight,
                     selectedMode: selectedMode,
-                    categoryExpanded: _categoryExpanded,
                     hasUnread: hasUnread,
-                    onToggleCategoryExpanded: () =>
-                        setState(() => _categoryExpanded = !_categoryExpanded),
+                    isLoading: isLoadingCatalog,
                     onSelectCategory: (mode) {
                       ref.read(homeModeFilterProvider.notifier).state = mode;
-                      setState(() => _categoryExpanded = false);
                     },
-                    onDismissCategory: () =>
-                        setState(() => _categoryExpanded = false),
                   ),
                 ),
+                if (catalogAsync.hasError && liveItems.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        tokens.gutterLg,
+                        tokens.gutterSm,
+                        tokens.gutterLg,
+                        0,
+                      ),
+                      child: Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: tokens.gutterMd,
+                          vertical: tokens.gutterSm,
+                        ),
+                        decoration: BoxDecoration(
+                          color: tokens.surface,
+                          borderRadius: BorderRadius.circular(
+                            tokens.radiusCard,
+                          ),
+                          border: Border.all(color: tokens.borderHairline),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.wifi_off_rounded,
+                              size: 18,
+                              color: tokens.warning,
+                            ),
+                            SizedBox(width: tokens.gutterSm),
+                            Expanded(
+                              child: Text(
+                                'Offline — showing previously loaded titles',
+                                style: tokens.metaLabel.copyWith(
+                                  color: tokens.textPrimary,
+                                ),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () => _checkAndRetryCatalog(sections),
+                              child: const Text('Retry'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: EdgeInsets.fromLTRB(
@@ -265,15 +339,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       child: _TmdbSetupBanner(tokens: tokens),
                     ),
                   ),
-                if (catalogAsync.isLoading &&
-                    allCatalog.isEmpty &&
-                    !useDemoSeed)
-                  SliverToBoxAdapter(
-                    child: PrisvaBrandedLoader(
-                      title: 'Loading Live Catalog',
-                      subtitle: creds.hasTmdbKey
-                          ? 'Connecting to TMDB & AniList...'
-                          : 'Connecting to AniList & Kitsu...',
+                if (isLoadingCatalog)
+                  SliverList.builder(
+                    itemCount: 3,
+                    itemBuilder: (context, index) => _HomeLoadingRail(
+                      title: [
+                        'Trending now',
+                        'Popular picks',
+                        'Coming soon',
+                      ][index],
+                      posterWidth: posterWidth,
+                      swimlaneHeight: swimlaneHeight,
                     ),
                   )
                 else if (!catalogAsync.isLoading &&
@@ -291,11 +367,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         icon: Icons.wifi_off_rounded,
                         showBrandEmblem: true,
                         title: 'Check Your Internet Connection',
-                        message: 'Prisva couldn\'t load live catalog feeds right now. Check Wi-Fi or mobile data and try again, or watch saved videos in Offline.',
+                        message: 'Prisva couldn\'t load live catalog feeds right now. Check Wi-Fi or mobile data and try again, or watch saved videos in Downloads.',
                         primaryLabel: 'Check & Retry',
                         isChecking: _checkingInternet,
                         onPrimaryTap: () => _checkAndRetryCatalog(sections),
-                        secondaryLabel: 'Open Offline',
+                        secondaryLabel: 'Open Downloads',
                         secondaryIcon: Icons.download_done_rounded,
                         onSecondaryTap: () => context.go('/offline'),
                       ),
@@ -303,13 +379,31 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   )
                 else
                   SliverList.builder(
-                    itemCount: sections.length,
+                    itemCount: visibleSections.length,
                     itemBuilder: (context, index) => HomeSwimlaneSection(
-                      config: sections[index],
+                      config: visibleSections[index],
                       posterWidth: posterWidth,
                       swimlaneHeight: swimlaneHeight,
                     ),
                   ),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      tokens.gutterLg,
+                      tokens.gutterLg,
+                      tokens.gutterLg,
+                      0,
+                    ),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: GlassPillButton(
+                        label: 'Edit Home',
+                        icon: Icons.tune_rounded,
+                        onTap: _editHome,
+                      ),
+                    ),
+                  ),
+                ),
                 SliverToBoxAdapter(child: SizedBox(height: bottomInset + 108)),
               ],
             ),
@@ -473,6 +567,53 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       case MediaType.local:
         return const [];
     }
+  }
+}
+
+class _HomeLoadingRail extends StatelessWidget {
+  const _HomeLoadingRail({
+    required this.title,
+    required this.posterWidth,
+    required this.swimlaneHeight,
+  });
+
+  final String title;
+  final double posterWidth;
+  final double swimlaneHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            tokens.gutterLg,
+            tokens.gutterXl,
+            tokens.gutterLg,
+            tokens.gutterMd,
+          ),
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: tokens.titleSection,
+          ),
+        ),
+        SizedBox(
+          height: swimlaneHeight,
+          child: ListView.separated(
+            padding: EdgeInsets.symmetric(horizontal: tokens.gutterLg),
+            scrollDirection: Axis.horizontal,
+            itemCount: 4,
+            separatorBuilder: (_, _) => SizedBox(width: tokens.gutterMd),
+            itemBuilder: (context, index) =>
+                PrisvaPosterSkeleton(width: posterWidth),
+          ),
+        ),
+      ],
+    );
   }
 }
 

@@ -1,4 +1,3 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -12,6 +11,7 @@ import 'package:prisva_app/core/widgets/glass_container.dart';
 import 'package:prisva_app/core/widgets/glass_pill_button.dart';
 import 'package:prisva_app/core/widgets/media_cards.dart';
 import 'package:prisva_app/core/widgets/prisva_toast.dart';
+import 'package:prisva_app/core/widgets/profile_avatar_button.dart';
 import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
 import 'package:prisva_app/features/offline/local_player_launcher.dart';
@@ -110,7 +110,7 @@ class _OfflineScreenState extends ConsumerState<OfflineScreen> {
                     children: [
                       Expanded(
                         child: Text(
-                          'Offline',
+                          'Downloads',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: tokens.displayHero,
@@ -161,6 +161,8 @@ class _OfflineScreenState extends ConsumerState<OfflineScreen> {
                           ),
                         ),
                       ),
+                      SizedBox(width: tokens.gutterXs),
+                      const ProfileAvatarButton(),
                     ],
                   ),
                   SizedBox(height: tokens.gutterMd),

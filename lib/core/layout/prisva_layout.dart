@@ -14,15 +14,13 @@ class PrisvaLayout {
 
   /// Adaptive card width for horizontal 16:9 Continue Watching rails.
   static double continueCardWidth(double maxWidth) {
-    if (maxWidth < 360) return (maxWidth - 44) * 0.56;
-    if (maxWidth < 650) return (maxWidth - 44) * 0.48;
-    return 220;
+    return (maxWidth - 48).clamp(0.0, 222.0);
   }
 
   /// Adaptive poster card width for horizontal 2:3 rails.
   static double posterRailWidth(double maxWidth) {
-    if (maxWidth < 360) return (maxWidth - 56) / 2.4;
-    if (maxWidth < 650) return (maxWidth - 56) / 3.0;
+    if (maxWidth < 360) return (maxWidth - 40) / 2.4;
+    if (maxWidth < 650) return ((maxWidth - 32 + 12) / 2.8) - 12;
     return 152;
   }
 

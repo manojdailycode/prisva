@@ -10,6 +10,7 @@ import 'package:prisva_app/core/widgets/glass_pill_button.dart';
 import 'package:prisva_app/core/widgets/media_cards.dart';
 import 'package:prisva_app/core/widgets/prisva_state_views.dart';
 import 'package:prisva_app/core/widgets/prisva_toast.dart';
+import 'package:prisva_app/core/widgets/profile_avatar_button.dart';
 import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
 import 'package:prisva_app/data/metadata/metadata_credentials_controller.dart';
 import 'package:prisva_app/domain/entities/home_section_config.dart';
@@ -25,10 +26,12 @@ class BrowseCatalogScreen extends ConsumerStatefulWidget {
     super.key,
     required this.category,
     this.initialQuery,
+    this.isRootDestination = false,
   });
 
   final String category;
   final BrowseQueryConfig? initialQuery;
+  final bool isRootDestination;
 
   @override
   ConsumerState<BrowseCatalogScreen> createState() =>
@@ -123,6 +126,11 @@ class _BrowseCatalogScreenState extends ConsumerState<BrowseCatalogScreen> {
             final maxWidth = constraints.maxWidth;
             final columns = maxWidth >= 840 ? 4 : (maxWidth >= 520 ? 3 : 2);
             final extent = _posterExtent(context, maxWidth, columns, tokens);
+            final posterWidth =
+                (maxWidth -
+                    tokens.gutterLg * 2 -
+                    tokens.gutterMd * (columns - 1)) /
+                columns;
 
             return CustomScrollView(
               controller: _scrollController,
@@ -141,13 +149,15 @@ class _BrowseCatalogScreenState extends ConsumerState<BrowseCatalogScreen> {
                       children: [
                         Row(
                           children: [
-                            GlassCircleButton(
-                              size: 40,
-                              icon: Icons.arrow_back_ios_new_rounded,
-                              semanticLabel: 'Back',
-                              onTap: () => context.pop(),
-                            ),
-                            SizedBox(width: tokens.gutterMd),
+                            if (!widget.isRootDestination) ...[
+                              GlassCircleButton(
+                                size: 40,
+                                icon: Icons.arrow_back_ios_new_rounded,
+                                semanticLabel: 'Back',
+                                onTap: () => context.pop(),
+                              ),
+                              SizedBox(width: tokens.gutterMd),
+                            ],
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -167,23 +177,54 @@ class _BrowseCatalogScreenState extends ConsumerState<BrowseCatalogScreen> {
                                 ],
                               ),
                             ),
-                            GlassCircleButton(
-                              size: 40,
-                              icon: _showSearchBar
-                                  ? Icons.close_rounded
-                                  : Icons.search_rounded,
-                              semanticLabel: 'Search in category',
-                              onTap: () {
-                                setState(
-                                  () => _showSearchBar = !_showSearchBar,
-                                );
-                                if (!_showSearchBar &&
-                                    _searchController.text.isNotEmpty) {
-                                  _searchController.clear();
-                                  notifier.setSearchQuery('');
-                                }
-                              },
-                            ),
+                            if (widget.isRootDestination)
+                              IconButton(
+                                tooltip: 'Search in category',
+                                onPressed: () {
+                                  setState(
+                                    () => _showSearchBar = !_showSearchBar,
+                                  );
+                                  if (!_showSearchBar &&
+                                      _searchController.text.isNotEmpty) {
+                                    _searchController.clear();
+                                    notifier.setSearchQuery('');
+                                  }
+                                },
+                                icon: Icon(
+                                  _showSearchBar
+                                      ? Icons.close_rounded
+                                      : Icons.search_rounded,
+                                ),
+                              )
+                            else
+                              GlassCircleButton(
+                                size: 40,
+                                icon: _showSearchBar
+                                    ? Icons.close_rounded
+                                    : Icons.search_rounded,
+                                semanticLabel: 'Search in category',
+                                onTap: () {
+                                  setState(
+                                    () => _showSearchBar = !_showSearchBar,
+                                  );
+                                  if (!_showSearchBar &&
+                                      _searchController.text.isNotEmpty) {
+                                    _searchController.clear();
+                                    notifier.setSearchQuery('');
+                                  }
+                                },
+                              ),
+                            if (widget.isRootDestination) ...[
+                              SizedBox(width: tokens.gutterXs),
+                              GlassCircleButton(
+                                size: 48,
+                                icon: Icons.notifications_outlined,
+                                semanticLabel: 'Release notifications',
+                                onTap: () => context.push('/notifications'),
+                              ),
+                              SizedBox(width: tokens.gutterXs),
+                              const ProfileAvatarButton(),
+                            ],
                           ],
                         ),
                         if (_showSearchBar) ...[
@@ -333,13 +374,25 @@ class _BrowseCatalogScreenState extends ConsumerState<BrowseCatalogScreen> {
                   ),
                 ),
                 if (state.isInitialLoading && items.isEmpty)
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: PrisvaBrandedLoader(
-                      title: 'Loading ${activeQuery.title}',
-                      subtitle: activeQuery.mediaType == MediaType.anime
-                          ? 'Fetching from AniList & Jikan...'
-                          : 'Fetching live catalog...',
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      tokens.gutterLg,
+                      tokens.gutterSm,
+                      tokens.gutterLg,
+                      bottomInset + tokens.gutterXl,
+                    ),
+                    sliver: SliverGrid(
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: columns,
+                        crossAxisSpacing: tokens.gutterMd,
+                        mainAxisSpacing: tokens.gutterLg,
+                        mainAxisExtent: extent,
+                      ),
+                      delegate: SliverChildBuilderDelegate(
+                        (context, index) =>
+                            PrisvaPosterSkeleton(width: posterWidth),
+                        childCount: columns * 3,
+                      ),
                     ),
                   )
                 else if (items.isEmpty)

@@ -237,10 +237,10 @@ class PrisvaTokens extends ThemeExtension<PrisvaTokens> {
           ? const Color(0xFF2C2C2E)
           : const Color(0x1A000000),
       glassFill: isDark
-          ? surfaceElevated.withValues(alpha: 0.72)
-          : const Color(0xDCFFFFFF),
+          ? surfaceElevated.withValues(alpha: 0.16)
+          : const Color(0x66FFFFFF),
       glassRimTopLeft: isDark
-          ? Colors.white.withValues(alpha: 0.22)
+          ? Colors.white.withValues(alpha: 0.50)
           : Colors.white.withValues(alpha: 0.96),
       glassRimBottomRight: isDark
           ? Colors.white.withValues(alpha: 0.05)

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,7 +20,10 @@ import 'package:prisva_app/features/detail/in_app_trailer_sheet.dart';
 import 'package:prisva_app/features/library/library_controller.dart';
 import 'package:prisva_app/features/notifications/notifications_controller.dart';
 import 'package:prisva_app/features/notifications/release_alerts_sign_in_sheet.dart';
+import 'package:prisva_app/features/offline/local_player_launcher.dart';
+import 'package:prisva_app/features/offline/offline_controller.dart';
 import 'package:prisva_app/features/player/adaptive_player_screen.dart';
+import 'package:prisva_app/features/sources_settings/sources_account_controller.dart';
 
 part 'widgets/detail_movie_series_sections.dart';
 part 'widgets/detail_anime_episodes_section.dart';
@@ -65,10 +70,7 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
     return Scaffold(
       backgroundColor: tokens.canvas,
       body: detailAsync.when(
-        loading: () => const PrisvaBrandedLoader(
-          title: 'Loading Details',
-          subtitle: 'Fetching live metadata, cast & trailers...',
-        ),
+        loading: () => const _DetailLoadingView(),
         error: (_, _) => SafeArea(
           child: Center(
             child: Padding(
@@ -533,6 +535,128 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
               isDub: _isDubSelected,
             );
           },
+        ),
+      ],
+    );
+  }
+}
+
+class _DetailLoadingView extends StatelessWidget {
+  const _DetailLoadingView();
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final heroHeight = (MediaQuery.sizeOf(context).height * 0.45).clamp(
+      320.0,
+      440.0,
+    );
+    return CustomScrollView(
+      slivers: [
+        SliverAppBar(
+          expandedHeight: heroHeight,
+          pinned: true,
+          backgroundColor: tokens.canvas,
+          automaticallyImplyLeading: false,
+          title: Align(
+            alignment: Alignment.centerLeft,
+            child: GlassCircleButton(
+              size: 44,
+              icon: Icons.arrow_back_ios_new_rounded,
+              semanticLabel: 'Back',
+              onTap: () =>
+                  context.canPop() ? context.pop() : context.go('/home'),
+            ),
+          ),
+          flexibleSpace: FlexibleSpaceBar(
+            background: Stack(
+              fit: StackFit.expand,
+              children: [
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        tokens.surfaceElevated,
+                        tokens.surface,
+                        tokens.canvas,
+                      ],
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: tokens.gutterLg,
+                  right: tokens.gutterLg,
+                  bottom: tokens.gutterMd,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      PrisvaSkeletonBlock(
+                        width: MediaQuery.sizeOf(context).width * 0.66,
+                        height: 30,
+                        borderRadius: tokens.radiusSm,
+                      ),
+                      SizedBox(height: tokens.gutterSm),
+                      PrisvaSkeletonBlock(
+                        width: MediaQuery.sizeOf(context).width * 0.38,
+                        height: 13,
+                        borderRadius: tokens.radiusPill,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            tokens.gutterLg,
+            tokens.gutterLg,
+            tokens.gutterLg,
+            tokens.gutterXl,
+          ),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    PrisvaSkeletonBlock(
+                      width: 132,
+                      height: 48,
+                      borderRadius: tokens.radiusPill,
+                    ),
+                    SizedBox(width: tokens.gutterSm),
+                    PrisvaSkeletonBlock(
+                      width: 48,
+                      height: 48,
+                      borderRadius: tokens.radiusPill,
+                    ),
+                  ],
+                ),
+                SizedBox(height: tokens.gutterXl),
+                PrisvaSkeletonBlock(
+                  width: MediaQuery.sizeOf(context).width * 0.48,
+                  height: 20,
+                  borderRadius: tokens.radiusPill,
+                ),
+                SizedBox(height: tokens.gutterMd),
+                for (var i = 0; i < 3; i++) ...[
+                  PrisvaSkeletonBlock(
+                    width:
+                        MediaQuery.sizeOf(context).width *
+                        (i == 2 ? 0.58 : 0.92),
+                    height: 13,
+                    borderRadius: tokens.radiusPill,
+                  ),
+                  if (i < 2) SizedBox(height: tokens.gutterSm),
+                ],
+              ],
+            ),
+          ),
         ),
       ],
     );

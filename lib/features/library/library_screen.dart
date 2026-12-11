@@ -8,6 +8,7 @@ import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/widgets/glass_container.dart';
 import 'package:prisva_app/core/widgets/glass_pill_button.dart';
 import 'package:prisva_app/core/widgets/media_cards.dart';
+import 'package:prisva_app/core/widgets/profile_avatar_button.dart';
 import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
 import 'package:prisva_app/features/detail/detail_action_sheets.dart';
@@ -144,12 +145,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                             ),
                           ),
                           SizedBox(width: tokens.gutterXs),
-                          GlassCircleButton(
-                            size: 40,
-                            icon: Icons.tune_rounded,
-                            semanticLabel: 'Privacy and storage',
-                            onTap: () => context.push('/settings/privacy'),
-                          ),
+                          const ProfileAvatarButton(),
                         ],
                       ),
                       SizedBox(height: tokens.gutterMd),
@@ -469,6 +465,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                 subtitle,
                 textAlign: TextAlign.center,
                 style: tokens.metaLabel.copyWith(color: tokens.textSecondary),
+              ),
+              SizedBox(height: tokens.gutterLg),
+              GlassPillButton(
+                label: 'Explore Discover',
+                icon: Icons.explore_outlined,
+                isPrimary: true,
+                onTap: () => context.go('/discover'),
               ),
             ],
           ),

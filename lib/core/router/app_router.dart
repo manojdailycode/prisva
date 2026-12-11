@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:prisva_app/core/widgets/floating_glass_nav_bar.dart';
+import 'package:prisva_app/core/widgets/glass_surface.dart';
+import 'package:prisva_app/core/widgets/liquid_dock.dart';
 import 'package:prisva_app/domain/entities/home_section_config.dart';
 import 'package:prisva_app/features/detail/anime_character_seiyuu_screens.dart';
 import 'package:prisva_app/features/detail/collection_detail_screen.dart';
@@ -91,6 +93,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             BrowseCatalogScreen(category: category, initialQuery: query),
           );
         },
+      ),
+      GoRoute(
+        path: '/sources',
+        builder: (context, state) => const SourcesSettingsScreen(),
       ),
       GoRoute(
         path: '/search',
@@ -216,6 +222,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(
             routes: [
               GoRoute(
+                path: '/discover',
+                builder: (context, state) => BrowseCatalogScreen(
+                  category: 'all',
+                  initialQuery: BrowseQueryConfig.fromSlug(
+                    'all',
+                    titleOverride: 'Discover',
+                  ),
+                  isRootDestination: true,
+                ),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
                 path: '/library',
                 builder: (context, state) => const LibraryScreen(),
               ),
@@ -229,14 +250,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               ),
             ],
           ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: '/sources',
-                builder: (context, state) => const SourcesSettingsScreen(),
-              ),
-            ],
-          ),
         ],
       ),
     ],
@@ -245,25 +258,69 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   return router;
 });
 
-class _PrisvaShellScaffold extends StatelessWidget {
+class _PrisvaShellScaffold extends ConsumerWidget {
   const _PrisvaShellScaffold({required this.navigationShell});
 
   final StatefulNavigationShell navigationShell;
 
+  bool _onScroll(ScrollNotification notification, WidgetRef ref) {
+    if (notification.depth != 0 ||
+        notification.metrics.axis != Axis.vertical ||
+        notification is! ScrollUpdateNotification) {
+      return false;
+    }
+    final controller = ref.read(dockMinimizedProvider.notifier);
+    final delta = notification.scrollDelta ?? 0;
+    if (notification.metrics.pixels <= 24) {
+      if (controller.state) controller.state = false;
+    } else if (delta > 6 && !controller.state) {
+      controller.state = true;
+      HapticFeedback.lightImpact();
+    } else if (delta < -6 && controller.state) {
+      controller.state = false;
+    }
+    return false;
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final minimized = ref.watch(dockMinimizedProvider);
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
       extendBody: true,
-      body: navigationShell,
-      bottomNavigationBar: FloatingGlassNavBar(
-        currentIndex: navigationShell.currentIndex,
-        onTabSelected: (index) {
-          navigationShell.goBranch(
-            index,
-            initialLocation: index == navigationShell.currentIndex,
-          );
-        },
-        onSearchTap: () => context.push('/search'),
+      body: Stack(
+        children: [
+          NotificationListener<ScrollNotification>(
+            onNotification: (notification) => _onScroll(notification, ref),
+            child: navigationShell,
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: GlassBottomScrim(height: bottomInset + 150),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: LiquidDock(
+              items: kDefaultDockItems,
+              currentIndex: navigationShell.currentIndex,
+              minimized: minimized,
+              onRestore: () =>
+                  ref.read(dockMinimizedProvider.notifier).state = false,
+              onSelected: (index) {
+                ref.read(dockMinimizedProvider.notifier).state = false;
+                navigationShell.goBranch(
+                  index,
+                  initialLocation: index == navigationShell.currentIndex,
+                );
+              },
+              onSearch: () => context.push('/search'),
+            ),
+          ),
+        ],
       ),
     );
   }

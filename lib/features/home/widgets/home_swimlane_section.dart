@@ -85,30 +85,49 @@ class HomeSwimlaneSection extends ConsumerWidget {
   }
 
   Widget _buildLoadingPlaceholder(BuildContext context, PrisvaTokens tokens) {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        tokens.gutterLg,
-        tokens.gutterXl,
-        tokens.gutterLg,
-        0,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            config.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: tokens.titleSection,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            tokens.gutterLg,
+            tokens.gutterXl,
+            tokens.gutterLg,
+            tokens.gutterMd,
           ),
-          SizedBox(height: tokens.gutterSm),
-          PrisvaBrandedLoader.inline(
-            label: 'Fetching ${config.title}...',
-            subtitle: config.subtitleBadge,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                config.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: tokens.titleSection,
+              ),
+              if (config.subtitleBadge != null &&
+                  config.subtitleBadge!.isNotEmpty) ...[
+                SizedBox(height: tokens.gutterXs),
+                Text(
+                  config.subtitleBadge!,
+                  style: tokens.metaLabel.copyWith(color: tokens.textSecondary),
+                ),
+              ],
+            ],
           ),
-        ],
-      ),
+        ),
+        SizedBox(
+          height: swimlaneHeight,
+          child: ListView.separated(
+            padding: EdgeInsets.symmetric(horizontal: tokens.gutterLg),
+            scrollDirection: Axis.horizontal,
+            itemCount: 4,
+            separatorBuilder: (_, _) => SizedBox(width: tokens.gutterMd),
+            itemBuilder: (context, index) =>
+                PrisvaPosterSkeleton(width: posterWidth),
+          ),
+        ),
+      ],
     );
   }
 

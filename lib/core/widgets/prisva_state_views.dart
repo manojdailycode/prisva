@@ -325,3 +325,81 @@ class PrisvaStatusView extends StatelessWidget {
     );
   }
 }
+
+class PrisvaSkeletonBlock extends StatelessWidget {
+  const PrisvaSkeletonBlock({
+    super.key,
+    required this.height,
+    this.width,
+    this.borderRadius = 8,
+  });
+
+  final double? width;
+  final double height;
+  final double borderRadius;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(borderRadius),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            tokens.surfaceElevated,
+            tokens.surface,
+            tokens.surfaceElevated,
+          ],
+        ),
+        border: Border.all(color: tokens.borderHairline),
+      ),
+    );
+  }
+}
+
+class PrisvaPosterSkeleton extends StatelessWidget {
+  const PrisvaPosterSkeleton({
+    super.key,
+    required this.width,
+    this.showSubtitle = true,
+  });
+
+  final double width;
+  final bool showSubtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return SizedBox(
+      width: width,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          PrisvaSkeletonBlock(
+            width: width,
+            height: width * 1.5,
+            borderRadius: tokens.radiusCard,
+          ),
+          SizedBox(height: tokens.gutterSm),
+          PrisvaSkeletonBlock(
+            width: width * 0.78,
+            height: 12,
+            borderRadius: tokens.radiusPill,
+          ),
+          if (showSubtitle) ...[
+            SizedBox(height: tokens.gutterXs),
+            PrisvaSkeletonBlock(
+              width: width * 0.52,
+              height: 9,
+              borderRadius: tokens.radiusPill,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

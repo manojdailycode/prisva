@@ -40,7 +40,6 @@ const List<SupportedContentLanguage> kSupportedContentLanguages = [
 
 /// Configurable Home discovery sections toggleable in Settings.
 const Map<String, String> kCustomizableHomeSectionLabels = {
-  'up_next': 'Up Next / Continue Watching',
   'for_you': 'For You & Personalized Picks',
   'popular_lang': 'Popular in Your Languages',
   'because_watched': 'Because You Watched',
@@ -48,6 +47,85 @@ const Map<String, String> kCustomizableHomeSectionLabels = {
   'top_rated': 'Top Rated & Acclaimed',
   'hidden_gems': 'Hidden Gems',
   'upcoming': 'Upcoming Releases & Seasons',
+  'new_releases': 'New Releases',
+  'genre_spotlight': 'Genres & Specialty Shelves',
+  'trending': 'Trending',
+};
+
+const Map<String, String> kHomePresetLabels = {
+  'balanced': 'Balanced',
+  'movie_night': 'Movie Night',
+  'binge_series': 'Binge Series',
+  'anime_fan': 'Anime Fan',
+  'my_language': 'My Language First',
+  'minimal': 'Minimal',
+};
+
+const Set<String> _homeSectionGroups = {
+  'for_you',
+  'popular_lang',
+  'because_watched',
+  'simulcasts',
+  'top_rated',
+  'hidden_gems',
+  'upcoming',
+  'new_releases',
+  'genre_spotlight',
+  'trending',
+};
+
+const Map<String, Set<String>> _homePresetEnabledGroups = {
+  'balanced': {
+    'for_you',
+    'popular_lang',
+    'because_watched',
+    'simulcasts',
+    'top_rated',
+    'hidden_gems',
+    'upcoming',
+    'new_releases',
+    'genre_spotlight',
+    'trending',
+  },
+  'movie_night': {
+    'for_you',
+    'popular_lang',
+    'because_watched',
+    'top_rated',
+    'hidden_gems',
+    'upcoming',
+    'new_releases',
+    'genre_spotlight',
+    'trending',
+  },
+  'binge_series': {
+    'for_you',
+    'popular_lang',
+    'because_watched',
+    'simulcasts',
+    'top_rated',
+    'genre_spotlight',
+    'trending',
+  },
+  'anime_fan': {
+    'for_you',
+    'simulcasts',
+    'top_rated',
+    'upcoming',
+    'hidden_gems',
+    'genre_spotlight',
+    'trending',
+  },
+  'my_language': {
+    'for_you',
+    'popular_lang',
+    'because_watched',
+    'upcoming',
+    'new_releases',
+    'genre_spotlight',
+    'trending',
+  },
+  'minimal': {'trending'},
 };
 
 @immutable
@@ -56,15 +134,18 @@ class ContentPreferencesState {
     this.preferredLanguages = const [],
     this.hasCompletedLanguagePrompt = false,
     this.disabledSectionIds = const [],
+    this.homePreset = 'balanced',
   });
 
   final List<String> preferredLanguages;
   final bool hasCompletedLanguagePrompt;
   final List<String> disabledSectionIds;
+  final String homePreset;
 
   bool get isUniversalMode => preferredLanguages.isEmpty;
 
-  bool isSectionEnabled(String id) => !disabledSectionIds.contains(id);
+  bool isSectionEnabled(String id) =>
+      id == 'up_next' || !disabledSectionIds.contains(id);
 
   String formattedLanguagesSummary() {
     if (preferredLanguages.isEmpty) return 'Universal Discovery';
@@ -87,12 +168,14 @@ class ContentPreferencesState {
     List<String>? preferredLanguages,
     bool? hasCompletedLanguagePrompt,
     List<String>? disabledSectionIds,
+    String? homePreset,
   }) {
     return ContentPreferencesState(
       preferredLanguages: preferredLanguages ?? this.preferredLanguages,
       hasCompletedLanguagePrompt:
           hasCompletedLanguagePrompt ?? this.hasCompletedLanguagePrompt,
       disabledSectionIds: disabledSectionIds ?? this.disabledSectionIds,
+      homePreset: homePreset ?? this.homePreset,
     );
   }
 }
@@ -101,6 +184,7 @@ class ContentPreferencesController extends Notifier<ContentPreferencesState> {
   static const _languagesKey = 'prisva_content_languages_v1';
   static const _promptDoneKey = 'prisva_lang_prompt_done_v1';
   static const _disabledSectionsKey = 'prisva_disabled_home_sections_v1';
+  static const _homePresetKey = 'prisva_home_preset_v1';
 
   @override
   ContentPreferencesState build() {
@@ -113,10 +197,14 @@ class ContentPreferencesController extends Notifier<ContentPreferencesState> {
         .toList();
     final disabled =
         prefs.getStringList(_disabledSectionsKey) ?? const <String>[];
+    final storedPreset = prefs.getString(_homePresetKey) ?? 'balanced';
     return ContentPreferencesState(
       preferredLanguages: cleanedLangs,
       hasCompletedLanguagePrompt: prefs.getBool(_promptDoneKey) ?? false,
-      disabledSectionIds: disabled,
+      disabledSectionIds: disabled.where((id) => id != 'up_next').toList(),
+      homePreset: kHomePresetLabels.containsKey(storedPreset)
+          ? storedPreset
+          : 'custom',
     );
   }
 
@@ -177,16 +265,54 @@ class ContentPreferencesController extends Notifier<ContentPreferencesState> {
   }
 
   Future<void> setSectionEnabled(String groupKey, bool enabled) async {
+    if (groupKey == 'up_next') return;
+    if (!kCustomizableHomeSectionLabels.containsKey(groupKey)) {
+      throw ArgumentError.value(groupKey, 'groupKey', 'Unknown Home section');
+    }
     final next = List<String>.from(state.disabledSectionIds);
     if (enabled) {
       next.remove(groupKey);
     } else if (!next.contains(groupKey)) {
       next.add(groupKey);
     }
-    state = state.copyWith(disabledSectionIds: next);
-    await ref
-        .read(sharedPreferencesProvider)
-        .setStringList(_disabledSectionsKey, next);
+    state = state.copyWith(disabledSectionIds: next, homePreset: 'custom');
+    final prefs = ref.read(sharedPreferencesProvider);
+    await prefs.setStringList(_disabledSectionsKey, next);
+    await prefs.setString(_homePresetKey, 'custom');
+  }
+
+  Future<void> setHomePreset(String presetId) async {
+    final enabledGroups = _homePresetEnabledGroups[presetId];
+    if (enabledGroups == null) {
+      throw ArgumentError.value(presetId, 'presetId', 'Unknown Home preset');
+    }
+    final disabled = _homeSectionGroups
+        .where((group) => !enabledGroups.contains(group))
+        .toList();
+    state = state.copyWith(disabledSectionIds: disabled, homePreset: presetId);
+    final prefs = ref.read(sharedPreferencesProvider);
+    await prefs.setStringList(_disabledSectionsKey, disabled);
+    await prefs.setString(_homePresetKey, presetId);
+  }
+
+  Future<void> restoreHomeConfiguration({
+    required List<String> disabledSectionIds,
+    required String presetId,
+  }) async {
+    final disabled = disabledSectionIds
+        .where((id) => id != 'up_next')
+        .toSet()
+        .toList();
+    final validPreset = kHomePresetLabels.containsKey(presetId)
+        ? presetId
+        : 'custom';
+    state = state.copyWith(
+      disabledSectionIds: disabled,
+      homePreset: validPreset,
+    );
+    final prefs = ref.read(sharedPreferencesProvider);
+    await prefs.setStringList(_disabledSectionsKey, disabled);
+    await prefs.setString(_homePresetKey, validPreset);
   }
 }
 

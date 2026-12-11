@@ -80,8 +80,42 @@ class LiveCatalogNotifier extends AsyncNotifier<List<MediaItem>> {
   }
 
   Future<void> refreshCatalog() async {
-    state = const AsyncLoading();
-    state = await AsyncValue.guard(build);
+    final previousItems = state.valueOrNull;
+    state = const AsyncLoading<List<MediaItem>>().copyWithPrevious(state);
+    try {
+      final refreshedItems = await build();
+      if (previousItems != null &&
+          previousItems.isNotEmpty &&
+          refreshedItems.isEmpty) {
+        final error = StateError('Catalog refresh returned no titles');
+        PrisvaLogger.error(
+          'LiveCatalog',
+          'Refresh returned no titles; retaining previously loaded titles',
+          error,
+        );
+        state = AsyncError<List<MediaItem>>(
+          error,
+          StackTrace.current,
+        ).copyWithPrevious(AsyncData<List<MediaItem>>(previousItems));
+        return;
+      }
+      state = AsyncData(refreshedItems);
+    } catch (error, stackTrace) {
+      PrisvaLogger.error(
+        'LiveCatalog',
+        'Catalog refresh failed',
+        error,
+        stackTrace,
+      );
+      if (previousItems != null && previousItems.isNotEmpty) {
+        state = AsyncError<List<MediaItem>>(
+          error,
+          stackTrace,
+        ).copyWithPrevious(AsyncData<List<MediaItem>>(previousItems));
+      } else {
+        state = AsyncError<List<MediaItem>>(error, stackTrace);
+      }
+    }
   }
 }
 

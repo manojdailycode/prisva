@@ -52,6 +52,10 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
 
   Timer? _hideHudTimer;
   Timer? _sleepCountdownTimer;
+  Timer? _bufferingDelayTimer;
+  Timer? _bufferingRecoveryTimer;
+  bool _showBufferingIndicator = false;
+  bool _showBufferingRecovery = false;
   bool _hudVisible = true;
   bool _screenLocked = false;
   PlayerPanelType? _openPanel;
@@ -104,6 +108,7 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
 
     _sub = _engine.stateStream.listen((s) {
       if (!mounted) return;
+      final wasBuffering = _state.isBuffering;
       final nearEnd =
           (widget.request.mode == PlayerMode.series ||
               widget.request.mode == PlayerMode.anime) &&
@@ -122,6 +127,9 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
           _showNextEpisodeCard = true;
         }
       });
+      if (s.isBuffering != wasBuffering || s.hasError) {
+        _updateBufferingFeedback(s.isBuffering && !s.hasError);
+      }
       if (s.hasError) {
         _maybeAttemptAutoFailover();
       }
@@ -132,8 +140,33 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
         _liveStreams.where((s) => !s.isMagnet).firstOrNull ??
         (_liveStreams.isNotEmpty ? _liveStreams.first : null);
     _openInitialOrFallback(initialCandidate);
+    if (_state.isBuffering) _updateBufferingFeedback(true);
     _startProgressiveMirrorSync();
     _resetAutoHideTimer();
+  }
+
+  void _updateBufferingFeedback(bool isBuffering) {
+    _bufferingDelayTimer?.cancel();
+    _bufferingRecoveryTimer?.cancel();
+
+    if (!isBuffering) {
+      if (_showBufferingIndicator || _showBufferingRecovery) {
+        setState(() {
+          _showBufferingIndicator = false;
+          _showBufferingRecovery = false;
+        });
+      }
+      return;
+    }
+
+    _showBufferingIndicator = false;
+    _showBufferingRecovery = false;
+    _bufferingDelayTimer = Timer(const Duration(milliseconds: 400), () {
+      if (mounted) setState(() => _showBufferingIndicator = true);
+    });
+    _bufferingRecoveryTimer = Timer(const Duration(seconds: 6), () {
+      if (mounted) setState(() => _showBufferingRecovery = true);
+    });
   }
 
   Future<void> _initDeviceSensors() async {
@@ -419,6 +452,8 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
     WidgetsBinding.instance.removeObserver(this);
     _hideHudTimer?.cancel();
     _sleepCountdownTimer?.cancel();
+    _bufferingDelayTimer?.cancel();
+    _bufferingRecoveryTimer?.cancel();
     _sub?.cancel();
     _progressiveStreamsSub?.cancel();
     _volumeSub?.cancel();

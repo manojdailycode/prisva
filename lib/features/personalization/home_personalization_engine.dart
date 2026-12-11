@@ -311,6 +311,15 @@ class HomePersonalizationEngine {
             return isEnabled('hidden_gems');
           case HomeSectionType.upcoming:
             return isEnabled('upcoming');
+          case HomeSectionType.newReleases:
+            return isEnabled('new_releases');
+          case HomeSectionType.trending:
+            return isEnabled('trending');
+          case HomeSectionType.genreSpotlight:
+          case HomeSectionType.completedSeries:
+          case HomeSectionType.miniSeries:
+          case HomeSectionType.animeMovies:
+            return isEnabled('genre_spotlight');
           default:
             return true;
         }

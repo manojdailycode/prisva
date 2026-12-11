@@ -59,15 +59,13 @@ void main() {
       expect(find.bySemanticsLabel('Switch light or dark theme'), findsNothing);
       expect(find.bySemanticsLabel('Cast or active sources'), findsNothing);
 
-      // Expandable Category Pill opens & collapses cleanly on selection
+      // Category filters stay visible and update Home's selected mode.
       expect(find.text('All'), findsOneWidget);
-      expect(find.text('Movies'), findsNothing);
-      await tester.tap(find.text('All'));
-      await tester.pumpAndSettle();
       expect(find.text('Movies'), findsOneWidget);
       await tester.tap(find.text('Movies'));
       await tester.pumpAndSettle();
-      expect(find.text('Anime'), findsNothing);
+      expect(container.read(homeModeFilterProvider), MediaType.movie);
+      expect(find.text('Anime'), findsOneWidget);
     },
   );
 

@@ -6,14 +6,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:prisva_app/core/security/secure_vault_service.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/theme/theme_controller.dart';
-import 'package:prisva_app/core/widgets/floating_glass_nav_bar.dart';
+import 'package:prisva_app/core/widgets/liquid_dock.dart';
 import 'package:prisva_app/core/widgets/prisva_state_views.dart';
 import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
 import 'package:prisva_app/features/detail/anime_character_seiyuu_screens.dart';
 import 'package:prisva_app/features/detail/media_detail_screen.dart';
 import 'package:prisva_app/features/detail/person_detail_screen.dart';
 import 'package:prisva_app/features/home/browse_catalog_screen.dart';
-import 'package:prisva_app/features/home/home_screen.dart';
 import 'package:prisva_app/features/library/library_screen.dart';
 import 'package:prisva_app/features/notifications/notifications_screen.dart';
 import 'package:prisva_app/features/offline/offline_screen.dart';
@@ -92,12 +91,27 @@ void main() {
           await pumpWithScale(const WelcomeScreen());
           await pumpWithScale(
             Scaffold(
-              extendBody: true,
-              body: const HomeScreen(),
-              bottomNavigationBar: FloatingGlassNavBar(
+              body: const SizedBox.expand(),
+              bottomNavigationBar: LiquidDock(
+                items: kDefaultDockItems,
                 currentIndex: 0,
-                onTabSelected: (_) {},
-                onSearchTap: () {},
+                minimized: false,
+                onRestore: () {},
+                onSelected: (_) {},
+                onSearch: () {},
+              ),
+            ),
+          );
+          await pumpWithScale(
+            Scaffold(
+              body: const SizedBox.expand(),
+              bottomNavigationBar: LiquidDock(
+                items: kDefaultDockItems,
+                currentIndex: 1,
+                minimized: true,
+                onRestore: () {},
+                onSelected: (_) {},
+                onSearch: () {},
               ),
             ),
           );
