@@ -15,6 +15,7 @@ class GlassPillButton extends StatefulWidget {
     this.isPrimary = false,
     this.minHeight = 48.0,
     this.horizontalPadding = 20.0,
+    this.semanticsLabel,
   });
 
   final String label;
@@ -23,6 +24,7 @@ class GlassPillButton extends StatefulWidget {
   final bool isPrimary;
   final double minHeight;
   final double horizontalPadding;
+  final String? semanticsLabel;
 
   @override
   State<GlassPillButton> createState() => _GlassPillButtonState();
@@ -41,46 +43,50 @@ class _GlassPillButtonState extends State<GlassPillButton> {
     final tokens = context.tokens;
     final fg = widget.isPrimary ? tokens.onAccent : tokens.textPrimary;
 
-    return GestureDetector(
-      onTapDown: (_) => setState(() => _pressed = true),
-      onTapUp: (_) => setState(() => _pressed = false),
-      onTapCancel: () => setState(() => _pressed = false),
-      onTap: _handleTap,
-      child: AnimatedScale(
-        scale: _pressed ? 0.95 : 1.0,
-        duration: const Duration(milliseconds: 110),
-        curve: Curves.easeOutCubic,
-        child: GlassContainer(
-          blurSigma: widget.isPrimary ? 0 : 20,
-          fillColor: widget.isPrimary ? tokens.accentPrimary : tokens.glassFill,
-          borderRadius: BorderRadius.circular(tokens.radiusPill),
-          padding: EdgeInsets.symmetric(
-            horizontal: widget.horizontalPadding,
-            vertical: 12,
-          ),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: widget.minHeight - 24),
-            child: MediaQuery(
-              data: MediaQuery.of(context).copyWith(
-                textScaler: PrisvaLayout.clampedChromeTextScaler(context),
-              ),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    if (widget.icon != null) ...[
-                      Icon(widget.icon, size: 20, color: fg),
-                      SizedBox(width: tokens.gutterSm),
+    return Semantics(
+      button: true,
+      label: widget.semanticsLabel ?? widget.label,
+      child: GestureDetector(
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) => setState(() => _pressed = false),
+        onTapCancel: () => setState(() => _pressed = false),
+        onTap: _handleTap,
+        child: AnimatedScale(
+          scale: _pressed ? 0.95 : 1.0,
+          duration: const Duration(milliseconds: 110),
+          curve: Curves.easeOutCubic,
+          child: GlassContainer(
+            blurSigma: widget.isPrimary ? 0 : 20,
+            fillColor: widget.isPrimary ? tokens.accentPrimary : tokens.glassFill,
+            borderRadius: BorderRadius.circular(tokens.radiusPill),
+            padding: EdgeInsets.symmetric(
+              horizontal: widget.horizontalPadding,
+              vertical: 12,
+            ),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: widget.minHeight - 24),
+              child: MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  textScaler: PrisvaLayout.clampedChromeTextScaler(context),
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (widget.icon != null) ...[
+                        Icon(widget.icon, size: 20, color: fg),
+                        SizedBox(width: tokens.gutterSm),
+                      ],
+                      Text(
+                        widget.label,
+                        maxLines: 1,
+                        softWrap: false,
+                        style: tokens.titleCard.copyWith(color: fg),
+                      ),
                     ],
-                    Text(
-                      widget.label,
-                      maxLines: 1,
-                      softWrap: false,
-                      style: tokens.titleCard.copyWith(color: fg),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
