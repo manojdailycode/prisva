@@ -310,6 +310,8 @@ class _PrisvaShellScaffold extends ConsumerWidget {
               minimized: minimized,
               onRestore: () =>
                   ref.read(dockMinimizedProvider.notifier).state = false,
+              onMinimize: () =>
+                  ref.read(dockMinimizedProvider.notifier).state = true,
               onSelected: (index) {
                 ref.read(dockMinimizedProvider.notifier).state = false;
                 navigationShell.goBranch(

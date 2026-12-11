@@ -191,55 +191,6 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
                 ),
               ),
             ),
-            // Floating Top Header: Prisva Brand + Notification Bell + Category Pill
-            Positioned(
-              top: topInset + tokens.gutterMd,
-              left: tokens.gutterLg,
-              right: tokens.gutterLg,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      SizedBox(
-                        width: 34,
-                        height: 34,
-                        child: Image.asset(
-                          'assets/icon/icon_foreground.png',
-                          fit: BoxFit.contain,
-                        ),
-                      ),
-                      SizedBox(width: tokens.gutterSm),
-                      Expanded(
-                        child: Text(
-                          'Prisva',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: tokens.titleSection.copyWith(
-                            color: tokens.textPrimary,
-                          ),
-                        ),
-                      ),
-                      GlassCircleButton(
-                        size: 48,
-                        icon: Icons.notifications_outlined,
-                        semanticLabel: 'Release notifications',
-                        showBadgeDot: widget.hasUnread,
-                        iconColor: tokens.textPrimary,
-                        onTap: () => context.push('/notifications'),
-                      ),
-                      SizedBox(width: tokens.gutterXs),
-                      const ProfileAvatarButton(),
-                    ],
-                  ),
-                  SizedBox(height: tokens.gutterMd),
-                  _HeroCategoryPill(
-                    selected: widget.selectedMode,
-                    onSelected: widget.onSelectCategory,
-                  ),
-                ],
-              ),
-            ),
             // Lower Hero Title, Synopsis & Action Row + Pagination Dots
             if (activeItem != null)
               Positioned(
@@ -490,6 +441,54 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
                   ],
                 ),
               ),
+            Positioned(
+              top: topInset + tokens.gutterMd,
+              left: tokens.gutterLg,
+              right: tokens.gutterLg,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      SizedBox(
+                        width: 34,
+                        height: 34,
+                        child: Image.asset(
+                          'assets/icon/icon_foreground.png',
+                          fit: BoxFit.contain,
+                        ),
+                      ),
+                      SizedBox(width: tokens.gutterSm),
+                      Expanded(
+                        child: Text(
+                          'Prisva',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: tokens.titleSection.copyWith(
+                            color: tokens.textPrimary,
+                          ),
+                        ),
+                      ),
+                      GlassCircleButton(
+                        size: 48,
+                        icon: Icons.notifications_outlined,
+                        semanticLabel: 'Release notifications',
+                        showBadgeDot: widget.hasUnread,
+                        iconColor: tokens.textPrimary,
+                        onTap: () => context.push('/notifications'),
+                      ),
+                      SizedBox(width: tokens.gutterXs),
+                      const ProfileAvatarButton(),
+                    ],
+                  ),
+                  SizedBox(height: tokens.gutterMd),
+                  _HeroCategoryPill(
+                    selected: widget.selectedMode,
+                    onSelected: widget.onSelectCategory,
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ),

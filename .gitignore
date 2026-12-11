@@ -85,5 +85,5 @@ desktop.ini
 android/.gradle/
 android/.kotlin/
 android/local.properties
-
+.archify/
 

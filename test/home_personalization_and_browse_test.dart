@@ -825,11 +825,17 @@ void main() {
       expect(find.text('Play'), findsNothing);
 
       // The visible category row switches modes directly.
+      final homeContainer = ProviderScope.containerOf(
+        tester.element(find.byType(HomeScreen)),
+        listen: false,
+      );
+      expect(homeContainer.read(homeModeFilterProvider), MediaType.all);
       await tester.tap(find.text('All'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Movies'));
       await tester.pumpAndSettle();
 
+      expect(homeContainer.read(homeModeFilterProvider), MediaType.movie);
       expect(find.text('Action'), findsOneWidget);
       expect(find.text('Upcoming'), findsOneWidget);
     },

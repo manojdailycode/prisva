@@ -27,7 +27,7 @@ class PrisvaLayout {
   /// Clamped hero height that adapts to short and tall phone viewports cleanly.
   static double heroHeight(BuildContext context) {
     final height = MediaQuery.sizeOf(context).height;
-    return (height * 0.56).clamp(380.0, 520.0);
+    return (height * 0.5).clamp(380.0, 470.0);
   }
 
   /// Constrains extreme accessibility font scales on fixed pill/tab chrome only.

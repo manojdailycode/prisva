@@ -58,6 +58,7 @@ class LiquidDock extends StatefulWidget {
     required this.onSearch,
     required this.minimized,
     required this.onRestore,
+    required this.onMinimize,
   });
 
   final List<DockItem> items;
@@ -66,6 +67,7 @@ class LiquidDock extends StatefulWidget {
   final VoidCallback onSearch;
   final bool minimized;
   final VoidCallback onRestore;
+  final VoidCallback onMinimize;
 
   @override
   State<LiquidDock> createState() => _LiquidDockState();
@@ -84,6 +86,8 @@ class _LiquidDockState extends State<LiquidDock>
   );
   int _from = 0;
   int _to = 0;
+  double _verticalDragDistance = 0;
+  bool _verticalDragHandled = false;
 
   @override
   void initState() {
@@ -108,6 +112,28 @@ class _LiquidDockState extends State<LiquidDock>
   void dispose() {
     _lens.dispose();
     super.dispose();
+  }
+
+  void _handleVerticalDragUpdate(DragUpdateDetails details) {
+    _verticalDragDistance += details.delta.dy;
+    if (_verticalDragHandled) return;
+
+    final shouldRestore = widget.minimized && _verticalDragDistance <= -28;
+    final shouldMinimize = !widget.minimized && _verticalDragDistance >= 28;
+    if (!shouldRestore && !shouldMinimize) return;
+
+    _verticalDragHandled = true;
+    HapticFeedback.selectionClick();
+    if (shouldRestore) {
+      widget.onRestore();
+    } else {
+      widget.onMinimize();
+    }
+  }
+
+  void _resetVerticalDrag(DragEndDetails _) {
+    _verticalDragDistance = 0;
+    _verticalDragHandled = false;
   }
 
   @override
@@ -135,7 +161,20 @@ class _LiquidDockState extends State<LiquidDock>
                   curve: Curves.easeOutCubic,
                   width: effectiveWidth,
                   height: _pillHeight,
-                  child: _buildPill(tokens, effectiveWidth),
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onVerticalDragStart: (_) {
+                      _verticalDragDistance = 0;
+                      _verticalDragHandled = false;
+                    },
+                    onVerticalDragUpdate: _handleVerticalDragUpdate,
+                    onVerticalDragEnd: _resetVerticalDrag,
+                    onVerticalDragCancel: () {
+                      _verticalDragDistance = 0;
+                      _verticalDragHandled = false;
+                    },
+                    child: _buildPill(tokens, effectiveWidth),
+                  ),
                 ),
                 const SizedBox(width: 10),
                 const Spacer(),
@@ -241,22 +280,47 @@ class _LiquidDockState extends State<LiquidDock>
                       HapticFeedback.selectionClick();
                       widget.onRestore();
                     },
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                    child: Stack(
                       children: [
-                        Icon(
-                          current.selectedIcon,
-                          size: 22,
-                          color: tokens.accentPrimary,
+                        Positioned(
+                          top: 6,
+                          left: 0,
+                          right: 0,
+                          child: Center(
+                            child: Container(
+                              width: 22,
+                              height: 3,
+                              decoration: BoxDecoration(
+                                color: tokens.textSecondary.withValues(
+                                  alpha: 0.68,
+                                ),
+                                borderRadius: BorderRadius.circular(
+                                  tokens.radiusPill,
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          current.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.clip,
-                          style: tokens.badgeMicro.copyWith(
-                            fontSize: 10,
-                            color: tokens.textPrimary,
+                        Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                current.selectedIcon,
+                                size: 22,
+                                color: tokens.accentPrimary,
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                current.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.clip,
+                                style: tokens.badgeMicro.copyWith(
+                                  fontSize: 10,
+                                  color: tokens.textPrimary,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
