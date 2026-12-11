@@ -223,7 +223,69 @@ class _PlayerSidePanelState extends ConsumerState<PlayerSidePanel> {
             );
           }).toList(),
         ),
+        SizedBox(height: tokens.gutterMd),
+        Text('Playback Telemetry', style: tokens.titleCard),
+        SizedBox(height: tokens.gutterXs),
+        Container(
+          width: double.infinity,
+          padding: EdgeInsets.all(tokens.gutterSm),
+          decoration: BoxDecoration(
+            color: tokens.surfaceElevated.withValues(alpha: 0.45),
+            borderRadius: BorderRadius.circular(tokens.radiusSm),
+            border: Border.all(color: tokens.borderHairline),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _telemetryRow(
+                tokens,
+                'Source',
+                widget.localFileUri != null
+                    ? 'Local Device (fd/file)'
+                    : (widget.activeStream?.sourceName ?? 'Direct Stream'),
+              ),
+              _telemetryRow(
+                tokens,
+                'Tracks',
+                '${widget.state.audioTracks.length} Audio · ${widget.state.subtitleTracks.length} Sub',
+              ),
+              _telemetryRow(
+                tokens,
+                'Chapters',
+                '${widget.state.chapters.isNotEmpty ? widget.state.chapters.length : widget.bundle.chapters.length} embedded',
+              ),
+              _telemetryRow(
+                tokens,
+                'Audio Boost',
+                '${widget.state.volumeBoostPercent}% · ${widget.state.rate}x',
+              ),
+            ],
+          ),
+        ),
       ],
+    );
+  }
+
+  Widget _telemetryRow(PrisvaTokens tokens, String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Text(
+            label,
+            style: tokens.metaLabel.copyWith(color: tokens.heroTextSecondary),
+          ),
+          const Spacer(),
+          Flexible(
+            child: Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: tokens.badgeMicro.copyWith(color: tokens.heroTextPrimary),
+            ),
+          ),
+        ],
+      ),
     );
   }
 

@@ -499,7 +499,12 @@ class _SearchHeader extends StatelessWidget {
                           style: tokens.bodyPrimary,
                           decoration: InputDecoration(
                             isDense: true,
+                            filled: false,
+                            fillColor: Colors.transparent,
+                            contentPadding: EdgeInsets.zero,
                             border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
                             hintText: 'Movies, series, anime, files',
                             hintStyle: tokens.bodyPrimary.copyWith(
                               color: tokens.textSecondary,
@@ -801,7 +806,6 @@ class _GenreBentoGrid extends StatelessWidget {
                   PrisvaArtworkSurface(
                     colors: gradients[4],
                     title: 'Local Device Files',
-                    imageUrl: localImg,
                     memCacheWidth: 800,
                     icon: Icons.folder_open_rounded,
                   ),

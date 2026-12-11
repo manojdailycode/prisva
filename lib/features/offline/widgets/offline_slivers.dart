@@ -221,6 +221,13 @@ extension _OfflineSlivers on _OfflineScreenState {
                         color: tokens.textSecondary,
                       ),
                     ),
+                    SizedBox(height: tokens.gutterLg),
+                    GlassPillButton(
+                      label: 'Browse Device Files',
+                      icon: Icons.folder_open_rounded,
+                      isPrimary: true,
+                      onTap: () => _mutate(() => _segmentIndex = 1),
+                    ),
                   ],
                 ),
               ),

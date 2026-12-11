@@ -746,7 +746,7 @@ class SourcesSettingsScreen extends ConsumerWidget {
                   iconTint: tokens.accentPrimary,
                   title: 'Appearance & Color Mood',
                   subtitle:
-                      '${themeState.themeMode.name} · ${themeState.mood.label}',
+                      '${switch (themeState.themeMode) { ThemeMode.light => 'Light Frost', ThemeMode.dark => 'Dark OLED', ThemeMode.system => 'System' }} · ${themeState.mood.label}',
                   onTap: () => context.push('/settings/appearance'),
                 ),
                 Divider(height: 1, indent: 60, color: tokens.borderHairline),

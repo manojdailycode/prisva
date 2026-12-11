@@ -390,25 +390,7 @@ extension _PlayerStageOverlay on _AdaptivePlayerScreenState {
                       _buildCenterCluster(context, skipSec, isSeriesOrAnime),
                     const Spacer(),
                     if (isSeriesOrAnime && _openPanel == null)
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: Padding(
-                          padding: EdgeInsets.only(bottom: tokens.gutterSm),
-                          child: GlassPillButton(
-                            label: mode == PlayerMode.anime
-                                ? 'Skip OP (+85s) ›'
-                                : 'Skip Intro ›',
-                            isPrimary: true,
-                            minHeight: 40,
-                            horizontalPadding: 14,
-                            onTap: () {
-                              _engine.seek(
-                                _state.position + const Duration(seconds: 85),
-                              );
-                            },
-                          ),
-                        ),
-                      ),
+                      _buildSmartSkipPill(mode),
                     _buildBottomBar(context, mode, isSeriesOrAnime, isLocal),
                   ],
                 ),
@@ -524,6 +506,55 @@ extension _PlayerStageOverlay on _AdaptivePlayerScreenState {
               ),
             ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildSmartSkipPill(PlayerMode mode) {
+    final chapters = _state.chapters.isNotEmpty
+        ? _state.chapters
+        : widget.request.bundle.chapters;
+    final pos = _state.position;
+    final skipPattern = RegExp(
+      r'\b(intro|opening|op|outro|ending|ed|credits|recap)\b',
+      caseSensitive: false,
+    );
+
+    String? label;
+    Duration? target;
+    for (var i = 0; i < chapters.length; i++) {
+      final ch = chapters[i];
+      final nextStart = i + 1 < chapters.length
+          ? chapters[i + 1].timestamp
+          : _state.duration;
+      if (pos >= ch.timestamp &&
+          pos < nextStart &&
+          nextStart > ch.timestamp &&
+          skipPattern.hasMatch(ch.title)) {
+        label = 'Skip ${ch.title} ›';
+        target = nextStart;
+        break;
+      }
+    }
+
+    if (target == null) {
+      label = mode == PlayerMode.anime ? 'Skip OP (+85s) ›' : 'Skip Intro ›';
+      target = pos + const Duration(seconds: 85);
+    }
+
+    final seekTo = target;
+    return Align(
+      alignment: Alignment.centerRight,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: context.tokens.gutterSm),
+        child: GlassPillButton(
+          label: label ??
+              (mode == PlayerMode.anime ? 'Skip OP (+85s) ›' : 'Skip Intro ›'),
+          isPrimary: true,
+          minHeight: 40,
+          horizontalPadding: 14,
+          onTap: () => _engine.seek(seekTo),
+        ),
       ),
     );
   }

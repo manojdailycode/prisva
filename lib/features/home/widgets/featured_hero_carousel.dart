@@ -436,16 +436,19 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
                             }
                           },
                         ),
-                        GlassCircleButton(
-                          size: 44,
-                          icon: Icons.play_circle_outline_rounded,
-                          semanticLabel: 'Watch trailer',
-                          iconColor: tokens.textPrimary,
-                          onTap: () => showInAppTrailerSheet(
-                            context,
-                            item: activeItem,
-                            onWatchFull: () =>
-                                context.push('/detail/${activeItem.id}'),
+                        Tooltip(
+                          message: 'Watch Trailer',
+                          child: GlassCircleButton(
+                            size: 44,
+                            icon: Icons.theaters_rounded,
+                            semanticLabel: 'Watch trailer',
+                            iconColor: tokens.textPrimary,
+                            onTap: () => showInAppTrailerSheet(
+                              context,
+                              item: activeItem,
+                              onWatchFull: () =>
+                                  context.push('/detail/${activeItem.id}'),
+                            ),
                           ),
                         ),
                       ],

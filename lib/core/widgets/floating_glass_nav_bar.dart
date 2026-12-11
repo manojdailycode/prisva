@@ -66,9 +66,11 @@ class FloatingGlassNavBar extends StatelessWidget {
                     final selected = currentIndex == index;
                     return Expanded(
                       child: Semantics(
+                        identifier: 'nav_tab_${tab.label.toLowerCase()}',
                         selected: selected,
                         button: true,
                         label: tab.label,
+                        excludeSemantics: true,
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTap: () {
