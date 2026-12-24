@@ -932,27 +932,87 @@ class TmdbMetadataService {
     }
   }
 
-  ({String key, String name})? _extractTrailer(Map<String, dynamic>? videos) {
+  ({String key, String name})? _extractTrailer(Map<String, dynamic>? videos) =>
+      pickBestYouTubeTrailer(videos);
+
+  /// Scores all TMDB YouTube video candidates so full official 16:9 trailers
+  /// beat vertical `#Shorts`, 15s/30s TV spots, and promos listed earlier.
+  static ({String key, String name})? pickBestYouTubeTrailer(
+    Map<String, dynamic>? videos,
+  ) {
     final list = (videos?['results'] as List? ?? const [])
         .whereType<Map<String, dynamic>>();
+
+    ({String key, String name})? best;
+    var bestScore = -9999;
+
     for (final v in list) {
-      if (v['site'] == 'YouTube' &&
-          (v['type'] == 'Trailer' || v['type'] == 'Teaser')) {
-        final safeId = PrisvaSecurityGuard.sanitizeYouTubeId(
-          v['key'] as String?,
+      if (v['site'] != 'YouTube') continue;
+      final type = (v['type'] ?? '').toString();
+      if (type != 'Trailer' && type != 'Teaser' && type != 'Clip') continue;
+
+      final safeId = PrisvaSecurityGuard.sanitizeYouTubeId(v['key'] as String?);
+      if (safeId == null) continue;
+
+      final rawName = (v['name'] ?? 'Official Trailer').toString();
+      final lower = rawName.toLowerCase();
+
+      var score = 0;
+      if (v['official'] == true) score += 100;
+      if (type == 'Trailer') {
+        score += 60;
+      } else if (type == 'Teaser') {
+        score += 20;
+      } else {
+        score -= 20;
+      }
+
+      if (lower.contains('official trailer')) {
+        score += 40;
+      } else if (lower.contains('main trailer') ||
+          lower.contains('final trailer')) {
+        score += 30;
+      } else if (lower.contains('trailer')) {
+        score += 18;
+      } else if (lower.contains('pv')) {
+        score += 14;
+      } else if (lower.contains('teaser')) {
+        score += 8;
+      }
+
+      // Strongly deprioritize vertical #Shorts, 15s/30s TV spots, and promos
+      // so full horizontal widescreen trailers win first.
+      if (lower.contains('#short') ||
+          lower.contains('shorts') ||
+          lower.contains('vertical') ||
+          lower.contains('tv spot') ||
+          lower.contains('promo') ||
+          lower.contains('featurette') ||
+          lower.contains('clip') ||
+          lower.contains('30s') ||
+          lower.contains('15s')) {
+        score -= 45;
+      }
+
+      final size = (v['size'] as num?)?.toInt() ?? 0;
+      if (size >= 1080) {
+        score += 12;
+      } else if (size >= 720) {
+        score += 6;
+      }
+      if ((v['iso_639_1'] ?? '').toString().toLowerCase() == 'en') {
+        score += 4;
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        best = (
+          key: safeId,
+          name: PrisvaSecurityGuard.sanitizeText(rawName, maxLength: 80),
         );
-        if (safeId != null) {
-          return (
-            key: safeId,
-            name: PrisvaSecurityGuard.sanitizeText(
-              (v['name'] ?? 'Official Trailer').toString(),
-              maxLength: 80,
-            ),
-          );
-        }
       }
     }
-    return null;
+    return best;
   }
 
   static int? _extractNumericId(String id) {

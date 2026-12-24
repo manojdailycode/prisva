@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:ui';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,15 +12,16 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:prisva_app/core/security/prisva_security_guard.dart';
 import 'package:prisva_app/core/theme/prisva_motion.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
+import 'package:prisva_app/core/theme/theme_controller.dart';
 import 'package:prisva_app/core/widgets/glass_pill_button.dart';
 import 'package:prisva_app/core/widgets/media_cards.dart';
 import 'package:prisva_app/data/metadata/trailer_resolver_service.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
 import 'package:prisva_app/features/player/video_player_engine.dart';
 
-/// Opens a centered, minimal Liquid Glass Trailer Popup (`I4`) with inside-video
-/// fullscreen & external controls, lazy TMDB/AniList resolution, native `media_kit`
-/// playback, and hardened `youtube-nocookie.com` embed fallback.
+/// Opens a centered floating minimal Liquid Glass Trailer Popup with a blurred
+/// cinema backdrop, floating top-right close/external pills, inside-video
+/// fullscreen & zoom controls, and landscape fullscreen playback.
 Future<void> showInAppTrailerSheet(
   BuildContext context, {
   required MediaItem item,
@@ -32,7 +35,7 @@ Future<void> showInAppTrailerSheet(
     useRootNavigator: true,
     barrierDismissible: true,
     barrierLabel: 'Dismiss trailer',
-    barrierColor: tokens.scrimTop.withValues(alpha: 0.78),
+    barrierColor: const Color(0x99040508),
     transitionDuration: PrisvaMotion.resolveDuration(
       context,
       PrisvaMotion.dockTransition,
@@ -44,44 +47,74 @@ Future<void> showInAppTrailerSheet(
       return FadeTransition(
         opacity: curved,
         child: ScaleTransition(
-          scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
+          scale: Tween<double>(begin: 0.93, end: 1.0).animate(curved),
           child: child,
         ),
       );
     },
-    pageBuilder: (ctx, _, _) => SafeArea(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: tokens.gutterLg,
-              vertical: tokens.gutterLg,
+    pageBuilder: (ctx, _, _) => Consumer(
+      builder: (ctx, ref, _) {
+        final reduceTransparency =
+            MediaQuery.highContrastOf(ctx) ||
+            ref.watch(
+              themeControllerProvider.select((s) => s.reduceTransparency),
+            );
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => Navigator.of(ctx).pop(),
+              child: reduceTransparency
+                  ? const ColoredBox(color: Color(0xCC050609))
+                  : BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                      child: const ColoredBox(color: Color(0xB3050609)),
+                    ),
             ),
-            child: Material(
-              color: tokens.surfaceElevated,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(tokens.radiusHero),
-                side: BorderSide(color: tokens.glassRimTopLeft),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: GestureDetector(
-                onVerticalDragEnd: (details) {
-                  if ((details.primaryVelocity ?? 0) > 380) {
-                    Navigator.of(ctx).pop();
-                  }
+            SafeArea(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final horizMax = (constraints.maxWidth - tokens.gutterMd * 2)
+                      .clamp(220.0, 520.0);
+                  final maxVideoH =
+                      (constraints.maxHeight - tokens.gutterLg * 2 - 54.0)
+                          .clamp(120.0, 400.0);
+                  final boxMaxWidth = math.min(horizMax, maxVideoH * 16 / 9);
+                  return Center(
+                    child: SingleChildScrollView(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: tokens.gutterMd,
+                        vertical: tokens.gutterLg,
+                      ),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: boxMaxWidth),
+                        child: GestureDetector(
+                          onTap: () {},
+                          onVerticalDragEnd: (details) {
+                            if ((details.primaryVelocity ?? 0) > 380) {
+                              Navigator.of(ctx).pop();
+                            }
+                          },
+                          child: Material(
+                            type: MaterialType.transparency,
+                            child: _InAppTrailerSheet(
+                              item: item,
+                              youtubeId: youtubeId,
+                              trailerTitle: trailerTitle,
+                              onWatchFull: onWatchFull,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
                 },
-                child: _InAppTrailerSheet(
-                  item: item,
-                  youtubeId: youtubeId,
-                  trailerTitle: trailerTitle,
-                  onWatchFull: onWatchFull,
-                ),
               ),
             ),
-          ),
-        ),
-      ),
+          ],
+        );
+      },
     ),
   );
 }
@@ -112,6 +145,9 @@ class _InAppTrailerSheetState extends ConsumerState<_InAppTrailerSheet>
   bool _isMuted = false;
   bool _embedFailed = false;
   bool _useLiveEmbed = false;
+  bool _fillZoom = false;
+  bool _nativeHudVisible = true;
+  double _popupZoomScale = 1.0;
   String? _resolvedYoutubeId;
   String? _resolvedTitle;
   Uri? _resolvedStreamUri;
@@ -120,6 +156,9 @@ class _InAppTrailerSheetState extends ConsumerState<_InAppTrailerSheet>
   StreamSubscription<PlayerPlaybackState>? _engineSub;
   PlayerPlaybackState _playbackState = const PlayerPlaybackState();
   WebViewController? _webController;
+  final TransformationController _popupZoomController =
+      TransformationController();
+  Timer? _nativeHudTimer;
 
   @override
   void initState() {
@@ -197,6 +236,7 @@ class _InAppTrailerSheetState extends ConsumerState<_InAppTrailerSheet>
       });
       await engine.open(streamUri);
       await engine.setVolumeBoost(_isMuted ? 0 : 100);
+      _scheduleNativeHudHide();
       return true;
     } catch (_) {
       await _disposeNativeEngine();
@@ -235,8 +275,28 @@ class _InAppTrailerSheetState extends ConsumerState<_InAppTrailerSheet>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _nativeHudTimer?.cancel();
+    _popupZoomController.dispose();
     unawaited(_disposeNativeEngine());
     super.dispose();
+  }
+
+  void _scheduleNativeHudHide() {
+    _nativeHudTimer?.cancel();
+    _nativeHudTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted && _playbackState.isPlaying) {
+        setState(() => _nativeHudVisible = false);
+      }
+    });
+  }
+
+  void _togglePopupZoom() {
+    setState(() {
+      _fillZoom = !_fillZoom;
+      _popupZoomScale = 1.0;
+      _popupZoomController.value = Matrix4.identity();
+    });
+    _scheduleNativeHudHide();
   }
 
   static WebViewController? _createYouTubeWebController({
@@ -429,21 +489,9 @@ class _InAppTrailerSheetState extends ConsumerState<_InAppTrailerSheet>
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final upcoming = widget.item.isUpcoming();
     final safeYtId = _resolvedYoutubeId;
     final hasNative = _nativeEngine != null;
     final hasWebEmbed = !hasNative && _useLiveEmbed && !_embedFailed;
-    final genreSummary = widget.item.genres
-        .where((g) => g.trim().isNotEmpty)
-        .join(' · ');
-    final sourceSummary = hasNative
-        ? 'Native HD Stream'
-        : (safeYtId != null ? 'YouTube Official Stream' : 'YouTube Search');
-    final metaLine = [
-      '${widget.item.year}',
-      if (genreSummary.isNotEmpty) genreSummary,
-      sourceSummary,
-    ].join(' · ');
 
     final durMs = _playbackState.duration.inMilliseconds;
     final posMs = _playbackState.position.inMilliseconds.clamp(
@@ -451,306 +499,348 @@ class _InAppTrailerSheetState extends ConsumerState<_InAppTrailerSheet>
       durMs > 0 ? durMs : 1,
     );
 
-    return Padding(
-      padding: EdgeInsets.all(tokens.gutterLg),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: tokens.accentPrimary.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(tokens.radiusPill),
-                    border: Border.all(
-                      color: tokens.accentPrimary.withValues(alpha: 0.35),
-                    ),
-                  ),
-                  child: Text(
-                    upcoming
-                        ? 'Teaser Trailer · ${widget.item.formattedReleaseBadge()}'
-                        : 'Official Trailer',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: tokens.badgeMicro.copyWith(
-                      color: tokens.accentPrimary,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                const Spacer(),
-                GlassCircleButton(
-                  size: 36,
-                  icon: Icons.close_rounded,
-                  semanticLabel: 'Close trailer',
-                  onTap: () => Navigator.of(context).pop(),
-                ),
-              ],
-            ),
-            SizedBox(height: tokens.gutterSm),
-            AspectRatio(
-              aspectRatio: 16 / 9,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(tokens.radiusCard),
-                child: ColoredBox(
-                  color: Colors.black,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (hasNative)
-                        _nativeEngine!.buildVideoSurface(fit: BoxFit.contain)
-                      else if (hasWebEmbed && _webController != null)
-                        WebViewWidget(controller: _webController!)
-                      else
-                        PrisvaArtworkSurface(
-                          colors: widget.item.accentColors,
-                          title: widget.item.title,
-                          imageUrl:
-                              widget.item.backdropUrl ?? widget.item.posterUrl,
-                          memCacheWidth: 960,
-                          showVignette: true,
-                        ),
-                      if (safeYtId != null || _resolvedStreamUri != null)
-                        Positioned(
-                          top: tokens.gutterXs,
-                          right: tokens.gutterXs,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: _hudDarkFill,
-                              borderRadius: BorderRadius.circular(
-                                tokens.radiusPill,
-                              ),
-                              border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.16),
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                _InlineVideoIconBtn(
-                                  icon: Icons.open_in_new_rounded,
-                                  semanticLabel: 'Watch in YouTube',
-                                  onTap: () => _openInYouTubeApp(safeYtId),
-                                ),
-                                _InlineVideoIconBtn(
-                                  icon: Icons.fullscreen_rounded,
-                                  semanticLabel: 'Fullscreen landscape trailer',
-                                  onTap: _openLandscapeFullscreen,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      if (_resolving ||
-                          (hasNative && _playbackState.isBuffering))
-                        Center(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 10,
-                            ),
-                            decoration: BoxDecoration(
-                              color: _hudDarkFill,
-                              borderRadius: BorderRadius.circular(
-                                tokens.radiusPill,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Text(
-                                  'Loading trailer…',
-                                  style: tokens.badgeMicro.copyWith(
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      if (hasNative)
-                        Positioned(
-                          left: tokens.gutterSm,
-                          right: tokens.gutterSm,
-                          bottom: tokens.gutterXs,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: _hudDarkFill,
-                              borderRadius: BorderRadius.circular(
-                                tokens.radiusCard,
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                GlassCircleButton(
-                                  size: 36,
-                                  icon: _playbackState.isPlaying
-                                      ? Icons.pause_rounded
-                                      : Icons.play_arrow_rounded,
-                                  semanticLabel: _playbackState.isPlaying
-                                      ? 'Pause trailer'
-                                      : 'Play trailer',
-                                  fillColor: Colors.transparent,
-                                  iconColor: Colors.white,
-                                  onTap: _toggleNativePlayPause,
-                                ),
-                                Text(
-                                  _formatDuration(_playbackState.position),
-                                  style: tokens.badgeMicro.copyWith(
-                                    color: Colors.white,
-                                  ),
-                                ),
-                                Expanded(
-                                  child: SliderTheme(
-                                    data: SliderTheme.of(context).copyWith(
-                                      trackHeight: 2.5,
-                                      thumbShape: const RoundSliderThumbShape(
-                                        enabledThumbRadius: 6,
-                                      ),
-                                    ),
-                                    child: Slider(
-                                      value: durMs > 0
-                                          ? (posMs / durMs).clamp(0.0, 1.0)
-                                          : 0.0,
-                                      activeColor: tokens.accentPrimary,
-                                      inactiveColor: Colors.white24,
-                                      onChanged: durMs > 0
-                                          ? (v) => _nativeEngine?.seek(
-                                              Duration(
-                                                milliseconds: (durMs * v)
-                                                    .round(),
-                                              ),
-                                            )
-                                          : null,
-                                    ),
-                                  ),
-                                ),
-                                Text(
-                                  _formatDuration(_playbackState.duration),
-                                  style: tokens.badgeMicro.copyWith(
-                                    color: Colors.white70,
-                                  ),
-                                ),
-                                GlassCircleButton(
-                                  size: 36,
-                                  icon: _isMuted
-                                      ? Icons.volume_off_rounded
-                                      : Icons.volume_up_rounded,
-                                  semanticLabel: _isMuted ? 'Unmute' : 'Mute',
-                                  fillColor: Colors.transparent,
-                                  iconColor: Colors.white,
-                                  onTap: _toggleNativeMute,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      if (!_resolving && !hasNative && !hasWebEmbed)
-                        Center(
-                          child: Container(
-                            padding: EdgeInsets.all(tokens.gutterMd),
-                            margin: EdgeInsets.symmetric(
-                              horizontal: tokens.gutterLg,
-                            ),
-                            decoration: BoxDecoration(
-                              color: _hudDarkFill,
-                              borderRadius: BorderRadius.circular(
-                                tokens.radiusCard,
-                              ),
-                            ),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  _embedFailed && safeYtId != null
-                                      ? 'Studio disabled in-app embed'
-                                      : 'No direct trailer stream available',
-                                  textAlign: TextAlign.center,
-                                  style: tokens.titleCard.copyWith(
-                                    color: Colors.white,
-                                  ),
-                                ),
-                                SizedBox(height: tokens.gutterSm),
-                                GlassPillButton(
-                                  label: safeYtId != null
-                                      ? 'Watch in YouTube'
-                                      : 'Search Trailer on YouTube',
-                                  icon: Icons.open_in_new_rounded,
-                                  isPrimary: true,
-                                  minHeight: 40,
-                                  horizontalPadding: 14,
-                                  onTap: () => _openInYouTubeApp(safeYtId),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            SizedBox(height: tokens.gutterMd),
-            Text(
-              _resolvedTitle ??
-                  widget.trailerTitle ??
-                  '${widget.item.title} · Official Preview',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: tokens.titleSection,
-            ),
-            Text(
-              metaLine,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: tokens.metaLabel.copyWith(color: tokens.textSecondary),
-            ),
-            if (widget.onWatchFull != null) ...[
-              SizedBox(height: tokens.gutterMd),
-              Row(
-                children: [
-                  Expanded(
-                    child: GlassPillButton(
-                      label: upcoming
-                          ? 'Notify Me · ${widget.item.formattedReleaseBadge()}'
-                          : 'Watch Full Title',
-                      icon: upcoming
-                          ? Icons.notifications_active_outlined
-                          : Icons.play_arrow_rounded,
-                      isPrimary: true,
-                      onTap: () {
-                        Navigator.of(context).pop();
-                        widget.onWatchFull?.call();
-                      },
-                    ),
-                  ),
-                ],
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: EdgeInsets.only(bottom: tokens.gutterSm),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              _FloatingPopupCircleBtn(
+                icon: Icons.close_rounded,
+                semanticLabel: 'Close trailer',
+                onTap: () => Navigator.of(context).pop(),
               ),
             ],
-          ],
+          ),
+        ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.55),
+                blurRadius: 32,
+                offset: const Offset(0, 14),
+              ),
+            ],
+          ),
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+              color: Colors.black,
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(17),
+              child: AspectRatio(
+                aspectRatio: 16 / 9,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (hasNative)
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          setState(
+                            () => _nativeHudVisible = !_nativeHudVisible,
+                          );
+                          if (_nativeHudVisible) _scheduleNativeHudHide();
+                        },
+                        onDoubleTap: _togglePopupZoom,
+                        child: InteractiveViewer(
+                          transformationController: _popupZoomController,
+                          minScale: 1.0,
+                          maxScale: 3.0,
+                          panEnabled: _popupZoomScale > 1.04,
+                          onInteractionEnd: (_) {
+                            final s = _popupZoomController.value
+                                .getMaxScaleOnAxis();
+                            if (mounted) {
+                              setState(() => _popupZoomScale = s);
+                            }
+                          },
+                          child: _nativeEngine!.buildVideoSurface(
+                            fit: _fillZoom ? BoxFit.cover : BoxFit.contain,
+                          ),
+                        ),
+                      )
+                    else if (hasWebEmbed && _webController != null)
+                      WebViewWidget(controller: _webController!)
+                    else
+                      PrisvaArtworkSurface(
+                        colors: widget.item.accentColors,
+                        title: widget.item.title,
+                        imageUrl:
+                            widget.item.backdropUrl ?? widget.item.posterUrl,
+                        memCacheWidth: 960,
+                        showVignette: true,
+                      ),
+                    if (hasWebEmbed &&
+                        (safeYtId != null || _resolvedStreamUri != null))
+                      Positioned(
+                        bottom: 50,
+                        right: 10,
+                        child: Semantics(
+                          button: true,
+                          label: 'Fullscreen landscape trailer',
+                          excludeSemantics: true,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              _openLandscapeFullscreen();
+                            },
+                            child: Container(
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: _hudDarkFill,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.24),
+                                ),
+                              ),
+                              child: const Icon(
+                                Icons.open_in_full_rounded,
+                                size: 17,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (_resolving || (hasNative && _playbackState.isBuffering))
+                      Center(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _hudDarkFill,
+                            borderRadius: BorderRadius.circular(
+                              tokens.radiusPill,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Text(
+                                'Loading trailer…',
+                                style: tokens.badgeMicro.copyWith(
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    if (hasNative)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: IgnorePointer(
+                          ignoring: !_nativeHudVisible,
+                          child: AnimatedOpacity(
+                            opacity: _nativeHudVisible ? 1.0 : 0.0,
+                            duration: const Duration(milliseconds: 180),
+                            child: Container(
+                              padding: const EdgeInsets.fromLTRB(6, 18, 6, 4),
+                              decoration: const BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Colors.transparent,
+                                    Color(0xD9000000),
+                                  ],
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  _InlineVideoIconBtn(
+                                    icon: _playbackState.isPlaying
+                                        ? Icons.pause_rounded
+                                        : Icons.play_arrow_rounded,
+                                    semanticLabel: _playbackState.isPlaying
+                                        ? 'Pause trailer'
+                                        : 'Play trailer',
+                                    onTap: () {
+                                      _toggleNativePlayPause();
+                                      _scheduleNativeHudHide();
+                                    },
+                                  ),
+                                  Text(
+                                    _formatDuration(_playbackState.position),
+                                    style: tokens.badgeMicro.copyWith(
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: SliderTheme(
+                                      data: SliderTheme.of(context).copyWith(
+                                        trackHeight: 2.5,
+                                        thumbShape: const RoundSliderThumbShape(
+                                          enabledThumbRadius: 6,
+                                        ),
+                                      ),
+                                      child: Slider(
+                                        value: durMs > 0
+                                            ? (posMs / durMs).clamp(0.0, 1.0)
+                                            : 0.0,
+                                        activeColor: tokens.accentPrimary,
+                                        inactiveColor: Colors.white24,
+                                        onChanged: durMs > 0
+                                            ? (v) {
+                                                _nativeEngine?.seek(
+                                                  Duration(
+                                                    milliseconds: (durMs * v)
+                                                        .round(),
+                                                  ),
+                                                );
+                                                _scheduleNativeHudHide();
+                                              }
+                                            : null,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    _formatDuration(_playbackState.duration),
+                                    style: tokens.badgeMicro.copyWith(
+                                      color: Colors.white70,
+                                    ),
+                                  ),
+                                  _InlineVideoIconBtn(
+                                    icon: _isMuted
+                                        ? Icons.volume_off_rounded
+                                        : Icons.volume_up_rounded,
+                                    semanticLabel: _isMuted ? 'Unmute' : 'Mute',
+                                    onTap: () {
+                                      _toggleNativeMute();
+                                      _scheduleNativeHudHide();
+                                    },
+                                  ),
+                                  _InlineVideoIconBtn(
+                                    icon: _fillZoom
+                                        ? Icons.fit_screen_rounded
+                                        : Icons.zoom_out_map_rounded,
+                                    semanticLabel: 'Toggle video zoom',
+                                    onTap: _togglePopupZoom,
+                                  ),
+                                  _InlineVideoIconBtn(
+                                    icon: Icons.fullscreen_rounded,
+                                    semanticLabel:
+                                        'Fullscreen landscape trailer',
+                                    onTap: _openLandscapeFullscreen,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (!_resolving && !hasNative && !hasWebEmbed)
+                      Center(
+                        child: Container(
+                          padding: EdgeInsets.all(tokens.gutterMd),
+                          margin: EdgeInsets.symmetric(
+                            horizontal: tokens.gutterLg,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _hudDarkFill,
+                            borderRadius: BorderRadius.circular(
+                              tokens.radiusCard,
+                            ),
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                _embedFailed && safeYtId != null
+                                    ? 'Studio disabled in-app embed'
+                                    : 'No direct trailer stream available',
+                                textAlign: TextAlign.center,
+                                style: tokens.titleCard.copyWith(
+                                  color: Colors.white,
+                                ),
+                              ),
+                              SizedBox(height: tokens.gutterSm),
+                              GlassPillButton(
+                                label: safeYtId != null
+                                    ? 'Watch in YouTube'
+                                    : 'Search Trailer on YouTube',
+                                icon: Icons.open_in_new_rounded,
+                                isPrimary: true,
+                                minHeight: 40,
+                                horizontalPadding: 14,
+                                onTap: () => _openInYouTubeApp(safeYtId),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _FloatingPopupCircleBtn extends StatelessWidget {
+  const _FloatingPopupCircleBtn({
+    required this.icon,
+    required this.semanticLabel,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String semanticLabel;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: semanticLabel,
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: SizedBox(
+          width: 44,
+          height: 44,
+          child: Center(
+            child: Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: const Color(0xCC12141A),
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white.withValues(alpha: 0.24)),
+              ),
+              child: Icon(icon, size: 19, color: Colors.white),
+            ),
+          ),
         ),
       ),
     );
@@ -781,8 +871,8 @@ class _InlineVideoIconBtn extends StatelessWidget {
           onTap();
         },
         child: SizedBox(
-          width: 36,
-          height: 36,
+          width: 34,
+          height: 34,
           child: Icon(icon, size: 18, color: Colors.white),
         ),
       ),
@@ -818,6 +908,12 @@ class _FullscreenTrailerScreenState
   PlayerPlaybackState _playbackState = const PlayerPlaybackState();
   WebViewController? _webController;
   bool _embedFailed = false;
+  bool _fillZoom = false;
+  bool _isMuted = false;
+  bool _hudVisible = true;
+  double _zoomScale = 1.0;
+  final TransformationController _zoomController = TransformationController();
+  Timer? _hudTimer;
 
   @override
   void initState() {
@@ -842,6 +938,24 @@ class _FullscreenTrailerScreenState
     }
   }
 
+  void _scheduleHudHide() {
+    _hudTimer?.cancel();
+    _hudTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted && _nativeEngine != null && _playbackState.isPlaying) {
+        setState(() => _hudVisible = false);
+      }
+    });
+  }
+
+  void _toggleZoom() {
+    setState(() {
+      _fillZoom = !_fillZoom;
+      _zoomScale = 1.0;
+      _zoomController.value = Matrix4.identity();
+    });
+    _scheduleHudHide();
+  }
+
   Future<void> _initFullscreenPlayer() async {
     if (widget.streamUri != null) {
       try {
@@ -855,6 +969,7 @@ class _FullscreenTrailerScreenState
           widget.streamUri!,
           initialPosition: widget.initialPosition,
         );
+        _scheduleHudHide();
         if (mounted) setState(() {});
         return;
       } catch (_) {
@@ -878,6 +993,8 @@ class _FullscreenTrailerScreenState
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _hudTimer?.cancel();
+    _zoomController.dispose();
     unawaited(_engineSub?.cancel());
     unawaited(_nativeEngine?.dispose());
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -888,52 +1005,126 @@ class _FullscreenTrailerScreenState
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    final hasNative = _nativeEngine != null;
+    final durMs = _playbackState.duration.inMilliseconds;
+    final posMs = _playbackState.position.inMilliseconds.clamp(
+      0,
+      durMs > 0 ? durMs : 1,
+    );
+
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
         fit: StackFit.expand,
         children: [
-          _nativeEngine != null
-              ? _nativeEngine!.buildVideoSurface(fit: BoxFit.contain)
-              : (_webController != null && !_embedFailed
-                    ? WebViewWidget(controller: _webController!)
-                    : Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              widget.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: tokens.titleSection.copyWith(
-                                color: Colors.white,
-                              ),
-                            ),
-                            SizedBox(height: tokens.gutterMd),
-                            GlassPillButton(
-                              label: 'Watch in YouTube',
-                              icon: Icons.open_in_new_rounded,
-                              isPrimary: true,
-                              onTap: widget.onOpenInYouTube,
-                            ),
-                          ],
-                        ),
-                      )),
-          SafeArea(
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: tokens.gutterMd,
-                  vertical: tokens.gutterXs,
+          if (hasNative)
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                setState(() => _hudVisible = !_hudVisible);
+                if (_hudVisible) _scheduleHudHide();
+              },
+              onDoubleTap: _toggleZoom,
+              child: InteractiveViewer(
+                transformationController: _zoomController,
+                minScale: 1.0,
+                maxScale: 3.0,
+                panEnabled: _zoomScale > 1.04,
+                onInteractionEnd: (_) {
+                  final s = _zoomController.value.getMaxScaleOnAxis();
+                  if (mounted) setState(() => _zoomScale = s);
+                },
+                child: _nativeEngine!.buildVideoSurface(
+                  fit: _fillZoom ? BoxFit.cover : BoxFit.contain,
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Flexible(
-                      child: Container(
+              ),
+            )
+          else if (_webController != null && !_embedFailed)
+            Transform.scale(
+              scale: _fillZoom ? 1.25 : 1.0,
+              alignment: Alignment.center,
+              child: WebViewWidget(controller: _webController!),
+            )
+          else
+            Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    widget.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: tokens.titleSection.copyWith(color: Colors.white),
+                  ),
+                  SizedBox(height: tokens.gutterMd),
+                  GlassPillButton(
+                    label: 'Watch in YouTube',
+                    icon: Icons.open_in_new_rounded,
+                    isPrimary: true,
+                    onTap: widget.onOpenInYouTube,
+                  ),
+                ],
+              ),
+            ),
+          if (!hasNative || _hudVisible)
+            SafeArea(
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: tokens.gutterMd,
+                    vertical: tokens.gutterXs,
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _InAppTrailerSheetState._hudDarkFill,
+                            borderRadius: BorderRadius.circular(
+                              tokens.radiusPill,
+                            ),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.16),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _InlineVideoIconBtn(
+                                icon: Icons.fullscreen_exit_rounded,
+                                semanticLabel: 'Exit fullscreen trailer',
+                                onTap: () => Navigator.of(context).pop(),
+                              ),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: Text(
+                                    widget.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: tokens.badgeMicro.copyWith(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.92,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      SizedBox(width: tokens.gutterSm),
+                      Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
+                          horizontal: 4,
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
@@ -949,33 +1140,39 @@ class _FullscreenTrailerScreenState
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             _InlineVideoIconBtn(
-                              icon: Icons.fullscreen_exit_rounded,
-                              semanticLabel: 'Exit fullscreen trailer',
-                              onTap: () => Navigator.of(context).pop(),
+                              icon: _fillZoom
+                                  ? Icons.fit_screen_rounded
+                                  : Icons.zoom_out_map_rounded,
+                              semanticLabel: 'Toggle video zoom',
+                              onTap: _toggleZoom,
                             ),
-                            const SizedBox(width: 4),
-                            Flexible(
-                              child: Padding(
-                                padding: const EdgeInsets.only(right: 8),
-                                child: Text(
-                                  widget.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: tokens.badgeMicro.copyWith(
-                                    color: Colors.white.withValues(alpha: 0.92),
-                                  ),
-                                ),
-                              ),
+                            _InlineVideoIconBtn(
+                              icon: Icons.open_in_new_rounded,
+                              semanticLabel: 'Watch in YouTube',
+                              onTap: widget.onOpenInYouTube,
                             ),
                           ],
                         ),
                       ),
-                    ),
-                    SizedBox(width: tokens.gutterSm),
-                    Container(
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          if (hasNative)
+            SafeArea(
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: IgnorePointer(
+                  ignoring: !_hudVisible,
+                  child: AnimatedOpacity(
+                    opacity: _hudVisible ? 1.0 : 0.0,
+                    duration: const Duration(milliseconds: 180),
+                    child: Container(
+                      margin: EdgeInsets.all(tokens.gutterMd),
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 2,
+                        horizontal: 10,
+                        vertical: 4,
                       ),
                       decoration: BoxDecoration(
                         color: _InAppTrailerSheetState._hudDarkFill,
@@ -985,31 +1182,97 @@ class _FullscreenTrailerScreenState
                         ),
                       ),
                       child: Row(
-                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (_nativeEngine != null)
-                            _InlineVideoIconBtn(
-                              icon: _playbackState.isPlaying
-                                  ? Icons.pause_rounded
-                                  : Icons.play_arrow_rounded,
-                              semanticLabel: _playbackState.isPlaying
-                                  ? 'Pause trailer'
-                                  : 'Play trailer',
-                              onTap: () => _nativeEngine?.playOrPause(),
-                            ),
                           _InlineVideoIconBtn(
-                            icon: Icons.open_in_new_rounded,
-                            semanticLabel: 'Watch in YouTube',
-                            onTap: widget.onOpenInYouTube,
+                            icon: Icons.replay_10_rounded,
+                            semanticLabel: 'Rewind 10 seconds',
+                            onTap: () {
+                              _nativeEngine?.seek(
+                                _playbackState.position -
+                                    const Duration(seconds: 10),
+                              );
+                              _scheduleHudHide();
+                            },
+                          ),
+                          _InlineVideoIconBtn(
+                            icon: _playbackState.isPlaying
+                                ? Icons.pause_rounded
+                                : Icons.play_arrow_rounded,
+                            semanticLabel: _playbackState.isPlaying
+                                ? 'Pause trailer'
+                                : 'Play trailer',
+                            onTap: () {
+                              _nativeEngine?.playOrPause();
+                              _scheduleHudHide();
+                            },
+                          ),
+                          _InlineVideoIconBtn(
+                            icon: Icons.forward_10_rounded,
+                            semanticLabel: 'Forward 10 seconds',
+                            onTap: () {
+                              _nativeEngine?.seek(
+                                _playbackState.position +
+                                    const Duration(seconds: 10),
+                              );
+                              _scheduleHudHide();
+                            },
+                          ),
+                          Text(
+                            _InAppTrailerSheetState._formatDuration(
+                              _playbackState.position,
+                            ),
+                            style: tokens.badgeMicro.copyWith(
+                              color: Colors.white,
+                            ),
+                          ),
+                          Expanded(
+                            child: Slider(
+                              value: durMs > 0
+                                  ? (posMs / durMs).clamp(0.0, 1.0)
+                                  : 0.0,
+                              activeColor: tokens.accentPrimary,
+                              inactiveColor: Colors.white24,
+                              onChanged: durMs > 0
+                                  ? (v) {
+                                      _nativeEngine?.seek(
+                                        Duration(
+                                          milliseconds: (durMs * v).round(),
+                                        ),
+                                      );
+                                      _scheduleHudHide();
+                                    }
+                                  : null,
+                            ),
+                          ),
+                          Text(
+                            _InAppTrailerSheetState._formatDuration(
+                              _playbackState.duration,
+                            ),
+                            style: tokens.badgeMicro.copyWith(
+                              color: Colors.white70,
+                            ),
+                          ),
+                          _InlineVideoIconBtn(
+                            icon: _isMuted
+                                ? Icons.volume_off_rounded
+                                : Icons.volume_up_rounded,
+                            semanticLabel: _isMuted ? 'Unmute' : 'Mute',
+                            onTap: () async {
+                              final next = !_isMuted;
+                              setState(() => _isMuted = next);
+                              await _nativeEngine?.setVolumeBoost(
+                                next ? 0 : 100,
+                              );
+                              _scheduleHudHide();
+                            },
                           ),
                         ],
                       ),
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );

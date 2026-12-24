@@ -15,6 +15,7 @@ import 'package:prisva_app/core/widgets/media_cards.dart';
 import 'package:prisva_app/core/widgets/prisva_state_views.dart';
 import 'package:prisva_app/core/widgets/prisva_toast.dart';
 import 'package:prisva_app/core/widgets/profile_avatar_button.dart';
+import 'package:prisva_app/data/metadata/trailer_resolver_service.dart';
 import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
 import 'package:prisva_app/features/detail/in_app_trailer_sheet.dart';
@@ -22,6 +23,7 @@ import 'package:prisva_app/features/library/library_controller.dart';
 import 'package:prisva_app/features/notifications/notifications_controller.dart';
 import 'package:prisva_app/features/offline/offline_controller.dart';
 import 'package:prisva_app/features/personalization/content_preferences_controller.dart';
+import 'package:prisva_app/features/player/video_player_engine.dart';
 import 'package:prisva_app/features/sources_settings/sources_account_controller.dart';
 
 /// Multi-slide featured Hero carousel with relocated category switcher,
@@ -52,25 +54,44 @@ class FeaturedHeroCarousel extends ConsumerStatefulWidget {
       _FeaturedHeroCarouselState();
 }
 
-class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
+class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel>
+    with WidgetsBindingObserver {
   static final Map<String, Color> _ambientCache = {};
 
   late PageController _pageController;
   double _viewportFraction = 1.0;
   Timer? _advanceTimer;
+  Timer? _previewDwellTimer;
   int _activeIndex = 0;
   bool _userInteracting = false;
+
+  VideoPlayerEngine? _previewEngine;
+  StreamSubscription<PlayerPlaybackState>? _previewSub;
+  String? _previewItemId;
+  bool _previewReady = false;
+  bool _previewMuted = true;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final style = ref.read(themeControllerProvider).heroStyle;
     _viewportFraction = style == PrisvaHeroStyle.framedCarousel ? 0.91 : 1.0;
     _pageController = PageController(viewportFraction: _viewportFraction);
     _scheduleAutoAdvance();
+    _schedulePreviewDwell();
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _updateAmbientForActive(),
     );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden) {
+      unawaited(_stopInlinePreview());
+    }
   }
 
   @override
@@ -84,7 +105,9 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
       if (_pageController.hasClients && widget.slides.isNotEmpty) {
         _pageController.jumpToPage(_activeIndex);
       }
+      unawaited(_stopInlinePreview());
       _scheduleAutoAdvance();
+      _schedulePreviewDwell();
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => _updateAmbientForActive(),
       );
@@ -152,11 +175,16 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
 
   void _scheduleAutoAdvance({bool afterManualInteraction = false}) {
     _advanceTimer?.cancel();
-    if (widget.slides.length <= 1 || _userInteracting) return;
+    if (widget.slides.length <= 1 || _userInteracting || _previewReady) return;
     _advanceTimer = Timer(
       Duration(seconds: afterManualInteraction ? 10 : 6),
       () {
-        if (!mounted || widget.slides.length <= 1 || _userInteracting) return;
+        if (!mounted ||
+            widget.slides.length <= 1 ||
+            _userInteracting ||
+            _previewReady) {
+          return;
+        }
         if (MediaQuery.disableAnimationsOf(context)) {
           _scheduleAutoAdvance();
           return;
@@ -171,15 +199,104 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
         } else {
           setState(() => _activeIndex = next);
           _scheduleAutoAdvance();
+          _schedulePreviewDwell();
           unawaited(_updateAmbientForActive());
         }
       },
     );
   }
 
+  void _schedulePreviewDwell() {
+    _previewDwellTimer?.cancel();
+    if (widget.slides.isEmpty || _userInteracting) return;
+    final mode = ref.read(themeControllerProvider).heroPreviewMode;
+    if (mode == PrisvaHeroPreviewMode.off) {
+      unawaited(_stopInlinePreview());
+      return;
+    }
+    final activeItem =
+        widget.slides[_activeIndex.clamp(0, widget.slides.length - 1)];
+    if (_previewItemId == activeItem.id && _previewEngine != null) return;
+
+    _previewDwellTimer = Timer(const Duration(seconds: 2), () {
+      if (!mounted) return;
+      unawaited(_startInlinePreview(activeItem));
+    });
+  }
+
+  Future<void> _startInlinePreview(MediaItem item) async {
+    final mode = ref.read(themeControllerProvider).heroPreviewMode;
+    if (mode == PrisvaHeroPreviewMode.off || !mounted || _userInteracting) {
+      return;
+    }
+    try {
+      final result = await ref
+          .read(trailerResolverProvider)
+          .resolveForItem(item, previewOnly: true);
+      final uri = result.previewVideoUri ?? result.muxedStreamUri;
+      if (uri == null || !mounted) return;
+      final current = widget.slides.isNotEmpty
+          ? widget.slides[_activeIndex.clamp(0, widget.slides.length - 1)]
+          : null;
+      if (current == null || current.id != item.id) return;
+
+      await _stopInlinePreview(notify: false);
+      if (!mounted) return;
+
+      final engine = ref.read(videoPlayerEngineFactoryProvider)();
+      _previewEngine = engine;
+      _previewItemId = item.id;
+      _previewSub = engine.stateStream.listen((s) {
+        if (!mounted) return;
+        if (s.isPlaying && !_previewReady) {
+          setState(() => _previewReady = true);
+          _advanceTimer?.cancel();
+        } else if (s.hasError) {
+          unawaited(_stopInlinePreview());
+        }
+      });
+      await engine.open(uri);
+      await engine.setVolumeBoost(_previewMuted ? 0 : 100);
+      if (mounted && !_previewReady) {
+        setState(() => _previewReady = true);
+        _advanceTimer?.cancel();
+      }
+    } catch (_) {
+      await _stopInlinePreview(notify: false);
+    }
+  }
+
+  Future<void> _stopInlinePreview({bool notify = true}) async {
+    _previewDwellTimer?.cancel();
+    await _previewSub?.cancel();
+    _previewSub = null;
+    final engine = _previewEngine;
+    _previewEngine = null;
+    _previewItemId = null;
+    final wasReady = _previewReady;
+    _previewReady = false;
+    if (engine != null) {
+      await engine.dispose();
+    }
+    if (notify && wasReady && mounted) {
+      setState(() {});
+      _scheduleAutoAdvance();
+    }
+  }
+
+  Future<void> _togglePreviewMute() async {
+    final nextMuted = !_previewMuted;
+    setState(() => _previewMuted = nextMuted);
+    await _previewEngine?.setVolumeBoost(nextMuted ? 0 : 100);
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _advanceTimer?.cancel();
+    _previewDwellTimer?.cancel();
+    unawaited(_previewSub?.cancel());
+    unawaited(_previewEngine?.dispose());
     _pageController.dispose();
     super.dispose();
   }
@@ -233,6 +350,8 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
         themeState.navSearchPlacement == PrisvaNavSearchPlacement.topHeader;
     final catBarPos = themeState.categoryBarPosition;
     final isFramed = themeState.heroStyle == PrisvaHeroStyle.framedCarousel;
+    final overlayHeaderOnPhoto =
+        catBarPos != PrisvaCategoryBarPosition.topHeader;
 
     final topBar = Padding(
       padding: EdgeInsets.fromLTRB(
@@ -262,7 +381,9 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: tokens.titleSection.copyWith(
-                    color: tokens.textPrimary,
+                    color: overlayHeaderOnPhoto
+                        ? tokens.heroTextPrimary
+                        : tokens.textPrimary,
                   ),
                 ),
               ),
@@ -271,7 +392,7 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
                   size: 44,
                   icon: Icons.search_rounded,
                   semanticLabel: 'Universal search',
-                  iconColor: tokens.textPrimary,
+                  onDarkMedia: overlayHeaderOnPhoto,
                   onTap: () => context.push('/search'),
                 ),
                 SizedBox(width: tokens.gutterXs),
@@ -281,11 +402,11 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
                 icon: Icons.notifications_outlined,
                 semanticLabel: 'Release notifications',
                 showBadgeDot: widget.hasUnread,
-                iconColor: tokens.textPrimary,
+                onDarkMedia: overlayHeaderOnPhoto,
                 onTap: () => context.push('/notifications'),
               ),
               SizedBox(width: tokens.gutterXs),
-              const ProfileAvatarButton(),
+              ProfileAvatarButton(onDarkMedia: overlayHeaderOnPhoto),
             ],
           ),
           if (catBarPos == PrisvaCategoryBarPosition.topHeader) ...[
@@ -428,7 +549,9 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
                 itemCount: slides.length,
                 onPageChanged: (index) {
                   setState(() => _activeIndex = index);
+                  unawaited(_stopInlinePreview());
                   _scheduleAutoAdvance();
+                  _schedulePreviewDwell();
                   unawaited(_updateAmbientForActive());
                 },
                 itemBuilder: (context, index) {
@@ -465,7 +588,7 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
                 },
               ),
 
-            // Multi-stop cinema scrim keeping middle key-art clean & lower controls high contrast
+            // Multi-stop dark cinema scrim: crisp untouched mid artwork + high-contrast lower overlay even in Light Mode.
             IgnorePointer(
               child: Container(
                 margin: isFramed
@@ -474,35 +597,49 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
                 decoration: BoxDecoration(
                   borderRadius: isFramed
                       ? BorderRadius.circular(tokens.radiusHero)
-                      : BorderRadius.zero,
+                      : (tokens.isDark
+                            ? BorderRadius.zero
+                            : BorderRadius.vertical(
+                                bottom: Radius.circular(tokens.radiusHero),
+                              )),
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
                     stops: overlayTopBar != null
-                        ? const [0.0, 0.28, 0.50, 0.78, 1.0]
-                        : const [0.0, 0.40, 0.72, 0.90, 1.0],
+                        ? const [0.0, 0.16, 0.30, 0.48, 0.68, 0.88, 1.0]
+                        : const [0.0, 0.48, 0.68, 0.88, 1.0],
                     colors: overlayTopBar != null
                         ? [
-                            tokens.canvas.withValues(
-                              alpha: tokens.isDark ? 0.68 : 0.84,
-                            ),
+                            const Color(0x7806080D),
+                            const Color(0x2806080D),
                             Colors.transparent,
                             Colors.transparent,
-                            tokens.canvas.withValues(
-                              alpha: tokens.isDark ? 0.84 : 0.92,
-                            ),
-                            tokens.canvas,
+                            (tokens.isDark
+                                    ? tokens.canvas
+                                    : const Color(0xFF07090F))
+                                .withValues(alpha: 0.64),
+                            (tokens.isDark
+                                    ? tokens.canvas
+                                    : const Color(0xFF05070C))
+                                .withValues(alpha: 0.90),
+                            tokens.isDark
+                                ? tokens.canvas
+                                : const Color(0xEA05070C),
                           ]
                         : [
                             Colors.transparent,
                             Colors.transparent,
-                            tokens.canvas.withValues(
-                              alpha: tokens.isDark ? 0.76 : 0.88,
-                            ),
-                            tokens.canvas.withValues(
-                              alpha: tokens.isDark ? 0.92 : 0.97,
-                            ),
-                            tokens.canvas,
+                            (tokens.isDark
+                                    ? tokens.canvas
+                                    : const Color(0xFF07090F))
+                                .withValues(alpha: 0.64),
+                            (tokens.isDark
+                                    ? tokens.canvas
+                                    : const Color(0xFF05070C))
+                                .withValues(alpha: 0.90),
+                            tokens.isDark
+                                ? tokens.canvas
+                                : const Color(0xEA05070C),
                           ],
                   ),
                 ),
@@ -589,7 +726,13 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
   }) {
     final radius = isFramed
         ? BorderRadius.circular(tokens.radiusHero)
-        : BorderRadius.zero;
+        : (tokens.isDark
+              ? BorderRadius.zero
+              : BorderRadius.vertical(
+                  bottom: Radius.circular(tokens.radiusHero),
+                ));
+    final showPreview =
+        _previewReady && _previewItemId == item.id && _previewEngine != null;
     return Padding(
       padding: isFramed
           ? EdgeInsets.symmetric(horizontal: tokens.gutterSm)
@@ -607,7 +750,14 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
                   )
                 : null,
           ),
-          child: _HeroBackdropSlide(item: item),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              _HeroBackdropSlide(item: item),
+              if (showPreview)
+                _previewEngine!.buildVideoSurface(fit: BoxFit.cover),
+            ],
+          ),
         ),
       ),
     );
@@ -652,6 +802,7 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
                   inLibrary: inLibrary,
                   isReminded: isReminded,
                   notifications: notifications,
+                  onCinemaBackdrop: false,
                 ),
               ],
             ),
@@ -705,7 +856,14 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
     required bool inLibrary,
     required bool isReminded,
     required NotificationsState notifications,
+    bool onCinemaBackdrop = true,
   }) {
+    final fgPrimary = onCinemaBackdrop
+        ? tokens.heroTextPrimary
+        : tokens.textPrimary;
+    final fgSecondary = onCinemaBackdrop
+        ? tokens.heroTextSecondary
+        : tokens.textSecondary;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -714,12 +872,16 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
           children: [
             Flexible(
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                 decoration: BoxDecoration(
-                  color: tokens.accentPrimary.withValues(alpha: 0.2),
+                  color: onCinemaBackdrop
+                      ? Colors.white.withValues(alpha: 0.14)
+                      : tokens.surfaceElevated,
                   borderRadius: BorderRadius.circular(tokens.radiusPill),
                   border: Border.all(
-                    color: tokens.accentPrimary.withValues(alpha: 0.45),
+                    color: onCinemaBackdrop
+                        ? Colors.white.withValues(alpha: 0.28)
+                        : tokens.borderHairline,
                   ),
                 ),
                 child: Text(
@@ -727,7 +889,7 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: tokens.badgeMicro.copyWith(
-                    color: tokens.accentPrimary,
+                    color: fgPrimary,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -763,7 +925,7 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
                         decoration: BoxDecoration(
                           color: active
                               ? tokens.accentPrimary
-                              : tokens.textMuted.withValues(alpha: 0.45),
+                              : fgSecondary.withValues(alpha: 0.48),
                           borderRadius: BorderRadius.circular(3),
                         ),
                       ),
@@ -785,14 +947,14 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
                 activeItem.title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: tokens.displayHero,
+                style: tokens.displayHero.copyWith(color: fgPrimary),
               ),
               SizedBox(height: tokens.gutterXs),
               Text(
                 _heroMetadataLine(activeItem),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: tokens.metaLabel,
+                style: tokens.metaLabel.copyWith(color: fgSecondary),
               ),
               if (activeItem.synopsis.trim().isNotEmpty) ...[
                 const SizedBox(height: 4),
@@ -800,7 +962,7 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
                   activeItem.synopsis,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: tokens.metaLabel.copyWith(color: tokens.textSecondary),
+                  style: tokens.metaLabel.copyWith(color: fgSecondary),
                 ),
               ],
             ],
@@ -850,6 +1012,7 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
               label: 'Trailer',
               icon: Icons.play_circle_outline_rounded,
               semanticsLabel: 'Watch trailer',
+              onDarkMedia: onCinemaBackdrop,
               minHeight: 44,
               horizontalPadding: 14,
               onTap: () => showInAppTrailerSheet(
@@ -864,6 +1027,7 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
                   ? Icons.bookmark_added_rounded
                   : Icons.bookmark_add_outlined,
               semanticLabel: inLibrary ? 'In My List' : 'Add to My List',
+              onDarkMedia: onCinemaBackdrop,
               onTap: () {
                 final lib = ref.read(libraryControllerProvider.notifier);
                 if (inLibrary) {
@@ -878,6 +1042,18 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel> {
                 }
               },
             ),
+            if (_previewReady && _previewItemId == activeItem.id)
+              GlassCircleButton(
+                size: 44,
+                icon: _previewMuted
+                    ? Icons.volume_off_rounded
+                    : Icons.volume_up_rounded,
+                semanticLabel: _previewMuted
+                    ? 'Unmute hero preview'
+                    : 'Mute hero preview',
+                onDarkMedia: onCinemaBackdrop,
+                onTap: _togglePreviewMute,
+              ),
           ],
         ),
       ],

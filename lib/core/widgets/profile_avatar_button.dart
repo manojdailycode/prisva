@@ -84,9 +84,14 @@ Future<void> showPrisvaProfileSheet(BuildContext context) {
 }
 
 class ProfileAvatarButton extends StatelessWidget {
-  const ProfileAvatarButton({super.key, this.size = 44});
+  const ProfileAvatarButton({
+    super.key,
+    this.size = 44,
+    this.onDarkMedia = false,
+  });
 
   final double size;
+  final bool onDarkMedia;
 
   @override
   Widget build(BuildContext context) {
@@ -95,7 +100,8 @@ class ProfileAvatarButton extends StatelessWidget {
       size: size,
       icon: Icons.person_outline_rounded,
       semanticLabel: 'Profile and settings',
-      iconColor: tokens.textPrimary,
+      onDarkMedia: onDarkMedia,
+      iconColor: onDarkMedia ? tokens.heroTextPrimary : tokens.textPrimary,
       onTap: () => showPrisvaProfileSheet(context),
     );
   }

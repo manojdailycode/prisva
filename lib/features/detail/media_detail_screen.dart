@@ -11,6 +11,7 @@ import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/theme/theme_controller.dart';
 import 'package:prisva_app/core/widgets/glass_container.dart';
 import 'package:prisva_app/core/widgets/glass_pill_button.dart';
+import 'package:prisva_app/core/widgets/glass_surface.dart';
 import 'package:prisva_app/core/widgets/media_cards.dart';
 import 'package:prisva_app/core/widgets/prisva_state_views.dart';
 import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
@@ -153,7 +154,7 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
                           size: 44,
                           icon: Icons.arrow_back_ios_new_rounded,
                           semanticLabel: 'Back',
-                          iconColor: tokens.textPrimary,
+                          onDarkMedia: true,
                           onTap: () => context.canPop()
                               ? context.pop()
                               : context.go('/home'),
@@ -164,6 +165,9 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
                             !upcoming)
                           Flexible(
                             child: GlassContainer(
+                              style: GlassStyle.frosted,
+                              keepGlassChrome: true,
+                              onDarkMedia: true,
                               borderRadius: BorderRadius.circular(
                                 tokens.radiusPill,
                               ),
@@ -177,7 +181,7 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: tokens.badgeMicro.copyWith(
-                                  color: tokens.textPrimary,
+                                  color: tokens.heroTextPrimary,
                                 ),
                               ),
                             ),
@@ -186,20 +190,38 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
                           size: 44,
                           icon: Icons.more_horiz_rounded,
                           semanticLabel: 'More options',
-                          iconColor: tokens.textPrimary,
+                          onDarkMedia: true,
                           onTap: () => _showMoreSheet(context, bundle),
                         ),
                       ],
                     ),
                     flexibleSpace: FlexibleSpaceBar(
-                      background: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          if (widget.heroTag != null &&
-                              !MediaQuery.disableAnimationsOf(context))
-                            Hero(
-                              tag: widget.heroTag!,
-                              child: PrisvaArtworkSurface(
+                      background: ClipRRect(
+                        borderRadius: tokens.isDark
+                            ? BorderRadius.zero
+                            : BorderRadius.vertical(
+                                bottom: Radius.circular(tokens.radiusHero),
+                              ),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (widget.heroTag != null &&
+                                !MediaQuery.disableAnimationsOf(context))
+                              Hero(
+                                tag: widget.heroTag!,
+                                child: PrisvaArtworkSurface(
+                                  colors: item.accentColors,
+                                  title: item.title,
+                                  imageUrl: item.backdropUrl ?? item.posterUrl,
+                                  memCacheWidth: 1280,
+                                  showVignette: false,
+                                  icon: isAnime
+                                      ? Icons.auto_awesome_outlined
+                                      : Icons.movie_filter_outlined,
+                                ),
+                              )
+                            else
+                              PrisvaArtworkSurface(
                                 colors: item.accentColors,
                                 title: item.title,
                                 imageUrl: item.backdropUrl ?? item.posterUrl,
@@ -209,102 +231,107 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
                                     ? Icons.auto_awesome_outlined
                                     : Icons.movie_filter_outlined,
                               ),
-                            )
-                          else
-                            PrisvaArtworkSurface(
-                              colors: item.accentColors,
-                              title: item.title,
-                              imageUrl: item.backdropUrl ?? item.posterUrl,
-                              memCacheWidth: 1280,
-                              showVignette: false,
-                              icon: isAnime
-                                  ? Icons.auto_awesome_outlined
-                                  : Icons.movie_filter_outlined,
-                            ),
-                          if (ambientGlow)
+                            if (ambientGlow)
+                              DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: RadialGradient(
+                                    center: const Alignment(0, -0.2),
+                                    radius: 1.0,
+                                    colors: [
+                                      tokens.accentPrimary.withValues(
+                                        alpha: 0.14,
+                                      ),
+                                      Colors.transparent,
+                                    ],
+                                  ),
+                                ),
+                              ),
                             DecoratedBox(
                               decoration: BoxDecoration(
-                                gradient: RadialGradient(
-                                  center: const Alignment(0, -0.2),
-                                  radius: 1.0,
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  stops: const [
+                                    0.0,
+                                    0.18,
+                                    0.32,
+                                    0.52,
+                                    0.74,
+                                    0.92,
+                                    1.0,
+                                  ],
                                   colors: [
-                                    tokens.accentPrimary.withValues(
-                                      alpha: 0.14,
-                                    ),
+                                    const Color(0x7806080D),
+                                    const Color(0x2806080D),
                                     Colors.transparent,
+                                    Colors.transparent,
+                                    (tokens.isDark
+                                            ? tokens.canvas
+                                            : const Color(0xFF07090F))
+                                        .withValues(alpha: 0.68),
+                                    (tokens.isDark
+                                            ? tokens.canvas
+                                            : const Color(0xFF05070C))
+                                        .withValues(alpha: 0.92),
+                                    tokens.isDark
+                                        ? tokens.canvas
+                                        : const Color(0xF005070C),
                                   ],
                                 ),
                               ),
                             ),
-                          DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                stops: const [0.0, 0.18, 0.62, 0.84, 1.0],
-                                colors: [
-                                  tokens.canvas.withValues(
-                                    alpha: tokens.isDark ? 0.72 : 0.70,
+                            Positioned(
+                              left: tokens.gutterLg,
+                              right: tokens.gutterLg,
+                              bottom: tokens.gutterMd,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (upcoming)
+                                    Container(
+                                      margin: EdgeInsets.only(
+                                        bottom: tokens.gutterXs,
+                                      ),
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: tokens.gutterSm + 2,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: tokens.accentPrimary,
+                                        borderRadius: BorderRadius.circular(
+                                          tokens.radiusPill,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        'COMING ${item.formattedReleaseBadge()}',
+                                        style: tokens.badgeMicro.copyWith(
+                                          color: tokens.onAccent,
+                                        ),
+                                      ),
+                                    ),
+                                  Text(
+                                    item.title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: tokens.displayHero.copyWith(
+                                      color: tokens.heroTextPrimary,
+                                    ),
                                   ),
-                                  Colors.transparent,
-                                  Colors.transparent,
-                                  tokens.canvas.withValues(alpha: 0.86),
-                                  tokens.canvas,
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    _metadataLine(item),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: tokens.metaLabel.copyWith(
+                                      color: tokens.heroTextSecondary,
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
-                          ),
-                          Positioned(
-                            left: tokens.gutterLg,
-                            right: tokens.gutterLg,
-                            bottom: tokens.gutterMd,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (upcoming)
-                                  Container(
-                                    margin: EdgeInsets.only(
-                                      bottom: tokens.gutterXs,
-                                    ),
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: tokens.gutterSm + 2,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: tokens.accentPrimary,
-                                      borderRadius: BorderRadius.circular(
-                                        tokens.radiusPill,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      'COMING ${item.formattedReleaseBadge()}',
-                                      style: tokens.badgeMicro.copyWith(
-                                        color: tokens.onAccent,
-                                      ),
-                                    ),
-                                  ),
-                                Text(
-                                  item.title,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: tokens.displayHero.copyWith(
-                                    color: tokens.textPrimary,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  _metadataLine(item),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: tokens.metaLabel.copyWith(
-                                    color: tokens.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),

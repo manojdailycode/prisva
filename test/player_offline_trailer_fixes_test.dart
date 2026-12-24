@@ -5,8 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/theme/theme_controller.dart';
-import 'package:prisva_app/core/widgets/glass_pill_button.dart';
 import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
+import 'package:prisva_app/data/metadata/tmdb_metadata_service.dart';
 import 'package:prisva_app/data/metadata/trailer_resolver_service.dart';
 import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
@@ -80,7 +80,7 @@ void main() {
   );
 
   testWidgets(
-    'InAppTrailerSheet resolves trailer stream lazily into VideoPlayerEngine in Light Mode and fires onWatchFull',
+    'InAppTrailerSheet renders minimal cinema popup with zoom, seekbar, and floating close controls in Light Mode',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
@@ -93,7 +93,6 @@ void main() {
           source: TrailerPlaybackSource.nativeStream,
         ),
       );
-      var watchFullCalled = false;
       final item = MediaItem(
         id: 'al-21',
         anilistId: 21,
@@ -127,7 +126,6 @@ void main() {
                     ctx,
                     item: item,
                     trailerTitle: 'ONE PIECE · Official PV',
-                    onWatchFull: () => watchFullCalled = true,
                   ),
                   child: const Text('Open'),
                 ),
@@ -145,16 +143,20 @@ void main() {
         Uri.parse('https://example.com/trailer.mp4'),
       );
       expect(find.byType(Slider), findsOneWidget);
-      final pauseBtn = tester.widget<GlassCircleButton>(
-        find.byWidgetPredicate(
-          (w) => w is GlassCircleButton && w.semanticLabel == 'Pause trailer',
-        ),
-      );
-      expect(pauseBtn.iconColor, Colors.white);
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+      expect(find.bySemanticsLabel('Pause trailer'), findsOneWidget);
+      expect(find.bySemanticsLabel('Toggle video zoom'), findsOneWidget);
+      expect(find.bySemanticsLabel('Watch in YouTube'), findsNothing);
+      expect(find.bySemanticsLabel('Close trailer'), findsOneWidget);
+      // Minimal cinema popup omits bulky bottom Watch Full Title button/header chrome.
+      expect(find.text('Watch Full Title'), findsNothing);
 
-      await tester.tap(find.text('Watch Full Title'));
+      await tester.tap(find.bySemanticsLabel('Toggle video zoom'));
       await tester.pumpAndSettle();
-      expect(watchFullCalled, isTrue);
+
+      await tester.tap(find.bySemanticsLabel('Close trailer'));
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('Close trailer'), findsNothing);
     },
   );
 
@@ -686,18 +688,202 @@ void main() {
         find.bySemanticsLabel('Fullscreen landscape trailer'),
         findsOneWidget,
       );
-      expect(find.bySemanticsLabel('Watch in YouTube'), findsOneWidget);
+      expect(find.bySemanticsLabel('Watch in YouTube'), findsNothing);
 
       await tester.tap(find.bySemanticsLabel('Fullscreen landscape trailer'));
       await tester.pumpAndSettle();
 
       expect(find.bySemanticsLabel('Exit fullscreen trailer'), findsOneWidget);
+      expect(find.bySemanticsLabel('Toggle video zoom'), findsOneWidget);
+      expect(find.bySemanticsLabel('Watch in YouTube'), findsOneWidget);
+
+      await tester.tap(find.bySemanticsLabel('Toggle video zoom'));
+      await tester.pumpAndSettle();
 
       await tester.tap(find.bySemanticsLabel('Exit fullscreen trailer'));
       await tester.pumpAndSettle();
 
       expect(find.bySemanticsLabel('Exit fullscreen trailer'), findsNothing);
-      expect(find.text('Official Trailer'), findsOneWidget);
+      expect(find.bySemanticsLabel('Close trailer'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'AdaptivePlayerScreen quick zoom cycles Fit -> Fill -> Stretch cleanly',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      const item = MediaItem(
+        id: 'tmdb-movie-101',
+        title: 'Inception',
+        type: MediaType.movie,
+        year: 2010,
+        rating: 8.8,
+        genres: ['Sci-Fi'],
+        qualityBadge: '4K HDR',
+        accentColors: MediaItem.defaultArtworkColors,
+      );
+
+      tester.view.physicalSize = const Size(852, 393);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            videoPlayerEngineFactoryProvider.overrideWithValue(
+              () => FakeVideoPlayerEngine(initialPlaying: false),
+            ),
+          ],
+          child: MaterialApp(
+            theme: PrisvaTokens.resolve(
+              brightness: Brightness.dark,
+              mood: PrisvaMood.platinum,
+            ).toThemeData(),
+            home: AdaptivePlayerScreen(
+              request: PlayerLaunchRequest(
+                mode: PlayerMode.movie,
+                item: item,
+                title: item.title,
+                bundle: const MediaDetailBundle(
+                  item: item,
+                  streams: [
+                    StreamCandidate(
+                      id: 'm1',
+                      sourceName: 'Main',
+                      label: '1080p',
+                      url: 'https://example.com/movie.m3u8',
+                      quality: '1080p',
+                      format: 'm3u8',
+                      latencyMs: 28,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Aspect: Fit'), findsOneWidget);
+      await tester.tap(find.bySemanticsLabel('Cycle zoom mode'));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Aspect: Fill'), findsAtLeastNWidgets(1));
+
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Aspect: Fill'), findsOneWidget);
+    },
+  );
+
+  test('TmdbMetadataService.pickBestYouTubeTrailer prioritizes official widescreen trailers over index-0 shorts/spots', () {
+    final pick = TmdbMetadataService.pickBestYouTubeTrailer({
+      'results': [
+        {
+          'site': 'YouTube',
+          'type': 'Teaser',
+          'official': true,
+          'name': 'Stronger and better together. #Shorts',
+          'key': 'abcDEF12345',
+          'size': 720,
+          'iso_639_1': 'en',
+        },
+        {
+          'site': 'YouTube',
+          'type': 'Clip',
+          'official': true,
+          'name': 'TV Spot 30s',
+          'key': 'xyzUVW98765',
+          'size': 1080,
+          'iso_639_1': 'en',
+        },
+        {
+          'site': 'YouTube',
+          'type': 'Trailer',
+          'official': true,
+          'name': 'Official Trailer',
+          'key': 'traiLR_9988',
+          'size': 1080,
+          'iso_639_1': 'en',
+        },
+      ],
+    });
+
+    expect(pick, isNotNull);
+    expect(pick!.key, 'traiLR_9988');
+    expect(pick.name, 'Official Trailer');
+  });
+
+  testWidgets(
+    'InAppTrailerSheet handles portrait <-> landscape orientation rotation with zero RenderFlex overflow',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final fakeEngine = FakeVideoPlayerEngine();
+      final fakeResolver = _FakeTrailerResolver(
+        TrailerResolutionResult(
+          youtubeId: 'dQw4w9WgXcQ',
+          title: 'KING · Official Trailer',
+          muxedStreamUri: Uri.parse('https://example.com/king.mp4'),
+          source: TrailerPlaybackSource.nativeStream,
+        ),
+      );
+      const item = MediaItem(
+        id: 'tmdb-movie-888',
+        title: 'King',
+        type: MediaType.movie,
+        year: 2026,
+        rating: 8.2,
+        genres: ['Action'],
+        qualityBadge: '4K HDR',
+        accentColors: MediaItem.defaultArtworkColors,
+      );
+
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            trailerResolverProvider.overrideWithValue(fakeResolver),
+            videoPlayerEngineFactoryProvider.overrideWithValue(
+              () => fakeEngine,
+            ),
+          ],
+          child: MaterialApp(
+            theme: PrisvaTokens.resolve(
+              brightness: Brightness.dark,
+              mood: PrisvaMood.platinum,
+            ).toThemeData(),
+            home: Builder(
+              builder: (ctx) => Scaffold(
+                body: ElevatedButton(
+                  onPressed: () => showInAppTrailerSheet(ctx, item: item),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      // Rotate to compact landscape (triggers constraints like w=496, h=306.5).
+      tester.view.physicalSize = const Size(852, 393);
+      await tester.pumpAndSettle();
+
+      // Rotate back to portrait mid-layout.
+      tester.view.physicalSize = const Size(393, 852);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
     },
   );
 }

@@ -169,18 +169,52 @@ class LiveTrailerResolverService implements TrailerResolverService {
         }
       }
 
-      // Final fallback: search YouTube directly for official trailer.
+      // Final fallback: search YouTube directly for full widescreen official trailer.
       final results = await _client.search
           .search('${item.title} ${item.year} official trailer')
           .timeout(const Duration(seconds: 6));
-      for (final video in results.take(3)) {
+      ({String youtubeId, String title})? fallbackPick;
+      var bestScore = -9999;
+      for (final video in results.take(8)) {
+        if (video.isLive) continue;
         final safeId = PrisvaSecurityGuard.sanitizeYouTubeId(video.id.value);
-        if (safeId != null) {
-          return (
-            youtubeId: safeId,
-            title: PrisvaSecurityGuard.sanitizeText(video.title, maxLength: 80),
-          );
+        if (safeId == null) continue;
+
+        final lower = video.title.toLowerCase();
+        final seconds = video.duration?.inSeconds ?? 0;
+        var score = 0;
+        if (lower.contains('official') && lower.contains('trailer')) {
+          score += 50;
+        } else if (lower.contains('trailer') || lower.contains('pv')) {
+          score += 25;
         }
+        // Full trailers are typically 45s..270s; <42s is almost always a #Short / spot.
+        if (seconds >= 45 && seconds <= 270) {
+          score += 35;
+        } else if (seconds > 0 && seconds < 42) {
+          score -= 55;
+        }
+        if (lower.contains('#short') ||
+            lower.contains('shorts') ||
+            lower.contains('vertical') ||
+            lower.contains('reaction') ||
+            lower.contains('breakdown') ||
+            lower.contains('explained') ||
+            lower.contains('fan made')) {
+          score -= 60;
+        }
+
+        final cleanTitle = PrisvaSecurityGuard.sanitizeText(
+          video.title,
+          maxLength: 80,
+        );
+        if (score > bestScore) {
+          bestScore = score;
+          fallbackPick = (youtubeId: safeId, title: cleanTitle);
+        }
+      }
+      if (fallbackPick != null) {
+        return (youtubeId: fallbackPick.youtubeId, title: fallbackPick.title);
       }
     } catch (e) {
       PrisvaLogger.error('Trailer', 'Trailer lookup error for ${item.id}', e);

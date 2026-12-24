@@ -75,6 +75,17 @@ extension _PlayerHudBars on _AdaptivePlayerScreenState {
         ),
         GlassCircleButton(
           size: 42,
+          icon: _videoZoomScale > 1.02 || _state.aspectMode == 'Fill'
+              ? Icons.fit_screen_rounded
+              : Icons.zoom_out_map_rounded,
+          semanticLabel: 'Cycle zoom mode',
+          iconColor: tokens.heroTextPrimary,
+          fillColor: _playerHudFill,
+          onTap: _cycleZoomOrReset,
+        ),
+        SizedBox(width: tokens.gutterXs),
+        GlassCircleButton(
+          size: 42,
           icon: Icons.lock_outline_rounded,
           semanticLabel: 'Lock controls',
           iconColor: tokens.heroTextPrimary,
@@ -260,7 +271,9 @@ extension _PlayerHudBars on _AdaptivePlayerScreenState {
                 ),
                 _hudPill(
                   context,
-                  label: 'Aspect: ${_state.aspectMode}',
+                  label: _videoZoomScale > 1.02
+                      ? 'Zoom: ${(_videoZoomScale * 100).round()}%'
+                      : 'Aspect: ${_state.aspectMode}',
                   onTap: () => _mutate(
                     () => _openPanel = PlayerPanelType.speedAspectSleep,
                   ),

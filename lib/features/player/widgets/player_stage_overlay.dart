@@ -32,7 +32,15 @@ extension _PlayerStageOverlay on _AdaptivePlayerScreenState {
               },
             )
           else
-            _engine.buildVideoSurface(fit: _mapBoxFit(_state.aspectMode)),
+            ClipRect(
+              child: Transform.scale(
+                scale: _videoZoomScale,
+                alignment: Alignment.center,
+                child: _engine.buildVideoSurface(
+                  fit: _mapBoxFit(_state.aspectMode),
+                ),
+              ),
+            ),
 
           if (_activeEmbedUri != null && _embedError != null)
             Center(
@@ -151,91 +159,147 @@ extension _PlayerStageOverlay on _AdaptivePlayerScreenState {
               ),
             ),
 
-          // Gesture Layer (Tap to toggle HUD, Double-tap skip, Drag Brightness/Vol/Seek)
+          // Gesture Layer (Pinch-to-Zoom + Tap to toggle HUD, Double-tap skip, Drag Brightness/Vol/Seek)
           if (_activeEmbedUri == null)
-            GestureDetector(
+            Listener(
               behavior: HitTestBehavior.translucent,
-              onTap: () {
+              onPointerDown: (e) {
+                _activePointers[e.pointer] = e.position;
+                if (_activePointers.length == 2) {
+                  final pts = _activePointers.values.toList();
+                  _pinchStartDistance = (pts[0] - pts[1]).distance;
+                  _pinchStartScale = _videoZoomScale;
+                }
+              },
+              onPointerMove: (e) {
+                if (!_activePointers.containsKey(e.pointer)) return;
+                _activePointers[e.pointer] = e.position;
+                if (_screenLocked || _activePointers.length != 2) return;
+                final startDist = _pinchStartDistance;
+                if (startDist == null || startDist < 12) return;
+                final pts = _activePointers.values.toList();
+                final curDist = (pts[0] - pts[1]).distance;
+                final raw = (_pinchStartScale * (curDist / startDist)).clamp(
+                  1.0,
+                  2.8,
+                );
+                final snapped = raw < 1.04 ? 1.0 : raw;
                 _mutate(() {
-                  if (_screenLocked) {
-                    _hudVisible = !_hudVisible;
-                  } else if (_openPanel != null) {
-                    _openPanel = null;
-                  } else {
-                    _hudVisible = !_hudVisible;
-                    _resetAutoHideTimer();
+                  _videoZoomScale = snapped;
+                  _gestureFeedback = snapped <= 1.01
+                      ? 'Zoom: Fit'
+                      : 'Zoom ${(snapped * 100).round()}%';
+                });
+              },
+              onPointerUp: (e) {
+                _activePointers.remove(e.pointer);
+                if (_activePointers.length < 2) {
+                  _pinchStartDistance = null;
+                  if (_gestureFeedback != null &&
+                      _gestureFeedback!.startsWith('Zoom')) {
+                    _mutate(() => _gestureFeedback = null);
                   }
-                });
-              },
-              onDoubleTapDown: (details) {
-                if (_screenLocked) return;
-                final width = MediaQuery.sizeOf(context).width;
-                final isLeft = details.localPosition.dx < width * 0.5;
-                final delta = Duration(seconds: isLeft ? -skipSec : skipSec);
-                _engine.seek(_state.position + delta);
-                _mutate(() {
-                  _gestureFeedback = isLeft ? '-${skipSec}s' : '+${skipSec}s';
-                });
-                _resetAutoHideTimer();
-              },
-              onVerticalDragUpdate: (details) {
-                if (_screenLocked) return;
-                final width = MediaQuery.sizeOf(context).width;
-                final delta = -details.delta.dy / 220;
-                if (details.localPosition.dx < width * 0.5) {
-                  final nextB = (_brightnessLevel + delta).clamp(0.02, 1.0);
-                  _mutate(() {
-                    _brightnessLevel = nextB;
-                    _gestureFeedback = 'Brightness ${(nextB * 100).round()}%';
-                  });
-                  unawaited(_device.setAppBrightness(nextB));
-                } else {
-                  final nextV = (_volumeLevel + delta).clamp(0.0, 1.0);
-                  _mutate(() {
-                    _volumeLevel = nextV;
-                    _gestureFeedback = 'Volume ${(nextV * 100).round()}%';
-                  });
-                  unawaited(_device.setVolume(nextV));
                 }
               },
-              onVerticalDragEnd: (_) => _mutate(() => _gestureFeedback = null),
-              onHorizontalDragStart: (_) {
-                if (_screenLocked) return;
-                _horizontalSeekStart = _state.position;
-                _horizontalSeekTarget = _state.position;
-              },
-              onHorizontalDragUpdate: (details) {
-                if (_screenLocked || _horizontalSeekTarget == null) return;
-                final width = MediaQuery.sizeOf(context).width
-                    .clamp(200.0, 4000.0);
-                final deltaMs = ((details.delta.dx / width) * 90000).round();
-                final maxDur = _state.duration > Duration.zero
-                    ? _state.duration
-                    : const Duration(hours: 4);
-                final rawNext =
-                    _horizontalSeekTarget! + Duration(milliseconds: deltaMs);
-                final clamped = rawNext < Duration.zero
-                    ? Duration.zero
-                    : (rawNext > maxDur ? maxDur : rawNext);
-                _horizontalSeekTarget = clamped;
-                final diffSec =
-                    (clamped - (_horizontalSeekStart ?? _state.position))
-                        .inSeconds;
-                final sign = diffSec >= 0 ? '+' : '-';
-                _mutate(() {
-                  _gestureFeedback =
-                      '${_fmtDuration(clamped)} ($sign${diffSec.abs()}s)';
-                });
-              },
-              onHorizontalDragEnd: (_) {
-                final target = _horizontalSeekTarget;
-                _horizontalSeekStart = null;
-                _horizontalSeekTarget = null;
-                if (target != null && !_screenLocked) {
-                  unawaited(_engine.seek(target));
+              onPointerCancel: (e) {
+                _activePointers.remove(e.pointer);
+                if (_activePointers.length < 2) {
+                  _pinchStartDistance = null;
+                  if (_gestureFeedback != null &&
+                      _gestureFeedback!.startsWith('Zoom')) {
+                    _mutate(() => _gestureFeedback = null);
+                  }
                 }
-                _mutate(() => _gestureFeedback = null);
               },
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: () {
+                  _mutate(() {
+                    if (_screenLocked) {
+                      _hudVisible = !_hudVisible;
+                    } else if (_openPanel != null) {
+                      _openPanel = null;
+                    } else {
+                      _hudVisible = !_hudVisible;
+                      _resetAutoHideTimer();
+                    }
+                  });
+                },
+                onDoubleTapDown: (details) {
+                  if (_screenLocked || _activePointers.length >= 2) return;
+                  final width = MediaQuery.sizeOf(context).width;
+                  final isLeft = details.localPosition.dx < width * 0.5;
+                  final delta = Duration(seconds: isLeft ? -skipSec : skipSec);
+                  _engine.seek(_state.position + delta);
+                  _mutate(() {
+                    _gestureFeedback = isLeft ? '-${skipSec}s' : '+${skipSec}s';
+                  });
+                  _resetAutoHideTimer();
+                },
+                onVerticalDragUpdate: (details) {
+                  if (_screenLocked || _activePointers.length >= 2) return;
+                  final width = MediaQuery.sizeOf(context).width;
+                  final delta = -details.delta.dy / 220;
+                  if (details.localPosition.dx < width * 0.5) {
+                    final nextB = (_brightnessLevel + delta).clamp(0.02, 1.0);
+                    _mutate(() {
+                      _brightnessLevel = nextB;
+                      _gestureFeedback = 'Brightness ${(nextB * 100).round()}%';
+                    });
+                    unawaited(_device.setAppBrightness(nextB));
+                  } else {
+                    final nextV = (_volumeLevel + delta).clamp(0.0, 1.0);
+                    _mutate(() {
+                      _volumeLevel = nextV;
+                      _gestureFeedback = 'Volume ${(nextV * 100).round()}%';
+                    });
+                    unawaited(_device.setVolume(nextV));
+                  }
+                },
+                onVerticalDragEnd: (_) =>
+                    _mutate(() => _gestureFeedback = null),
+                onHorizontalDragStart: (_) {
+                  if (_screenLocked || _activePointers.length >= 2) return;
+                  _horizontalSeekStart = _state.position;
+                  _horizontalSeekTarget = _state.position;
+                },
+                onHorizontalDragUpdate: (details) {
+                  if (_screenLocked ||
+                      _activePointers.length >= 2 ||
+                      _horizontalSeekTarget == null) {
+                    return;
+                  }
+                  final width = MediaQuery.sizeOf(context).width
+                      .clamp(200.0, 4000.0);
+                  final deltaMs = ((details.delta.dx / width) * 90000).round();
+                  final maxDur = _state.duration > Duration.zero
+                      ? _state.duration
+                      : const Duration(hours: 4);
+                  final rawNext =
+                      _horizontalSeekTarget! + Duration(milliseconds: deltaMs);
+                  final clamped = rawNext < Duration.zero
+                      ? Duration.zero
+                      : (rawNext > maxDur ? maxDur : rawNext);
+                  _horizontalSeekTarget = clamped;
+                  final diffSec =
+                      (clamped - (_horizontalSeekStart ?? _state.position))
+                          .inSeconds;
+                  final sign = diffSec >= 0 ? '+' : '-';
+                  _mutate(() {
+                    _gestureFeedback =
+                        '${_fmtDuration(clamped)} ($sign${diffSec.abs()}s)';
+                  });
+                },
+                onHorizontalDragEnd: (_) {
+                  final target = _horizontalSeekTarget;
+                  _horizontalSeekStart = null;
+                  _horizontalSeekTarget = null;
+                  if (target != null && !_screenLocked) {
+                    unawaited(_engine.seek(target));
+                  }
+                  _mutate(() => _gestureFeedback = null);
+                },
+              ),
             ),
 
           if (_gestureFeedback != null)

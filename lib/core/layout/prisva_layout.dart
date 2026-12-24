@@ -64,17 +64,22 @@ class PrisvaLayout {
     return 320.0;
   }
 
-  /// Adaptive hero height (`55%-62%` default) supporting compact, standard, and cinema tall modes.
+  /// Adaptive hero height (`55%-62%` default) supporting compact, standard, cinema tall, and banner styles.
   static double heroHeight(
     BuildContext context, {
     PrisvaHeroHeightMode mode = PrisvaHeroHeightMode.standard,
+    PrisvaHeroStyle style = PrisvaHeroStyle.framedCarousel,
   }) {
     final height = MediaQuery.sizeOf(context).height;
-    return switch (mode) {
+    final base = switch (mode) {
       PrisvaHeroHeightMode.compact => (height * 0.43).clamp(320.0, 395.0),
       PrisvaHeroHeightMode.standard => (height * 0.56).clamp(410.0, 520.0),
       PrisvaHeroHeightMode.cinemaTall => (height * 0.62).clamp(450.0, 580.0),
     };
+    if (style == PrisvaHeroStyle.compactBanner) {
+      return (base * 0.78).clamp(300.0, 390.0);
+    }
+    return base;
   }
 
   /// Constrains extreme accessibility font scales on fixed pill/tab chrome only.

@@ -23,6 +23,8 @@ class GlassSurface extends ConsumerWidget {
     this.height,
     this.tint,
     this.fillColor,
+    this.keepGlassChrome = false,
+    this.onDarkMedia = false,
   });
 
   final Widget child;
@@ -34,6 +36,8 @@ class GlassSurface extends ConsumerWidget {
   final double? height;
   final Color? tint;
   final Color? fillColor;
+  final bool keepGlassChrome;
+  final bool onDarkMedia;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -42,29 +46,47 @@ class GlassSurface extends ConsumerWidget {
     final reduceTransparency =
         MediaQuery.highContrastOf(context) ||
         ref.watch(themeControllerProvider.select((s) => s.reduceTransparency));
+    final hasBlurOverride = ref.watch(
+      themeControllerProvider.select((s) => s.glassBlurSigma != null),
+    );
 
     final isOpaquePreset =
         tokens.designStyle == PrisvaDesignStyle.oledCinema ||
-        tokens.designStyle == PrisvaDesignStyle.editorialMinimal ||
-        tokens.designStyle == PrisvaDesignStyle.material3;
+        (!keepGlassChrome &&
+            (tokens.designStyle == PrisvaDesignStyle.editorialMinimal ||
+                tokens.designStyle == PrisvaDesignStyle.material3));
 
     final effectiveStyle = reduceTransparency
         ? GlassStyle.solid
-        : (isOpaquePreset && tokens.glassBlurSigma <= 0.5
+        : (isOpaquePreset && tokens.glassBlurSigma <= 0.5 && blurSigma == null
               ? GlassStyle.solid
               : style);
 
     final baseFill =
         fillColor ??
-        _fill(tokens, effectiveStyle, tint ?? tokens.accentPrimary);
+        _fill(
+          tokens,
+          effectiveStyle,
+          tint ?? tokens.accentPrimary,
+          onDarkMedia: onDarkMedia,
+        );
     final alpha = baseFill.a;
-    final showRim = effectiveStyle != GlassStyle.solid && tokens.hasGlassRim;
+    final showRim =
+        effectiveStyle != GlassStyle.solid &&
+        (tokens.hasGlassRim || keepGlassChrome);
+
+    final topRim = onDarkMedia
+        ? Colors.white.withValues(alpha: 0.54)
+        : (showRim ? tokens.glassRimTopLeft : tokens.borderHairline);
+    final bottomRim = onDarkMedia
+        ? Colors.white.withValues(alpha: 0.14)
+        : (showRim ? tokens.glassRimBottomRight : tokens.borderHairline);
 
     final surface = CustomPaint(
       foregroundPainter: _GlassRimPainter(
         radius: radius,
-        top: showRim ? tokens.glassRimTopLeft : tokens.borderHairline,
-        bottom: showRim ? tokens.glassRimBottomRight : tokens.borderHairline,
+        top: topRim,
+        bottom: bottomRim,
         sheen: showRim,
       ),
       child: Container(
@@ -86,10 +108,17 @@ class GlassSurface extends ConsumerWidget {
       ),
     );
 
+    final activeSigma = tokens.glassBlurSigma > 0.5
+        ? tokens.glassBlurSigma
+        : (!hasBlurOverride &&
+                  keepGlassChrome &&
+                  tokens.designStyle != PrisvaDesignStyle.oledCinema
+              ? 16.0
+              : tokens.glassBlurSigma);
     final defaultStyleSigma = switch (effectiveStyle) {
-      GlassStyle.clear => tokens.glassBlurSigma,
-      GlassStyle.frosted => (tokens.glassBlurSigma * 1.15).clamp(0.0, 24.0),
-      GlassStyle.tinted => (tokens.glassBlurSigma * 0.85).clamp(0.0, 24.0),
+      GlassStyle.clear => activeSigma,
+      GlassStyle.frosted => (activeSigma * 1.15).clamp(0.0, 24.0),
+      GlassStyle.tinted => (activeSigma * 0.85).clamp(0.0, 24.0),
       GlassStyle.solid => 0.0,
     };
     final sigma = effectiveStyle == GlassStyle.solid
@@ -130,9 +159,20 @@ class GlassSurface extends ConsumerWidget {
     );
   }
 
-  static Color _fill(PrisvaTokens tokens, GlassStyle style, Color tint) {
+  static Color _fill(
+    PrisvaTokens tokens,
+    GlassStyle style,
+    Color tint, {
+    bool onDarkMedia = false,
+  }) {
     if (style == GlassStyle.solid) {
-      return tokens.surfaceElevated.withValues(alpha: 0.96);
+      return onDarkMedia
+          ? const Color(0xD912141B)
+          : tokens.surfaceElevated.withValues(alpha: 0.96);
+    }
+    if (onDarkMedia) {
+      return const Color(0xFF0A0D14)
+          .withValues(alpha: (tokens.glassOpacity + 0.12).clamp(0.24, 0.52));
     }
     if (tokens.isDark) {
       return switch (style) {
@@ -147,11 +187,13 @@ class GlassSurface extends ConsumerWidget {
       };
     }
     return switch (style) {
-      GlassStyle.clear => Colors.white.withValues(alpha: tokens.glassOpacity),
-      GlassStyle.frosted => Colors.white.withValues(
-        alpha: (tokens.glassOpacity + 0.18).clamp(0.35, 0.92),
+      GlassStyle.clear => Colors.white.withValues(
+        alpha: tokens.glassOpacity.clamp(0.12, 0.72),
       ),
-      GlassStyle.tinted => tint.withValues(alpha: 0.22),
+      GlassStyle.frosted => Colors.white.withValues(
+        alpha: (tokens.glassOpacity + 0.08).clamp(0.18, 0.78),
+      ),
+      GlassStyle.tinted => tint.withValues(alpha: 0.24),
       GlassStyle.solid => tokens.surfaceElevated,
     };
   }

@@ -145,5 +145,43 @@ void main() {
       expect(item.daysUntilRelease(today), 13);
       expect(item.formattedReleaseBadge(), 'DEC 18');
     });
+
+    test('Custom Canvas and Surface colors apply regardless of Dark/Light brightness and preserve WCAG contrast', () {
+      final customInDark = PrisvaTokens.resolve(
+        brightness: Brightness.dark,
+        mood: PrisvaMood.platinum,
+        customCanvasColor: const Color(0xFFEFF3F8),
+        customSurfaceColor: const Color(0xFFFFFFFF),
+      );
+      expect(customInDark.canvas, const Color(0xFFEFF3F8));
+      expect(customInDark.surface, const Color(0xFFFFFFFF));
+      expect(
+        _contrastRatio(customInDark.textPrimary, customInDark.canvas),
+        greaterThanOrEqualTo(7.0),
+      );
+      expect(
+        _contrastRatio(customInDark.textSecondary, customInDark.surface),
+        greaterThanOrEqualTo(4.5),
+      );
+    });
+
+    test('Custom Canvas and Surface colors apply regardless of Dark/Light brightness and preserve WCAG contrast', () {
+      final customInDark = PrisvaTokens.resolve(
+        brightness: Brightness.dark,
+        mood: PrisvaMood.platinum,
+        customCanvasColor: const Color(0xFFEFF3F8),
+        customSurfaceColor: const Color(0xFFFFFFFF),
+      );
+      expect(customInDark.canvas, const Color(0xFFEFF3F8));
+      expect(customInDark.surface, const Color(0xFFFFFFFF));
+      expect(
+        _contrastRatio(customInDark.textPrimary, customInDark.canvas),
+        greaterThanOrEqualTo(7.0),
+      );
+      expect(
+        _contrastRatio(customInDark.textSecondary, customInDark.surface),
+        greaterThanOrEqualTo(4.5),
+      );
+    });
   });
 }

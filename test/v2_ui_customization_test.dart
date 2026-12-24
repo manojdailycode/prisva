@@ -8,7 +8,9 @@ import 'package:prisva_app/core/theme/theme_controller.dart';
 import 'package:prisva_app/core/widgets/liquid_dock.dart';
 import 'package:prisva_app/core/widgets/media_cards.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
+import 'package:prisva_app/features/home/browse_catalog_screen.dart';
 import 'package:prisva_app/features/home/widgets/featured_hero_carousel.dart';
+import 'package:prisva_app/features/sources_settings/settings_subscreens.dart';
 
 void main() {
   testWidgets(
@@ -233,6 +235,102 @@ void main() {
       expect(find.textContaining('0.0'), findsNothing);
       expect(find.text('1'), findsWidgets);
       expect(find.text('Trailer'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Discover hides header search icon when navSearchPlacement is detachedCircle and shows it in inNavBar/topHeader',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          child: MaterialApp(
+            theme: PrisvaTokens.resolve(
+              brightness: Brightness.dark,
+              mood: PrisvaMood.platinum,
+            ).toThemeData(),
+            home: const BrowseCatalogScreen(
+              category: 'discover',
+              isRootDestination: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Default detachedCircle hides header search to avoid duplicating the bottom orb.
+      expect(find.bySemanticsLabel('Search in category'), findsNothing);
+      expect(find.bySemanticsLabel('Release notifications'), findsOneWidget);
+
+      final ctx = tester.element(find.byType(BrowseCatalogScreen));
+      final container = ProviderScope.containerOf(ctx);
+      await container
+          .read(themeControllerProvider.notifier)
+          .setNavSearchPlacement(PrisvaNavSearchPlacement.inNavBar);
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('Search in category'), findsOneWidget);
+
+      await container
+          .read(themeControllerProvider.notifier)
+          .setNavSearchPlacement(PrisvaNavSearchPlacement.topHeader);
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('Search in category'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'AppearanceScreen Save Theme & Import JSON dialogs close without TextEditingController or Overlay GlobalKey errors',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          child: MaterialApp(
+            theme: PrisvaTokens.resolve(
+              brightness: Brightness.dark,
+              mood: PrisvaMood.platinum,
+            ).toThemeData(),
+            home: const AppearanceScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Save Theme'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(find.text('Save Theme'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save Theme'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Save Theme Preset'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'Cinema Amber');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Cinema Amber'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Import'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Import'));
+      await tester.pumpAndSettle();
+      expect(find.text('Import Theme JSON'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
     },
   );
 }

@@ -501,29 +501,47 @@ class PrisvaTokens extends ThemeExtension<PrisvaTokens> {
     }
 
     if (customCanvasColor != null) {
-      final darkCanvas = customCanvasColor.computeLuminance() < 0.35;
-      if ((isDark && darkCanvas) || (!isDark && !darkCanvas)) {
-        canvas = customCanvasColor;
-        if (contrastRatio(textPrimary, canvas) < 7.0) {
-          textPrimary = bestOnColor(canvas);
+      canvas = customCanvasColor;
+      final canvasIsDark = canvas.computeLuminance() < 0.35;
+      if (contrastRatio(textPrimary, canvas) < 7.0) {
+        textPrimary = bestOnColor(canvas);
+      }
+      if (customSurfaceColor == null) {
+        surface = Color.lerp(
+          canvas,
+          canvasIsDark ? Colors.white : Colors.black,
+          canvasIsDark ? 0.07 : 0.04,
+        )!;
+        surfaceLow = Color.lerp(
+          canvas,
+          canvasIsDark ? Colors.white : Colors.black,
+          0.03,
+        )!;
+        surfaceElevated = Color.lerp(
+          canvas,
+          canvasIsDark ? Colors.white : Colors.black,
+          canvasIsDark ? 0.12 : 0.06,
+        )!;
+        if (contrastRatio(textSecondary, surface) < 4.5) {
+          textSecondary = canvasIsDark
+              ? const Color(0xFFD4D4D8)
+              : const Color(0xFF3F3F46);
         }
       }
     }
 
     if (customSurfaceColor != null) {
-      final darkSurf = customSurfaceColor.computeLuminance() < 0.35;
-      if ((isDark && darkSurf) || (!isDark && !darkSurf)) {
-        surface = customSurfaceColor;
-        surfaceElevated = Color.lerp(
-          customSurfaceColor,
-          isDark ? Colors.white : Colors.black,
-          isDark ? 0.06 : 0.02,
-        )!;
-        if (contrastRatio(textSecondary, surface) < 4.5) {
-          textSecondary = isDark
-              ? const Color(0xFFD4D4D8)
-              : const Color(0xFF3F3F46);
-        }
+      surface = customSurfaceColor;
+      final surfIsDark = surface.computeLuminance() < 0.35;
+      surfaceElevated = Color.lerp(
+        customSurfaceColor,
+        surfIsDark ? Colors.white : Colors.black,
+        surfIsDark ? 0.08 : 0.03,
+      )!;
+      if (contrastRatio(textSecondary, surface) < 4.5) {
+        textSecondary = surfIsDark
+            ? const Color(0xFFD4D4D8)
+            : const Color(0xFF3F3F46);
       }
     }
 

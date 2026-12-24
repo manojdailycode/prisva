@@ -230,30 +230,17 @@ class _UniversalColorStudioSection extends StatelessWidget {
   }
 
   Future<void> _saveThemeDialog(BuildContext context) async {
-    final nameCtrl = TextEditingController(text: 'My Custom Theme');
     final saved = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: tokens.surfaceElevated,
-        title: Text('Save Theme Preset', style: tokens.titleSection),
-        content: TextField(
-          controller: nameCtrl,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'Theme Name'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(nameCtrl.text),
-            child: const Text('Save'),
-          ),
-        ],
+      useRootNavigator: true,
+      builder: (_) => _TextInputPromptDialog(
+        title: 'Save Theme Preset',
+        confirmLabel: 'Save',
+        initialValue: 'My Custom Theme',
+        labelText: 'Theme Name',
+        autofocus: true,
       ),
     );
-    nameCtrl.dispose();
     if (saved != null && saved.trim().isNotEmpty && context.mounted) {
       await controller.saveCurrentThemeAs(saved);
       if (context.mounted) {
@@ -263,32 +250,16 @@ class _UniversalColorStudioSection extends StatelessWidget {
   }
 
   Future<void> _importThemeDialog(BuildContext context) async {
-    final jsonCtrl = TextEditingController();
     final raw = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: tokens.surfaceElevated,
-        title: Text('Import Theme JSON', style: tokens.titleSection),
-        content: TextField(
-          controller: jsonCtrl,
-          maxLines: 4,
-          decoration: const InputDecoration(
-            hintText: '{"name":"Neon","accentArgb":...}',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(jsonCtrl.text),
-            child: const Text('Import'),
-          ),
-        ],
+      useRootNavigator: true,
+      builder: (_) => const _TextInputPromptDialog(
+        title: 'Import Theme JSON',
+        confirmLabel: 'Import',
+        hintText: '{"name":"Neon","accentArgb":...}',
+        maxLines: 4,
       ),
     );
-    jsonCtrl.dispose();
     if (raw != null && raw.trim().isNotEmpty && context.mounted) {
       final ok = await controller.importThemeJson(raw);
       if (context.mounted) {
@@ -481,6 +452,73 @@ class _UniversalColorStudioSection extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TextInputPromptDialog extends StatefulWidget {
+  const _TextInputPromptDialog({
+    required this.title,
+    required this.confirmLabel,
+    this.initialValue = '',
+    this.labelText,
+    this.hintText,
+    this.maxLines = 1,
+    this.autofocus = false,
+  });
+
+  final String title;
+  final String confirmLabel;
+  final String initialValue;
+  final String? labelText;
+  final String? hintText;
+  final int maxLines;
+  final bool autofocus;
+
+  @override
+  State<_TextInputPromptDialog> createState() => _TextInputPromptDialogState();
+}
+
+class _TextInputPromptDialogState extends State<_TextInputPromptDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialValue);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return AlertDialog(
+      backgroundColor: tokens.surfaceElevated,
+      title: Text(widget.title, style: tokens.titleSection),
+      content: TextField(
+        controller: _controller,
+        autofocus: widget.autofocus,
+        maxLines: widget.maxLines,
+        decoration: InputDecoration(
+          labelText: widget.labelText,
+          hintText: widget.hintText,
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: Text(widget.confirmLabel),
         ),
       ],
     );

@@ -19,6 +19,7 @@ import 'package:prisva_app/data/metadata/metadata_credentials_controller.dart';
 import 'package:prisva_app/domain/entities/home_section_config.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
 import 'package:prisva_app/features/home/browse_pagination_controller.dart';
+import 'package:prisva_app/features/notifications/notifications_controller.dart';
 import 'package:prisva_app/features/personalization/content_preferences_controller.dart';
 import 'package:prisva_app/features/personalization/home_personalization_engine.dart';
 
@@ -121,6 +122,12 @@ class _BrowseCatalogScreenState extends ConsumerState<BrowseCatalogScreen> {
     final cardPreset = ref.watch(
       themeControllerProvider.select((s) => s.cardSizePreset),
     );
+    final navSearchPlacement = ref.watch(
+      themeControllerProvider.select((s) => s.navSearchPlacement),
+    );
+    final showHeaderSearch =
+        !widget.isRootDestination ||
+        navSearchPlacement != PrisvaNavSearchPlacement.detachedCircle;
 
     return Scaffold(
       backgroundColor: tokens.canvas,
@@ -192,30 +199,37 @@ class _BrowseCatalogScreenState extends ConsumerState<BrowseCatalogScreen> {
                                 ],
                               ),
                             ),
-                            GlassCircleButton(
-                              size: 44,
-                              icon: _showSearchBar
-                                  ? Icons.close_rounded
-                                  : Icons.search_rounded,
-                              semanticLabel: 'Search in category',
-                              iconColor: tokens.textPrimary,
-                              onTap: () {
-                                setState(
-                                  () => _showSearchBar = !_showSearchBar,
-                                );
-                                if (!_showSearchBar &&
-                                    _searchController.text.isNotEmpty) {
-                                  _searchController.clear();
-                                  notifier.setSearchQuery('');
-                                }
-                              },
-                            ),
+                            if (showHeaderSearch)
+                              GlassCircleButton(
+                                size: 44,
+                                icon: _showSearchBar
+                                    ? Icons.close_rounded
+                                    : Icons.search_rounded,
+                                semanticLabel: 'Search in category',
+                                iconColor: tokens.textPrimary,
+                                onTap: () {
+                                  setState(
+                                    () => _showSearchBar = !_showSearchBar,
+                                  );
+                                  if (!_showSearchBar &&
+                                      _searchController.text.isNotEmpty) {
+                                    _searchController.clear();
+                                    notifier.setSearchQuery('');
+                                  }
+                                },
+                              ),
                             if (widget.isRootDestination) ...[
-                              SizedBox(width: tokens.gutterXs),
+                              if (showHeaderSearch)
+                                SizedBox(width: tokens.gutterXs),
                               GlassCircleButton(
                                 size: 44,
                                 icon: Icons.notifications_outlined,
                                 semanticLabel: 'Release notifications',
+                                showBadgeDot: ref.watch(
+                                  notificationsControllerProvider.select(
+                                    (s) => s.unreadCount > 0,
+                                  ),
+                                ),
                                 iconColor: tokens.textPrimary,
                                 onTap: () => context.push('/notifications'),
                               ),
@@ -224,7 +238,7 @@ class _BrowseCatalogScreenState extends ConsumerState<BrowseCatalogScreen> {
                             ],
                           ],
                         ),
-                        if (_showSearchBar) ...[
+                        if (_showSearchBar && showHeaderSearch) ...[
                           SizedBox(height: tokens.gutterMd),
                           TextField(
                             controller: _searchController,
@@ -286,15 +300,13 @@ class _BrowseCatalogScreenState extends ConsumerState<BrowseCatalogScreen> {
                   ),
                 ),
                 SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    tokens.gutterLg,
-                    0,
-                    tokens.gutterLg,
-                    tokens.gutterSm,
-                  ),
+                  padding: EdgeInsets.only(bottom: tokens.gutterSm),
                   sliver: SliverToBoxAdapter(
                     child: SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: tokens.gutterLg,
+                      ),
                       child: Row(
                         children: [
                           for (final mode in BrowseSortMode.values)
@@ -702,12 +714,28 @@ class _BrowseCatalogScreenState extends ConsumerState<BrowseCatalogScreen> {
       ),
       builder: (ctx) => SafeArea(
         child: Padding(
-          padding: EdgeInsets.all(tokens.gutterLg),
+          padding: EdgeInsets.fromLTRB(
+            tokens.gutterLg,
+            tokens.gutterSm,
+            tokens.gutterLg,
+            tokens.gutterLg,
+          ),
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    margin: EdgeInsets.only(bottom: tokens.gutterMd),
+                    decoration: BoxDecoration(
+                      color: tokens.borderHairline,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
                 Text(title, style: tokens.titleSection),
                 SizedBox(height: tokens.gutterMd),
                 Wrap(

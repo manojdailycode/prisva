@@ -14,6 +14,9 @@ class GlassContainer extends StatelessWidget {
     this.fillColor,
     this.width,
     this.height,
+    this.style = GlassStyle.clear,
+    this.keepGlassChrome = false,
+    this.onDarkMedia = false,
   });
 
   final Widget child;
@@ -23,16 +26,22 @@ class GlassContainer extends StatelessWidget {
   final Color? fillColor;
   final double? width;
   final double? height;
+  final GlassStyle style;
+  final bool keepGlassChrome;
+  final bool onDarkMedia;
 
   @override
   Widget build(BuildContext context) {
     return GlassSurface(
+      style: style,
       borderRadius: borderRadius,
       padding: padding,
       blurSigma: blurSigma <= 0 ? 0.0 : null,
       fillColor: fillColor,
       width: width,
       height: height,
+      keepGlassChrome: keepGlassChrome,
+      onDarkMedia: onDarkMedia,
       child: child,
     );
   }

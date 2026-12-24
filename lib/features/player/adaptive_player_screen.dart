@@ -76,6 +76,10 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
   bool _noStreamFound = false;
   bool _isExiting = false;
   bool _playbackRecorded = false;
+  double _videoZoomScale = 1.0;
+  final Map<int, Offset> _activePointers = <int, Offset>{};
+  double? _pinchStartDistance;
+  double _pinchStartScale = 1.0;
   final Set<String> _failedStreamIds = <String>{};
   int _failoverHops = 0;
   DateTime _streamOpenedAt = DateTime.now();
@@ -639,6 +643,27 @@ class _AdaptivePlayerScreenState extends ConsumerState<AdaptivePlayerScreen>
         ),
       ),
     );
+  }
+
+  Future<void> _cycleZoomOrReset() async {
+    if (_videoZoomScale > 1.02) {
+      _mutate(() {
+        _videoZoomScale = 1.0;
+        _gestureFeedback = 'Zoom: Fit';
+      });
+    } else {
+      const order = ['Fit', 'Fill', 'Stretch'];
+      final current = _state.aspectMode;
+      final next = order[(order.indexOf(current) + 1) % order.length];
+      _engine.setAspectMode(next);
+      _mutate(() => _gestureFeedback = 'Aspect: $next');
+    }
+    _resetAutoHideTimer();
+    Future<void>.delayed(const Duration(milliseconds: 900), () {
+      if (mounted && _gestureFeedback != null) {
+        _mutate(() => _gestureFeedback = null);
+      }
+    });
   }
 
   void _mutate(VoidCallback fn) {

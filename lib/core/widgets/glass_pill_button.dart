@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:prisva_app/core/layout/prisva_layout.dart';
 import 'package:prisva_app/core/theme/prisva_motion.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
-import 'package:prisva_app/core/widgets/glass_container.dart';
+import 'package:prisva_app/core/widgets/glass_surface.dart';
 
 /// Tactile Liquid Glass pill CTA with >= 48dp touch target and 110ms spring press.
 class GlassPillButton extends StatefulWidget {
@@ -17,6 +17,7 @@ class GlassPillButton extends StatefulWidget {
     this.minHeight = 48.0,
     this.horizontalPadding = 20.0,
     this.semanticsLabel,
+    this.onDarkMedia = false,
   });
 
   final String label;
@@ -26,6 +27,7 @@ class GlassPillButton extends StatefulWidget {
   final double minHeight;
   final double horizontalPadding;
   final String? semanticsLabel;
+  final bool onDarkMedia;
 
   @override
   State<GlassPillButton> createState() => _GlassPillButtonState();
@@ -42,7 +44,9 @@ class _GlassPillButtonState extends State<GlassPillButton> {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final fg = widget.isPrimary ? tokens.onAccent : tokens.textPrimary;
+    final fg = widget.isPrimary
+        ? tokens.onAccent
+        : (widget.onDarkMedia ? tokens.heroTextPrimary : tokens.textPrimary);
 
     return Semantics(
       button: true,
@@ -62,11 +66,12 @@ class _GlassPillButtonState extends State<GlassPillButton> {
             PrisvaMotion.tapFeedback,
           ),
           curve: PrisvaMotion.standardCurve,
-          child: GlassContainer(
-            blurSigma: widget.isPrimary ? 0 : 20,
-            fillColor: widget.isPrimary
-                ? tokens.accentPrimary
-                : tokens.glassFill,
+          child: GlassSurface(
+            style: widget.isPrimary ? GlassStyle.solid : GlassStyle.frosted,
+            blurSigma: widget.isPrimary ? 0 : null,
+            keepGlassChrome: !widget.isPrimary,
+            onDarkMedia: !widget.isPrimary && widget.onDarkMedia,
+            fillColor: widget.isPrimary ? tokens.accentPrimary : null,
             borderRadius: BorderRadius.circular(tokens.radiusPill),
             padding: EdgeInsets.symmetric(
               horizontal: widget.horizontalPadding,
@@ -117,6 +122,7 @@ class GlassCircleButton extends StatefulWidget {
     this.showBadgeDot = false,
     this.iconColor,
     this.fillColor,
+    this.onDarkMedia = false,
   });
 
   final IconData icon;
@@ -126,6 +132,7 @@ class GlassCircleButton extends StatefulWidget {
   final bool showBadgeDot;
   final Color? iconColor;
   final Color? fillColor;
+  final bool onDarkMedia;
 
   @override
   State<GlassCircleButton> createState() => _GlassCircleButtonState();
@@ -161,9 +168,14 @@ class _GlassCircleButtonState extends State<GlassCircleButton> {
             width: widget.size < 48 ? 48 : widget.size,
             height: widget.size < 48 ? 48 : widget.size,
             child: Center(
-              child: GlassContainer(
+              child: GlassSurface(
                 width: widget.size,
                 height: widget.size,
+                style: widget.fillColor != null
+                    ? GlassStyle.solid
+                    : GlassStyle.frosted,
+                keepGlassChrome: widget.fillColor == null,
+                onDarkMedia: widget.fillColor == null && widget.onDarkMedia,
                 fillColor: widget.fillColor,
                 borderRadius: BorderRadius.circular(tokens.radiusPill),
                 child: Stack(
@@ -172,7 +184,11 @@ class _GlassCircleButtonState extends State<GlassCircleButton> {
                     Icon(
                       widget.icon,
                       size: 20,
-                      color: widget.iconColor ?? tokens.textPrimary,
+                      color:
+                          widget.iconColor ??
+                          (widget.onDarkMedia
+                              ? tokens.heroTextPrimary
+                              : tokens.textPrimary),
                     ),
                     if (widget.showBadgeDot)
                       Positioned(
@@ -185,7 +201,9 @@ class _GlassCircleButtonState extends State<GlassCircleButton> {
                             color: tokens.accentPrimary,
                             shape: BoxShape.circle,
                             border: Border.all(
-                              color: tokens.canvas,
+                              color: widget.onDarkMedia
+                                  ? tokens.heroTextPrimary
+                                  : tokens.canvas,
                               width: 1.5,
                             ),
                           ),

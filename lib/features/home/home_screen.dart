@@ -158,7 +158,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final continueWidth = PrisvaLayout.continueCardWidth(screenWidth);
     final continueHeight = (continueWidth * 9 / 16) + textHeight;
     final heroHeight = heroSlides.isNotEmpty || isLoadingCatalog
-        ? PrisvaLayout.heroHeight(context, mode: themeState.heroHeightMode)
+        ? PrisvaLayout.heroHeight(
+            context,
+            mode: themeState.heroHeightMode,
+            style: themeState.heroStyle,
+          )
         : (MediaQuery.paddingOf(context).top + 140.0);
     final quickShortcuts = _quickShortcutsForMode(
       selectedMode,

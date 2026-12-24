@@ -231,38 +231,43 @@ class _LiquidDockState extends ConsumerState<LiquidDock>
               final effectiveWidth = isMinimizedPill ? pillWidth : fullWidth;
               return Row(
                 children: [
-                  AnimatedContainer(
-                    duration: noMotion
-                        ? Duration.zero
-                        : const Duration(milliseconds: 280),
-                    curve: Curves.easeOutCubic,
-                    width: effectiveWidth,
-                    height: navStyle == PrisvaBottomNavStyle.floatingDots
-                        ? 58
-                        : _pillHeight,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.translucent,
-                      onVerticalDragStart: (_) {
-                        _verticalDragDistance = 0;
-                        _verticalDragHandled = false;
-                      },
-                      onVerticalDragUpdate: _handleVerticalDragUpdate,
-                      onVerticalDragEnd: _resetVerticalDrag,
-                      onVerticalDragCancel: () {
-                        _verticalDragDistance = 0;
-                        _verticalDragHandled = false;
-                      },
-                      child: _buildFloatingPill(
-                        tokens,
+                  Flexible(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: fullWidth),
+                      child: AnimatedContainer(
+                        duration: noMotion
+                            ? Duration.zero
+                            : const Duration(milliseconds: 280),
+                        curve: Curves.easeOutCubic,
                         width: effectiveWidth,
-                        entries: visibleEntries,
-                        minimized: isMinimizedPill,
-                        dotsStyle:
-                            navStyle == PrisvaBottomNavStyle.floatingDots,
-                        includeSearchTab:
-                            searchPlacement ==
-                            PrisvaNavSearchPlacement.inNavBar,
-                        labelMode: labelMode,
+                        height: navStyle == PrisvaBottomNavStyle.floatingDots
+                            ? 58
+                            : _pillHeight,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          onVerticalDragStart: (_) {
+                            _verticalDragDistance = 0;
+                            _verticalDragHandled = false;
+                          },
+                          onVerticalDragUpdate: _handleVerticalDragUpdate,
+                          onVerticalDragEnd: _resetVerticalDrag,
+                          onVerticalDragCancel: () {
+                            _verticalDragDistance = 0;
+                            _verticalDragHandled = false;
+                          },
+                          child: _buildFloatingPill(
+                            tokens,
+                            width: effectiveWidth,
+                            entries: visibleEntries,
+                            minimized: isMinimizedPill,
+                            dotsStyle:
+                                navStyle == PrisvaBottomNavStyle.floatingDots,
+                            includeSearchTab:
+                                searchPlacement ==
+                                PrisvaNavSearchPlacement.inNavBar,
+                            labelMode: labelMode,
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -290,14 +295,10 @@ class _LiquidDockState extends ConsumerState<LiquidDock>
     required PrisvaNavLabelMode labelMode,
   }) {
     final totalItems = entries.length + (searchInBar ? 1 : 0);
-    return Container(
+    return GlassSurface(
+      style: GlassStyle.frosted,
+      borderRadius: BorderRadius.zero,
       padding: EdgeInsets.fromLTRB(8, 6, 8, bottomInset + 6),
-      decoration: BoxDecoration(
-        color: tokens.surfaceElevated.withValues(
-          alpha: tokens.glassBlurSigma > 0 ? 0.92 : 0.98,
-        ),
-        border: Border(top: BorderSide(color: tokens.borderHairline)),
-      ),
       child: MediaQuery(
         data: MediaQuery.of(
           context,
