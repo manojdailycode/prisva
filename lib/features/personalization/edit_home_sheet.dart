@@ -19,6 +19,7 @@ class HomeEditResult {
 Future<HomeEditResult?> showEditHomeSheet(BuildContext context) {
   return showModalBottomSheet<HomeEditResult>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
     builder: (_) => const _EditHomeSheet(),

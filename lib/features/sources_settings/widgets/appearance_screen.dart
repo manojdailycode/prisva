@@ -1,6 +1,6 @@
 part of '../settings_subscreens.dart';
 
-/// `S3`: iPhone Display & Apple TV+ Liquid Glass Theme Studio.
+/// `S3`: Universal Appearance, Color & Design Studio.
 class AppearanceScreen extends ConsumerWidget {
   const AppearanceScreen({super.key});
 
@@ -14,6 +14,14 @@ class AppearanceScreen extends ConsumerWidget {
         return 'Deep Obsidian Mint';
       case PrisvaMood.crimson:
         return 'Velvet Theater Red';
+      case PrisvaMood.cyan:
+        return 'Electric Neon Aqua';
+      case PrisvaMood.amethyst:
+        return 'Deep Velvet Violet';
+      case PrisvaMood.coral:
+        return 'Warm Sunset Rose';
+      case PrisvaMood.cobalt:
+        return 'Crisp Cinema Blue';
     }
   }
 
@@ -34,142 +42,61 @@ class AppearanceScreen extends ConsumerWidget {
           MediaQuery.paddingOf(context).bottom + tokens.gutterXl + 16,
         ),
         children: [
-          // Live iPhone Streaming Preview Card
-          Container(
-            padding: EdgeInsets.all(tokens.gutterLg),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  tokens.accentPrimary.withValues(alpha: 0.24),
-                  tokens.surfaceElevated,
-                  tokens.surface,
-                ],
+          _LiveStudioPreviewCard(tokens: tokens, themeState: themeState),
+          SizedBox(height: tokens.gutterXl),
+
+          // 1. One-Tap Studio Presets
+          Row(
+            children: [
+              const Expanded(
+                child: _StudioSectionLabel('ONE-TAP STUDIO PRESETS'),
               ),
-              borderRadius: BorderRadius.circular(tokens.radiusHero),
-              border: Border.all(color: tokens.borderHairline),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              TextButton.icon(
+                onPressed: () async {
+                  await controller.applyStudioPreset('signature');
+                  if (context.mounted) {
+                    PrisvaToast.show(context, 'Reset to Prisva Signature');
+                  }
+                },
+                icon: const Icon(Icons.restart_alt_rounded, size: 16),
+                label: const Text('Reset'),
+              ),
+            ],
+          ),
+          SizedBox(height: tokens.gutterXs),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
               children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: tokens.glassFill,
-                        borderRadius: BorderRadius.circular(tokens.radiusPill),
-                        border: Border.all(color: tokens.borderHairline),
-                      ),
-                      child: Text(
-                        'IPHONE LIQUID GLASS',
-                        style: tokens.badgeMicro.copyWith(
-                          color: tokens.accentPrimary,
-                          letterSpacing: 0.6,
-                        ),
-                      ),
-                    ),
-                    const Spacer(),
-                    Text(
-                      themeState.themeMode.name.toUpperCase(),
-                      style: tokens.badgeMicro.copyWith(
-                        color: tokens.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-                SizedBox(height: tokens.gutterMd),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            themeState.mood.label,
-                            style: tokens.titleSection,
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            _moodSubtitle(themeState.mood),
-                            style: tokens.metaLabel.copyWith(
-                              color: tokens.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    GlassPillButton(
-                      label: 'Play',
-                      icon: Icons.play_arrow_rounded,
-                      isPrimary: true,
-                      minHeight: 40,
-                      horizontalPadding: 16,
-                      onTap: () {},
-                    ),
-                  ],
-                ),
-                SizedBox(height: tokens.gutterMd),
-                GlassContainer(
-                  borderRadius: BorderRadius.circular(tokens.radiusPill),
-                  padding: const EdgeInsets.all(4),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: tokens.accentPrimary,
-                          borderRadius: BorderRadius.circular(
-                            tokens.radiusPill,
-                          ),
-                        ),
-                        child: Text(
-                          'Home',
-                          style: tokens.badgeMicro.copyWith(
-                            color: tokens.onAccent,
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: Text(
-                          'Library',
-                          style: tokens.badgeMicro.copyWith(
-                            color: tokens.textSecondary,
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.only(right: 12),
-                        child: Text(
-                          'Offline',
-                          style: tokens.badgeMicro.copyWith(
-                            color: tokens.textSecondary,
-                          ),
-                        ),
-                      ),
-                    ],
+                for (final preset in const [
+                  ('signature', 'Prisva Signature', Icons.auto_awesome_rounded),
+                  (
+                    'dribbble_cinema',
+                    'Dribbble Cinema',
+                    Icons.movie_filter_rounded,
                   ),
-                ),
+                  ('oled_minimal', 'OLED Minimal', Icons.dark_mode_rounded),
+                  ('apple_editorial', 'Editorial', Icons.view_carousel_rounded),
+                ]) ...[
+                  GlassPillButton(
+                    label: preset.$2,
+                    icon: preset.$3,
+                    minHeight: 40,
+                    horizontalPadding: 14,
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      controller.applyStudioPreset(preset.$1);
+                    },
+                  ),
+                  SizedBox(width: tokens.gutterSm),
+                ],
               ],
             ),
           ),
           SizedBox(height: tokens.gutterXl),
-          Text(
-            'DISPLAY MODE',
-            style: tokens.badgeMicro.copyWith(
-              color: tokens.textSecondary,
-              letterSpacing: 0.7,
-            ),
-          ),
+
+          // 2. Display Mode & OLED True Black
+          const _StudioSectionLabel('DISPLAY MODE'),
           SizedBox(height: tokens.gutterSm),
           GlassContainer(
             borderRadius: BorderRadius.circular(tokens.radiusPill),
@@ -212,14 +139,28 @@ class AppearanceScreen extends ConsumerWidget {
               }).toList(),
             ),
           ),
-          SizedBox(height: tokens.gutterXl),
-          Text(
-            'IPHONE CINEMA MOODS',
-            style: tokens.badgeMicro.copyWith(
-              color: tokens.textSecondary,
-              letterSpacing: 0.7,
+          SizedBox(height: tokens.gutterSm),
+          Material(
+            color: tokens.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(tokens.radiusCard),
+              side: BorderSide(color: tokens.borderHairline),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: SwitchListTile.adaptive(
+              title: Text('OLED Pure Black (#000000)', style: tokens.titleCard),
+              subtitle: Text(
+                'True pitch-black dark canvas for AMOLED battery & contrast',
+                style: tokens.metaLabel,
+              ),
+              value: themeState.oledTrueBlack,
+              onChanged: controller.setOledTrueBlack,
             ),
           ),
+          SizedBox(height: tokens.gutterXl),
+
+          // 3. Curated Luxury Moods
+          const _StudioSectionLabel('IPHONE CINEMA MOODS'),
           SizedBox(height: tokens.gutterSm),
           GridView.count(
             shrinkWrap: true,
@@ -229,7 +170,8 @@ class AppearanceScreen extends ConsumerWidget {
             mainAxisSpacing: tokens.gutterMd,
             childAspectRatio: 2.15,
             children: PrisvaMood.values.map((mood) {
-              final active = themeState.mood == mood;
+              final active =
+                  !themeState.useCustomColor && themeState.mood == mood;
               final swatch = tokens.isDark ? mood.darkSwatch : mood.lightSwatch;
               return Material(
                 color: active
@@ -272,11 +214,7 @@ class AppearanceScreen extends ConsumerWidget {
                               ? Icon(
                                   Icons.check_rounded,
                                   size: 16,
-                                  color:
-                                      mood == PrisvaMood.platinum &&
-                                          tokens.isDark
-                                      ? Colors.black
-                                      : Colors.white,
+                                  color: PrisvaTokens.bestOnColor(swatch),
                                 )
                               : null,
                         ),
@@ -315,13 +253,103 @@ class AppearanceScreen extends ConsumerWidget {
             }).toList(),
           ),
           SizedBox(height: tokens.gutterXl),
-          Text(
-            'LIQUID GLASS EFFECTS',
-            style: tokens.badgeMicro.copyWith(
-              color: tokens.textSecondary,
-              letterSpacing: 0.7,
+
+          // 4. Design Style Selector (5 visual presets)
+          const _StudioSectionLabel('DESIGN STYLE PRESETS'),
+          SizedBox(height: tokens.gutterSm),
+          SizedBox(
+            height: 92,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: PrisvaDesignStyle.values.length,
+              separatorBuilder: (_, _) => SizedBox(width: tokens.gutterSm),
+              itemBuilder: (context, index) {
+                final style = PrisvaDesignStyle.values[index];
+                final active = themeState.designStyle == style;
+                return SizedBox(
+                  width: 158,
+                  child: Material(
+                    color: active
+                        ? tokens.accentPrimary.withValues(alpha: 0.14)
+                        : tokens.surface,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(tokens.radiusCard),
+                      side: BorderSide(
+                        color: active
+                            ? tokens.accentPrimary
+                            : tokens.borderHairline,
+                        width: active ? 1.5 : 1.0,
+                      ),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        controller.setDesignStyle(style);
+                      },
+                      child: Padding(
+                        padding: EdgeInsets.all(tokens.gutterMd),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              style.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: tokens.titleCard.copyWith(
+                                color: active
+                                    ? tokens.accentPrimary
+                                    : tokens.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              style.subtitle,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: tokens.badgeMicro.copyWith(
+                                color: tokens.textSecondary,
+                                fontSize: 10.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
           ),
+          SizedBox(height: tokens.gutterXl),
+
+          // 5. Universal Color Studio (Custom Wheel + Any Color Slots + Saved Themes)
+          _UniversalColorStudioSection(
+            tokens: tokens,
+            themeState: themeState,
+            controller: controller,
+          ),
+          SizedBox(height: tokens.gutterXl),
+
+          // 6. Hero Banner & Card Layout Controls
+          _HomeHeroAndCardStudioSection(
+            tokens: tokens,
+            themeState: themeState,
+            controller: controller,
+          ),
+          SizedBox(height: tokens.gutterXl),
+
+          // 7. Bottom Navigation Customizer
+          _BottomNavStudioSection(
+            tokens: tokens,
+            themeState: themeState,
+            controller: controller,
+          ),
+          SizedBox(height: tokens.gutterXl),
+
+          // 8. Glass, 3D & Motion Tuning
+          const _StudioSectionLabel('LIQUID GLASS & 3D MOTION'),
           SizedBox(height: tokens.gutterSm),
           Material(
             color: tokens.surface,
@@ -332,6 +360,69 @@ class AppearanceScreen extends ConsumerWidget {
             clipBehavior: Clip.antiAlias,
             child: Column(
               children: [
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    tokens.gutterLg,
+                    tokens.gutterMd,
+                    tokens.gutterLg,
+                    0,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Glass Blur Intensity',
+                          style: tokens.titleCard,
+                        ),
+                      ),
+                      Text(
+                        '${(themeState.glassBlurSigma ?? tokens.glassBlurSigma).round()}px',
+                        style: tokens.metaLabel,
+                      ),
+                    ],
+                  ),
+                ),
+                Slider(
+                  value: (themeState.glassBlurSigma ?? tokens.glassBlurSigma)
+                      .clamp(0.0, 24.0),
+                  min: 0,
+                  max: 24,
+                  divisions: 12,
+                  onChanged: controller.setGlassBlurSigma,
+                ),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    tokens.gutterLg,
+                    tokens.gutterXs,
+                    tokens.gutterLg,
+                    0,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Glass Surface Opacity',
+                          style: tokens.titleCard,
+                        ),
+                      ),
+                      Text(
+                        '${((themeState.glassOpacity ?? tokens.glassOpacity) * 100).round()}%',
+                        style: tokens.metaLabel,
+                      ),
+                    ],
+                  ),
+                ),
+                Slider(
+                  value: (themeState.glassOpacity ?? tokens.glassOpacity).clamp(
+                    0.08,
+                    0.85,
+                  ),
+                  min: 0.08,
+                  max: 0.85,
+                  divisions: 15,
+                  onChanged: controller.setGlassOpacity,
+                ),
+                Divider(height: 1, indent: 16, color: tokens.borderHairline),
                 SwitchListTile.adaptive(
                   title: Text('Ambient Poster Glow', style: tokens.titleCard),
                   subtitle: Text(
@@ -340,6 +431,45 @@ class AppearanceScreen extends ConsumerWidget {
                   ),
                   value: themeState.ambientGlow,
                   onChanged: controller.setAmbientGlow,
+                ),
+                Divider(height: 1, indent: 16, color: tokens.borderHairline),
+                SwitchListTile.adaptive(
+                  title: Text(
+                    'Dynamic Poster Color Bleed',
+                    style: tokens.titleCard,
+                  ),
+                  subtitle: Text(
+                    'Adapt hero glow from active movie/anime artwork',
+                    style: tokens.metaLabel,
+                  ),
+                  value: themeState.usePosterAmbientColor,
+                  onChanged: controller.setUsePosterAmbientColor,
+                ),
+                Divider(height: 1, indent: 16, color: tokens.borderHairline),
+                SwitchListTile.adaptive(
+                  title: Text(
+                    '3D Carousel & Card Tilt',
+                    style: tokens.titleCard,
+                  ),
+                  subtitle: Text(
+                    'Perspective depth on framed hero & spotlight cards',
+                    style: tokens.metaLabel,
+                  ),
+                  value: themeState.enable3dEffects,
+                  onChanged: controller.setEnable3dEffects,
+                ),
+                Divider(height: 1, indent: 16, color: tokens.borderHairline),
+                SwitchListTile.adaptive(
+                  title: Text(
+                    'Shared-Element Poster Transitions',
+                    style: tokens.titleCard,
+                  ),
+                  subtitle: Text(
+                    'Smooth Hero morph from cards into Detail screen',
+                    style: tokens.metaLabel,
+                  ),
+                  value: themeState.enableHeroTransitions,
+                  onChanged: controller.setEnableHeroTransitions,
                 ),
                 Divider(height: 1, indent: 16, color: tokens.borderHairline),
                 SwitchListTile.adaptive(
@@ -359,5 +489,3 @@ class AppearanceScreen extends ConsumerWidget {
     );
   }
 }
-
-/// `S4`: Player & Subtitles Preferences screen with live preview box.

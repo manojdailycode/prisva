@@ -29,6 +29,7 @@ Future<void> showMediaQuickActionsSheet(
   final tokens = context.tokens;
   return showModalBottomSheet<void>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
     barrierColor: tokens.scrimTop,
@@ -125,6 +126,7 @@ Future<void> showLibraryStatusSheet(
   final tokens = context.tokens;
   return showModalBottomSheet<void>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
     barrierColor: tokens.scrimTop,
@@ -289,6 +291,7 @@ Future<void> showDownloadOptionsSheet(
   final tokens = context.tokens;
   return showModalBottomSheet<void>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
     barrierColor: tokens.scrimTop,
@@ -1139,6 +1142,7 @@ Future<void> showStreamPickerSheet(
   final tokens = context.tokens;
   return showModalBottomSheet<void>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
     barrierColor: tokens.scrimTop,
@@ -1316,6 +1320,7 @@ Future<void> showFirstPlayGuideSheet(
   final tokens = context.tokens;
   return showModalBottomSheet<void>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
     barrierColor: tokens.scrimTop,

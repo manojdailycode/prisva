@@ -555,8 +555,102 @@ class _MetadataKeysScreenState extends ConsumerState<MetadataKeysScreen> {
               ],
             ),
           ),
+          SizedBox(height: tokens.gutterXl),
+          const _RuntimeLogsCard(),
         ],
       ),
+    );
+  }
+}
+
+class _RuntimeLogsCard extends StatefulWidget {
+  const _RuntimeLogsCard();
+
+  @override
+  State<_RuntimeLogsCard> createState() => _RuntimeLogsCardState();
+}
+
+class _RuntimeLogsCardState extends State<_RuntimeLogsCard> {
+  int _refreshTick = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final errorCount = PrisvaLogger.errorLogs.length;
+    final totalCount = PrisvaLogger.recentLogs.length;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Runtime Logs ($errorCount Errors · $totalCount Events)',
+          style: tokens.titleSection,
+        ),
+        SizedBox(height: tokens.gutterXs),
+        Wrap(
+          spacing: tokens.gutterXs,
+          runSpacing: tokens.gutterXs,
+          children: [
+            TextButton.icon(
+              onPressed: () {
+                setState(() => _refreshTick++);
+                PrisvaToast.show(context, 'Refreshed runtime logs');
+              },
+              icon: const Icon(Icons.refresh_rounded, size: 16),
+              label: const Text('Refresh'),
+            ),
+            TextButton.icon(
+              onPressed: () async {
+                await Clipboard.setData(
+                  ClipboardData(
+                    text: PrisvaLogger.exportDiagnosticsText(limit: 50),
+                  ),
+                );
+                if (context.mounted) {
+                  PrisvaToast.show(context, 'Diagnostics logs copied');
+                }
+              },
+              icon: const Icon(Icons.copy_rounded, size: 16),
+              label: const Text('Copy'),
+            ),
+            TextButton.icon(
+              onPressed: () {
+                PrisvaLogger.clear();
+                setState(() => _refreshTick++);
+                PrisvaToast.show(
+                  context,
+                  'Runtime logs cleared',
+                  icon: Icons.delete_sweep_outlined,
+                );
+              },
+              icon: Icon(
+                Icons.delete_sweep_outlined,
+                size: 16,
+                color: tokens.danger,
+              ),
+              label: Text('Clear', style: TextStyle(color: tokens.danger)),
+            ),
+          ],
+        ),
+        SizedBox(height: tokens.gutterXs),
+        Container(
+          key: ValueKey<int>(_refreshTick),
+          width: double.infinity,
+          padding: EdgeInsets.all(tokens.gutterMd),
+          decoration: BoxDecoration(
+            color: tokens.surface,
+            borderRadius: BorderRadius.circular(tokens.radiusCard),
+            border: Border.all(color: tokens.borderHairline),
+          ),
+          child: SelectableText(
+            PrisvaLogger.exportDiagnosticsText(limit: 12),
+            style: tokens.badgeMicro.copyWith(
+              fontFamily: 'monospace',
+              color: tokens.textSecondary,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

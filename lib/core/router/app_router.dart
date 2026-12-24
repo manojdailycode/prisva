@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:prisva_app/core/theme/prisva_tokens.dart';
+import 'package:prisva_app/core/theme/theme_controller.dart';
 import 'package:prisva_app/core/widgets/glass_surface.dart';
 import 'package:prisva_app/core/widgets/liquid_dock.dart';
 import 'package:prisva_app/domain/entities/home_section_config.dart';
@@ -112,7 +114,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/detail/:id',
         pageBuilder: (context, state) => _appleSlidePage(
           state,
-          MediaDetailScreen(mediaId: state.pathParameters['id'] ?? 'dune-2'),
+          MediaDetailScreen(
+            mediaId: state.pathParameters['id'] ?? 'dune-2',
+            heroTag: state.uri.queryParameters['heroTag'],
+          ),
         ),
       ),
       GoRoute(
@@ -285,7 +290,13 @@ class _PrisvaShellScaffold extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final minimized = ref.watch(dockMinimizedProvider);
+    final themeState = ref.watch(themeControllerProvider);
     final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final hideScrim =
+        (themeState.navScrollBehavior == PrisvaNavScrollBehavior.hide &&
+            minimized) ||
+        themeState.bottomNavStyle == PrisvaBottomNavStyle.classicDocked ||
+        themeState.bottomNavStyle == PrisvaBottomNavStyle.m3Expressive;
     return Scaffold(
       extendBody: true,
       body: Stack(
@@ -294,12 +305,13 @@ class _PrisvaShellScaffold extends ConsumerWidget {
             onNotification: (notification) => _onScroll(notification, ref),
             child: navigationShell,
           ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: GlassBottomScrim(height: bottomInset + 150),
-          ),
+          if (!hideScrim)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: GlassBottomScrim(height: bottomInset + 150),
+            ),
           Positioned(
             left: 0,
             right: 0,

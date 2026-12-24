@@ -2,32 +2,44 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:prisva_app/core/layout/prisva_layout.dart';
+import 'package:prisva_app/core/theme/prisva_motion.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
+import 'package:prisva_app/core/theme/theme_controller.dart';
 import 'package:prisva_app/core/widgets/glass_pill_button.dart';
 import 'package:prisva_app/core/widgets/media_cards.dart';
 import 'package:prisva_app/core/widgets/prisva_state_views.dart';
 import 'package:prisva_app/data/metadata/home_sections_repository.dart';
 import 'package:prisva_app/domain/entities/home_section_config.dart';
+import 'package:prisva_app/features/detail/in_app_trailer_sheet.dart';
+
+enum HomeRailVisualStyle { poster23, top10Ranked, spotlight169 }
 
 /// Lazy horizontal discovery swimlane backed by [homeSectionItemsProvider].
-/// Auto-hides when empty, shows subtle static skeleton while loading, and offers
-/// a one-tap retry pill on transient network errors.
+/// Supports standard 2:3 posters, 3:4 Top 10 Ranked cards, and 16:9 Spotlight
+/// cards with collision-safe Hero tags and staggered entrance animations.
 class HomeSwimlaneSection extends ConsumerWidget {
   const HomeSwimlaneSection({
     super.key,
     required this.config,
     required this.posterWidth,
     required this.swimlaneHeight,
+    this.railStyle = HomeRailVisualStyle.poster23,
   });
 
   final HomeSectionConfig config;
   final double posterWidth;
   final double swimlaneHeight;
+  final HomeRailVisualStyle railStyle;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tokens = context.tokens;
     final asyncItems = ref.watch(homeSectionItemsProvider(config));
+    final themeState = ref.watch(themeControllerProvider);
+    final noMotion = MediaQuery.disableAnimationsOf(context);
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final textHeight = MediaQuery.textScalerOf(context).scale(42) + 14;
 
     return asyncItems.when(
       loading: () => _buildLoadingPlaceholder(context, tokens),
@@ -36,7 +48,25 @@ class HomeSwimlaneSection extends ConsumerWidget {
         if (items.isEmpty) {
           return const SizedBox.shrink();
         }
-        final visible = items.take(14).toList();
+        final isTop10 =
+            railStyle == HomeRailVisualStyle.top10Ranked && items.length >= 5;
+        final isSpotlight = railStyle == HomeRailVisualStyle.spotlight169;
+        final visible = items.take(isTop10 ? 10 : 14).toList();
+
+        final double effectiveHeight;
+        if (isTop10) {
+          final w = PrisvaLayout.top10CardWidth(
+            screenWidth,
+            preset: themeState.cardSizePreset,
+          );
+          effectiveHeight = (w * 4 / 3) + textHeight;
+        } else if (isSpotlight) {
+          final w = PrisvaLayout.spotlightCardWidth(screenWidth);
+          effectiveHeight = (w * 9 / 16) + textHeight * 0.72;
+        } else {
+          effectiveHeight = swimlaneHeight;
+        }
+
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -49,7 +79,7 @@ class HomeSwimlaneSection extends ConsumerWidget {
                 tokens.gutterMd,
               ),
               child: _SwimlaneHeader(
-                title: config.title,
+                title: isTop10 ? 'Top 10 · ${config.title}' : config.title,
                 subtitle: config.subtitleBadge,
                 onActionTap: () => context.push(
                   '/browse/${config.browseQuery.categorySlug}',
@@ -59,7 +89,7 @@ class HomeSwimlaneSection extends ConsumerWidget {
             ),
             RepaintBoundary(
               child: SizedBox(
-                height: swimlaneHeight,
+                height: effectiveHeight,
                 child: ListView.separated(
                   padding: EdgeInsets.symmetric(horizontal: tokens.gutterLg),
                   scrollDirection: Axis.horizontal,
@@ -67,13 +97,63 @@ class HomeSwimlaneSection extends ConsumerWidget {
                   separatorBuilder: (_, _) => SizedBox(width: tokens.gutterMd),
                   itemBuilder: (context, index) {
                     final item = visible[index];
-                    return SizedBox(
-                      width: posterWidth,
-                      child: PosterCard(
+                    final heroTag = themeState.enableHeroTransitions
+                        ? 'hero_${config.id}_${item.id}'
+                        : null;
+
+                    void openDetail() {
+                      final uri = heroTag != null
+                          ? Uri(
+                              path: '/detail/${item.id}',
+                              queryParameters: {'heroTag': heroTag},
+                            ).toString()
+                          : '/detail/${item.id}';
+                      context.push(uri);
+                    }
+
+                    Widget card;
+                    if (isTop10) {
+                      final w = PrisvaLayout.top10CardWidth(
+                        screenWidth,
+                        preset: themeState.cardSizePreset,
+                      );
+                      card = SizedBox(
+                        width: w,
+                        child: Top10RankedCard(
+                          item: item,
+                          rank: index + 1,
+                          heroTag: heroTag,
+                          onTap: openDetail,
+                        ),
+                      );
+                    } else if (isSpotlight) {
+                      final w = PrisvaLayout.spotlightCardWidth(screenWidth);
+                      card = SpotlightWideCard(
                         item: item,
-                        onTap: () => context.push('/detail/${item.id}'),
-                      ),
-                    );
+                        width: w,
+                        enable3dTilt: themeState.enable3dEffects,
+                        onTap: openDetail,
+                        onTrailerTap: () => showInAppTrailerSheet(
+                          context,
+                          item: item,
+                          onWatchFull: openDetail,
+                        ),
+                      );
+                    } else {
+                      card = SizedBox(
+                        width: posterWidth,
+                        child: PosterCard(
+                          item: item,
+                          heroTag: heroTag,
+                          onTap: openDetail,
+                        ),
+                      );
+                    }
+
+                    if (!noMotion && index < 6) {
+                      return PrisvaStaggerEntrance(index: index, child: card);
+                    }
+                    return card;
                   },
                 ),
               ),

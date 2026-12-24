@@ -1,12 +1,14 @@
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flex_color_picker/flex_color_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:prisva_app/core/config/feature_flags.dart';
+import 'package:prisva_app/core/logging/prisva_logger.dart';
 import 'package:prisva_app/core/network/doh_resolver.dart';
 import 'package:prisva_app/core/network/resilient_dio_client.dart';
 import 'package:prisva_app/core/permissions/prisva_permission_service.dart';
@@ -29,6 +31,7 @@ import 'package:prisva_app/features/sources_settings/sources_account_controller.
 import 'package:prisva_app/features/sources_settings/sources_settings_screen.dart';
 
 part 'widgets/appearance_screen.dart';
+part 'widgets/appearance_studio_sections.dart';
 part 'widgets/player_subtitles_settings_screen.dart';
 part 'widgets/metadata_keys_screen.dart';
 part 'widgets/privacy_storage_screen.dart';

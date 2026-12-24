@@ -174,12 +174,13 @@ class ContentPreferencesScreen extends ConsumerWidget {
           ),
           SizedBox(height: tokens.gutterLg),
           _PrefSectionHeader('HOME DISCOVERY SECTIONS'),
-          Container(
-            decoration: BoxDecoration(
-              color: tokens.surface,
+          Material(
+            color: tokens.surface,
+            shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(tokens.radiusCard),
-              border: Border.all(color: tokens.borderHairline),
+              side: BorderSide(color: tokens.borderHairline),
             ),
+            clipBehavior: Clip.antiAlias,
             child: Column(
               children: [
                 for (

@@ -15,16 +15,45 @@ class DohResolver {
     'api.themoviedb.org',
     'image.tmdb.org',
     'api.jikan.moe',
+    'www.youtube.com',
+    'm.youtube.com',
+    'youtubei.googleapis.com',
+    'i.ytimg.com',
   };
 
-  static final Map<String, ({String ip, DateTime expiresAt})> _cache = {};
+  static final Map<String, ({List<String> ips, int index, DateTime expiresAt})>
+  _cache = {};
 
-  static bool shouldUseDoh(String host) =>
-      _dohProtectedHosts.contains(host.toLowerCase());
+  static bool shouldUseDoh(String host) {
+    final lower = host.toLowerCase();
+    return _dohProtectedHosts.contains(lower) ||
+        lower.endsWith('.googlevideo.com');
+  }
 
   static bool hasCachedResolution(String host) {
     final cached = _cache[host.toLowerCase()];
-    return cached != null && cached.expiresAt.isAfter(DateTime.now());
+    return cached != null &&
+        cached.ips.isNotEmpty &&
+        cached.expiresAt.isAfter(DateTime.now());
+  }
+
+  /// Rotates to the next resolved edge IP for [host] (or clears stale cache)
+  /// when a CDN node resets or times out mid-handshake.
+  static void rotateOrInvalidate(String host) {
+    final key = host.toLowerCase();
+    final cached = _cache[key];
+    if (cached == null) return;
+    if (cached.ips.length > 1) {
+      final nextIdx = (cached.index + 1) % cached.ips.length;
+      _cache[key] = (
+        ips: cached.ips,
+        index: nextIdx,
+        expiresAt: cached.expiresAt,
+      );
+      PrisvaLogger.log('DoH', 'Rotated $key edge IP -> ${cached.ips[nextIdx]}');
+    } else {
+      _cache.remove(key);
+    }
   }
 
   /// Attaches IPv4 DoH socket resolution with strict SNI + TLS cert validation
@@ -98,60 +127,66 @@ class DohResolver {
   static Future<String?> resolveIpv4(String host) async {
     final key = host.toLowerCase();
     final cached = _cache[key];
-    if (cached != null && cached.expiresAt.isAfter(DateTime.now())) {
-      return cached.ip;
+    if (cached != null &&
+        cached.ips.isNotEmpty &&
+        cached.expiresAt.isAfter(DateTime.now())) {
+      return cached.ips[cached.index % cached.ips.length];
     }
 
-    final cfIp = await _queryDoH(
+    final cfIps = await _queryDoHList(
       'https://cloudflare-dns.com/dns-query?name=$key&type=A',
     );
-    if (cfIp != null) {
-      _cache[key] = (
-        ip: cfIp,
-        expiresAt: DateTime.now().add(const Duration(minutes: 15)),
-      );
-      PrisvaLogger.log('DoH', 'Resolved $key via 1.1.1.1 -> $cfIp');
-      return cfIp;
-    }
+    final googleIps = cfIps.length <= 1
+        ? await _queryDoHList('https://dns.google/resolve?name=$key&type=A')
+        : const <String>[];
 
-    final googleIp = await _queryDoH(
-      'https://dns.google/resolve?name=$key&type=A',
-    );
-    if (googleIp != null) {
+    final combined = <String>[
+      ...cfIps,
+      for (final ip in googleIps)
+        if (!cfIps.contains(ip)) ip,
+    ];
+
+    if (combined.isNotEmpty) {
       _cache[key] = (
-        ip: googleIp,
+        ips: combined,
+        index: 0,
         expiresAt: DateTime.now().add(const Duration(minutes: 15)),
       );
-      PrisvaLogger.log('DoH', 'Resolved $key via dns.google -> $googleIp');
-      return googleIp;
+      PrisvaLogger.log(
+        'DoH',
+        'Resolved $key -> ${combined.first}${combined.length > 1 ? ' (+${combined.length - 1} alt)' : ''}',
+      );
+      return combined.first;
     }
     return null;
   }
 
-  static Future<String?> _queryDoH(String url) async {
+  static Future<List<String>> _queryDoHList(String url) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
     try {
       final req = await client.getUrl(Uri.parse(url));
       req.headers.set('Accept', 'application/dns-json');
       final res = await req.close().timeout(const Duration(seconds: 5));
-      if (res.statusCode != 200) return null;
+      if (res.statusCode != 200) return const [];
       final body = await res.transform(utf8.decoder).join();
       final json = jsonDecode(body);
-      if (json is! Map<String, dynamic>) return null;
+      if (json is! Map<String, dynamic>) return const [];
       final answers = json['Answer'];
-      if (answers is! List) return null;
+      if (answers is! List) return const [];
       final ipv4Regex = RegExp(r'^\d{1,3}(\.\d{1,3}){3}$');
+      final found = <String>[];
       for (final a in answers.whereType<Map<String, dynamic>>()) {
         final data = a['data']?.toString().trim() ?? '';
         if (a['type'] == 1 &&
             ipv4Regex.hasMatch(data) &&
-            IpCidrGuard.classifyHost(data) == IpNetworkClass.publicNetwork) {
-          return data;
+            IpCidrGuard.classifyHost(data) == IpNetworkClass.publicNetwork &&
+            !found.contains(data)) {
+          found.add(data);
         }
       }
-      return null;
+      return found;
     } catch (_) {
-      return null;
+      return const [];
     } finally {
       client.close(force: true);
     }

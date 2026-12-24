@@ -86,156 +86,159 @@ extension _DetailAnimeWatchOrder on _MediaDetailScreenState {
         final metaParts = <String>[?epLabel, '${node.year}'];
         return Padding(
           padding: EdgeInsets.only(bottom: tokens.gutterSm),
-          child: Material(
-            color: tokens.surface,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(tokens.radiusCard),
-              side: BorderSide(
-                color: isMain
-                    ? tokens.accentPrimary.withValues(alpha: 0.55)
-                    : tokens.borderHairline,
+          child: PrisvaStaggerEntrance(
+            index: entry.key,
+            child: Material(
+              color: tokens.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(tokens.radiusCard),
+                side: BorderSide(
+                  color: isMain
+                      ? tokens.accentPrimary.withValues(alpha: 0.55)
+                      : tokens.borderHairline,
+                ),
               ),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: node.isCurrent
-                  ? () => _mutate(() => _animeTab = 0)
-                  : () => context.push('/detail/${node.mediaId}'),
-              child: Padding(
-                padding: EdgeInsets.all(tokens.gutterMd),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 28,
-                      height: 28,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: isMain
-                            ? tokens.accentPrimary
-                            : tokens.surfaceElevated,
-                        shape: BoxShape.circle,
-                        border: isMain
-                            ? null
-                            : Border.all(color: tokens.borderHairline),
-                      ),
-                      child: Text(
-                        stepNumber,
-                        style: tokens.badgeMicro.copyWith(
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: node.isCurrent
+                    ? () => _mutate(() => _animeTab = 0)
+                    : () => context.push('/detail/${node.mediaId}'),
+                child: Padding(
+                  padding: EdgeInsets.all(tokens.gutterMd),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 28,
+                        height: 28,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
                           color: isMain
-                              ? tokens.onAccent
-                              : tokens.textSecondary,
+                              ? tokens.accentPrimary
+                              : tokens.surfaceElevated,
+                          shape: BoxShape.circle,
+                          border: isMain
+                              ? null
+                              : Border.all(color: tokens.borderHairline),
                         ),
-                      ),
-                    ),
-                    SizedBox(width: tokens.gutterSm),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(tokens.radiusSm),
-                      child: SizedBox(
-                        width: 40,
-                        height: 58,
-                        child: PrisvaArtworkSurface(
-                          colors: bundle.item.accentColors,
-                          title: node.title,
-                          imageUrl: node.posterUrl,
-                          memCacheWidth: 160,
-                          showVignette: false,
-                          icon: Icons.auto_awesome_outlined,
-                        ),
-                      ),
-                    ),
-                    SizedBox(width: tokens.gutterMd),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            node.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: tokens.titleCard,
+                        child: Text(
+                          stepNumber,
+                          style: tokens.badgeMicro.copyWith(
+                            color: isMain
+                                ? tokens.onAccent
+                                : tokens.textSecondary,
                           ),
-                          const SizedBox(height: 6),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: tokens.accentPrimary.withValues(
-                                    alpha: 0.16,
-                                  ),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  node.relationType.replaceAll('_', ' '),
-                                  style: tokens.badgeMicro.copyWith(
-                                    color: tokens.accentPrimary,
-                                  ),
-                                ),
-                              ),
-                              if (node.formatLabel != null &&
-                                  node.formatLabel!.isNotEmpty)
+                        ),
+                      ),
+                      SizedBox(width: tokens.gutterSm),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(tokens.radiusSm),
+                        child: SizedBox(
+                          width: 40,
+                          height: 58,
+                          child: PrisvaArtworkSurface(
+                            colors: bundle.item.accentColors,
+                            title: node.title,
+                            imageUrl: node.posterUrl,
+                            memCacheWidth: 160,
+                            showVignette: false,
+                            icon: Icons.auto_awesome_outlined,
+                          ),
+                        ),
+                      ),
+                      SizedBox(width: tokens.gutterMd),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              node.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: tokens.titleCard,
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
                                 Container(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 6,
                                     vertical: 2,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: tokens.surfaceElevated,
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(
-                                      color: tokens.borderHairline,
+                                    color: tokens.accentPrimary.withValues(
+                                      alpha: 0.16,
                                     ),
+                                    borderRadius: BorderRadius.circular(6),
                                   ),
                                   child: Text(
-                                    node.formatLabel!,
+                                    node.relationType.replaceAll('_', ' '),
                                     style: tokens.badgeMicro.copyWith(
-                                      color: tokens.textSecondary,
+                                      color: tokens.accentPrimary,
                                     ),
                                   ),
                                 ),
-                              Text(
-                                metaParts.join(' · '),
-                                style: tokens.metaLabel.copyWith(
-                                  color: tokens.textSecondary,
+                                if (node.formatLabel != null &&
+                                    node.formatLabel!.isNotEmpty)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: tokens.surfaceElevated,
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(
+                                        color: tokens.borderHairline,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      node.formatLabel!,
+                                      style: tokens.badgeMicro.copyWith(
+                                        color: tokens.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                Text(
+                                  metaParts.join(' · '),
+                                  style: tokens.metaLabel.copyWith(
+                                    color: tokens.textSecondary,
+                                  ),
                                 ),
-                              ),
-                            ],
-                          ),
-                        ],
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    SizedBox(width: tokens.gutterXs),
-                    if (node.isCurrent)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: tokens.accentPrimary.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(
-                            tokens.radiusPill,
+                      SizedBox(width: tokens.gutterXs),
+                      if (node.isCurrent)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
                           ),
-                        ),
-                        child: Text(
-                          'Current',
-                          style: tokens.badgeMicro.copyWith(
-                            color: tokens.accentPrimary,
+                          decoration: BoxDecoration(
+                            color: tokens.accentPrimary.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(
+                              tokens.radiusPill,
+                            ),
                           ),
+                          child: Text(
+                            'Current',
+                            style: tokens.badgeMicro.copyWith(
+                              color: tokens.accentPrimary,
+                            ),
+                          ),
+                        )
+                      else
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          color: tokens.textSecondary,
                         ),
-                      )
-                    else
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        color: tokens.textSecondary,
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

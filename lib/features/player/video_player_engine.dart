@@ -544,6 +544,7 @@ class MediaKitVideoPlayerEngine implements VideoPlayerEngine {
       controller: _videoController,
       controls: (_) => const SizedBox.shrink(),
       fit: fit,
+      wakelock: true,
     );
   }
 

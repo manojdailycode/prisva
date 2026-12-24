@@ -255,12 +255,46 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('IPHONE LIQUID GLASS'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('IPHONE CINEMA MOODS'),
+        120,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('IPHONE CINEMA MOODS'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.text('Champagne Bronze'),
+        120,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(find.text('Champagne Bronze'));
+      await tester.pumpAndSettle();
       expect(find.text('Champagne Bronze'), findsOneWidget);
 
       await tester.tap(find.text('Champagne Bronze'));
       await tester.pumpAndSettle();
       expect(prefs.getString('prisva_theme_mood'), PrisvaMood.bronze.name);
+
+      await tester.scrollUntilVisible(
+        find.text('BOTTOM NAVIGATION CUSTOMIZER'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('BOTTOM NAVIGATION CUSTOMIZER'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.text('Docked Bar'),
+        120,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(find.text('Docked Bar'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Docked Bar'));
+      await tester.pumpAndSettle();
+      expect(
+        prefs.getString('prisva_bottom_nav_style'),
+        PrisvaBottomNavStyle.classicDocked.name,
+      );
     },
   );
 }

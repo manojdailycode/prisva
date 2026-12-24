@@ -744,9 +744,13 @@ class SourcesSettingsScreen extends ConsumerWidget {
                 _SettingsNavRow(
                   icon: Icons.palette_outlined,
                   iconTint: tokens.accentPrimary,
-                  title: 'Appearance & Color Mood',
+                  title: 'Appearance & Design Studio',
                   subtitle:
-                      '${switch (themeState.themeMode) { ThemeMode.light => 'Light Frost', ThemeMode.dark => 'Dark OLED', ThemeMode.system => 'System' }} · ${themeState.mood.label}',
+                      '${switch (themeState.themeMode) {
+                        ThemeMode.light => 'Light',
+                        ThemeMode.dark => themeState.oledTrueBlack ? 'OLED Black' : 'Dark',
+                        ThemeMode.system => 'System',
+                      }} · ${themeState.designStyle.label} · ${themeState.useCustomColor ? 'Custom Color' : themeState.mood.label}',
                   onTap: () => context.push('/settings/appearance'),
                 ),
                 Divider(height: 1, indent: 60, color: tokens.borderHairline),

@@ -36,6 +36,10 @@ dependencies:
   background_downloader: ^9.7.1
   screen_brightness: ^2.1.12
   flutter_volume_controller: ^2.0.2
+  youtube_explode_dart: ^3.1.0
+  flex_color_picker: ^4.0.0
+  flex_seed_scheme: ^5.0.1
+  flutter_animate: ^4.5.2
 
 dev_dependencies:
   flutter_test:

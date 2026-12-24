@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:prisva_app/core/config/feature_flags.dart';
 import 'package:prisva_app/core/layout/prisva_layout.dart';
+import 'package:prisva_app/core/theme/prisva_motion.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/widgets/glass_container.dart';
 import 'package:prisva_app/core/widgets/glass_pill_button.dart';
@@ -25,8 +26,15 @@ class LibraryScreen extends ConsumerStatefulWidget {
 }
 
 class _LibraryScreenState extends ConsumerState<LibraryScreen> {
+  final ScrollController _scrollController = ScrollController();
   int _tabIndex = 0; // 0: Watching, 1: Planning, 2: Completed, 3: History
   MediaType _typeFilter = MediaType.all;
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
 
   static const _tabs = ['Watching', 'Planning', 'Completed', 'History'];
   static const _types = [
@@ -76,6 +84,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           }).toList();
 
           return CustomScrollView(
+            key: const PageStorageKey<String>('prisva_library_scroll'),
+            controller: _scrollController,
+            primary: false,
             slivers: [
               SliverToBoxAdapter(
                 child: Padding(
@@ -412,23 +423,33 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     ),
                     delegate: SliverChildBuilderDelegate((context, index) {
                       final entry = gridEntries[index];
-                      return PosterCard(
-                        item: entry.item,
-                        badgeOverride: entry.progressLabel,
-                        progressFraction: entry.progressFraction,
-                        onLongPress: () =>
-                            showLibraryStatusSheet(context, item: entry.item),
-                        onTap: () {
-                          if (entry.mediaId.startsWith('local-')) {
-                            LocalPlayerLauncher.openLocalByMediaId(
-                              context,
-                              ref,
-                              mediaId: entry.mediaId,
-                            );
-                          } else {
-                            context.push('/detail/${entry.mediaId}');
-                          }
-                        },
+                      final heroTag = 'hero_lib_${entry.mediaId}';
+                      return PrisvaStaggerEntrance(
+                        index: index,
+                        child: PosterCard(
+                          item: entry.item,
+                          heroTag: heroTag,
+                          badgeOverride: entry.progressLabel,
+                          progressFraction: entry.progressFraction,
+                          onLongPress: () =>
+                              showLibraryStatusSheet(context, item: entry.item),
+                          onTap: () {
+                            if (entry.mediaId.startsWith('local-')) {
+                              LocalPlayerLauncher.openLocalByMediaId(
+                                context,
+                                ref,
+                                mediaId: entry.mediaId,
+                              );
+                            } else {
+                              context.push(
+                                Uri(
+                                  path: '/detail/${entry.mediaId}',
+                                  queryParameters: {'heroTag': heroTag},
+                                ).toString(),
+                              );
+                            }
+                          },
+                        ),
                       );
                     }, childCount: gridEntries.length),
                   ),

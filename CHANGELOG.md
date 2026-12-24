@@ -6,6 +6,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.1.0] - 2026-12-24
+
+### Added
+- **Native Trailer Resolution & `media_kit` Playback (`TrailerResolverService` & `InAppTrailerSheet`):**
+  - Lazily resolves YouTube trailer IDs for Home/Browse TMDB cards (`/movie/{id}/videos`, `/tv/{id}/videos` with `en-US` fallback) and AniList/Jikan anime PVs, plus YouTube search fallback.
+  - Extracts direct video streams via `youtube_explode_dart` for native `media_kit` playback with real seek slider, mute/unmute, single-stream fullscreen handoff, `DohResolver` protection for YouTube/`googlevideo.com` hosts, and `youtube-nocookie.com` / YouTube search fallback (replacing the static-image fallback player).
+- **Universal Color Engine & 5 Design Style Presets (`PrisvaTokens` v2, `ThemeController` v2, `AppearanceScreen`):**
+  - Added 4 curated moods (`Cyber Cyan`, `Royal Amethyst`, `Sunset Coral`, `Electric Cobalt`) alongside the original 4 moods, plus a full **Universal Custom Color Studio** (`flex_color_picker` color wheel/hex/RGB for Primary, Secondary, Canvas, and Card Surface) with `flex_seed_scheme` / WCAG `>= 4.5:1` contrast auto-balancing, OLED Pure Black (`#000000`), and JSON theme save/export/import.
+  - Added 5 selectable Design Presets (`Liquid Glass`, `OLED Cinema`, `Editorial Minimal`, `Material 3`, `Neon Depth`), blur (`0–24px`) & opacity sliders, and 4 One-Tap Studio Presets.
+- **Relocated Hero Category Bar, Prev/Next + Play Trailer Controls & Multi-Ratio Cards:**
+  - Moved `All | Movies | Series | Anime` out of the hero artwork into a clean **Top Segmented Bar** (or **Below Hero** / **Hidden** via Settings), added **Previous (`‹`) / Next (`›`)** controls, explicit **`▶ Trailer` pill CTA**, `56%–62%` responsive hero heights, tablet split-editorial hero, 3D framed carousel peek, and dynamic poster ambient color bleed (`ColorScheme.fromImageProvider`).
+  - Added `3:4` **`Top10RankedCard`**, `16:9` **`SpotlightWideCard`** (with 3D touch tilt & Trailer chip), user-selectable Card Size (`Compact`, `Balanced`, `Large`) & Corner Roundness, and collision-safe **`Hero`** poster-to-detail transitions.
+- **Multi-Style Bottom Navigation (`LiquidDock`):**
+  - Added 5 selectable Bottom Nav styles (`Liquid Pill`, `Docked Bar`, `Floating Dots`, `Material 3`, `Minimal Pill`), customizable Search placement (`Floating`, `In Bar`, `Top Bar`), tab label modes, hidden tab toggles, and scroll behaviors (`Minimize`, `Auto-Hide`, `Pinned`).
+
+### Fixed
+- **Card Unrated `★ 0.0` Leak (`PosterCard`):** Guarded `item.rating > 0` so unrated or newly premiered titles omit `★ 0.0`.
+- **Glass Surface Performance (`GlassSurface` & `GlassContainer`):** Unified both widgets behind a single `RepaintBoundary`-isolated surface with clamped `blurSigma <= 24.0`.
+- **Search In-Flight Cancellation (`liveRemoteSearchProvider`):** Wired Dio `CancelToken` cancellation on `ref.onDispose` across TMDB and AniList/Jikan search calls.
+
+---
+
 ## [1.0.1] - 2026-12-07
 
 ### Added

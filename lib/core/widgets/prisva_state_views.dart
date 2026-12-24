@@ -326,7 +326,7 @@ class PrisvaStatusView extends StatelessWidget {
   }
 }
 
-class PrisvaSkeletonBlock extends StatelessWidget {
+class PrisvaSkeletonBlock extends StatefulWidget {
   const PrisvaSkeletonBlock({
     super.key,
     required this.height,
@@ -339,23 +339,153 @@ class PrisvaSkeletonBlock extends StatelessWidget {
   final double borderRadius;
 
   @override
+  State<PrisvaSkeletonBlock> createState() => _PrisvaSkeletonBlockState();
+}
+
+class _PrisvaSkeletonBlockState extends State<PrisvaSkeletonBlock>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  bool _animating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1250),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final disableMotion = MediaQuery.disableAnimationsOf(context);
+    if (!disableMotion && !_animating) {
+      _animating = true;
+      _controller.repeat(reverse: true);
+    } else if (disableMotion && _animating) {
+      _animating = false;
+      _controller.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          final pulse = Color.lerp(
+            tokens.surface,
+            tokens.surfaceElevated,
+            0.35 + (_controller.value * 0.65),
+          )!;
+          return Container(
+            width: widget.width,
+            height: widget.height,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(widget.borderRadius),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [tokens.surface, pulse, tokens.surface],
+              ),
+              border: Border.all(color: tokens.borderHairline),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class PrisvaCastRowSkeleton extends StatelessWidget {
+  const PrisvaCastRowSkeleton({super.key, this.count = 4});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return SizedBox(
+      height: 118,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        physics: const NeverScrollableScrollPhysics(),
+        itemCount: count,
+        separatorBuilder: (_, _) => SizedBox(width: tokens.gutterMd),
+        itemBuilder: (_, _) => SizedBox(
+          width: 80,
+          child: Column(
+            children: [
+              const PrisvaSkeletonBlock(
+                width: 68,
+                height: 68,
+                borderRadius: 34,
+              ),
+              SizedBox(height: tokens.gutterXs),
+              const PrisvaSkeletonBlock(width: 66, height: 11, borderRadius: 6),
+              const SizedBox(height: 4),
+              const PrisvaSkeletonBlock(width: 48, height: 9, borderRadius: 5),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class PrisvaEpisodeRowSkeleton extends StatelessWidget {
+  const PrisvaEpisodeRowSkeleton({super.key});
+
+  @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     return Container(
-      width: width,
-      height: height,
+      padding: EdgeInsets.all(tokens.gutterMd),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(borderRadius),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            tokens.surfaceElevated,
-            tokens.surface,
-            tokens.surfaceElevated,
-          ],
-        ),
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.radiusCard),
         border: Border.all(color: tokens.borderHairline),
+      ),
+      child: Row(
+        children: [
+          PrisvaSkeletonBlock(
+            width: 110,
+            height: 62,
+            borderRadius: tokens.radiusSm,
+          ),
+          SizedBox(width: tokens.gutterMd),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                FractionallySizedBox(
+                  widthFactor: 0.78,
+                  child: PrisvaSkeletonBlock(
+                    height: 13,
+                    borderRadius: tokens.radiusPill,
+                  ),
+                ),
+                SizedBox(height: tokens.gutterXs),
+                FractionallySizedBox(
+                  widthFactor: 0.48,
+                  child: PrisvaSkeletonBlock(
+                    height: 10,
+                    borderRadius: tokens.radiusPill,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -400,6 +530,251 @@ class PrisvaPosterSkeleton extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+class PrisvaMediaRowSkeleton extends StatelessWidget {
+  const PrisvaMediaRowSkeleton({
+    super.key,
+    this.posterWidth = 44,
+    this.posterHeight = 66,
+    this.includeThirdLine = false,
+  });
+
+  final double posterWidth;
+  final double posterHeight;
+  final bool includeThirdLine;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return Container(
+      padding: EdgeInsets.all(tokens.gutterMd),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.radiusCard),
+        border: Border.all(color: tokens.borderHairline),
+      ),
+      child: Row(
+        children: [
+          PrisvaSkeletonBlock(
+            width: posterWidth,
+            height: posterHeight,
+            borderRadius: tokens.radiusSm,
+          ),
+          SizedBox(width: tokens.gutterMd),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                FractionallySizedBox(
+                  widthFactor: 0.78,
+                  child: PrisvaSkeletonBlock(
+                    height: 13,
+                    borderRadius: tokens.radiusPill,
+                  ),
+                ),
+                SizedBox(height: tokens.gutterXs),
+                FractionallySizedBox(
+                  widthFactor: 0.46,
+                  child: PrisvaSkeletonBlock(
+                    height: 10,
+                    borderRadius: tokens.radiusPill,
+                  ),
+                ),
+                if (includeThirdLine) ...[
+                  SizedBox(height: tokens.gutterXs),
+                  FractionallySizedBox(
+                    widthFactor: 0.92,
+                    child: PrisvaSkeletonBlock(
+                      height: 9,
+                      borderRadius: tokens.radiusPill,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Real layout-matched shimmer wireframe for Person / Character / Seiyuu detail screens.
+class PrisvaPersonProfileSkeleton extends StatelessWidget {
+  const PrisvaPersonProfileSkeleton({
+    super.key,
+    required this.onBack,
+    this.isPosterAvatar = false,
+  });
+
+  final VoidCallback onBack;
+  final bool isPosterAvatar;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final topInset = MediaQuery.paddingOf(context).top;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+
+    return ListView(
+      padding: EdgeInsets.fromLTRB(
+        tokens.gutterLg,
+        topInset + tokens.gutterMd,
+        tokens.gutterLg,
+        bottomInset + tokens.gutterXl,
+      ),
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            GlassCircleButton(
+              size: 44,
+              icon: Icons.arrow_back_ios_new_rounded,
+              semanticLabel: 'Back',
+              onTap: onBack,
+            ),
+            PrisvaSkeletonBlock(
+              width: 44,
+              height: 44,
+              borderRadius: tokens.radiusPill,
+            ),
+          ],
+        ),
+        SizedBox(height: tokens.gutterMd),
+        Center(
+          child: PrisvaSkeletonBlock(
+            width: isPosterAvatar ? 120 : 96,
+            height: isPosterAvatar ? 170 : 96,
+            borderRadius: isPosterAvatar ? tokens.radiusSheet : 48,
+          ),
+        ),
+        SizedBox(height: tokens.gutterMd),
+        Center(
+          child: PrisvaSkeletonBlock(
+            width: 180,
+            height: 24,
+            borderRadius: tokens.radiusSm,
+          ),
+        ),
+        SizedBox(height: tokens.gutterXs),
+        Center(
+          child: PrisvaSkeletonBlock(
+            width: 132,
+            height: 14,
+            borderRadius: tokens.radiusPill,
+          ),
+        ),
+        SizedBox(height: tokens.gutterMd),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: tokens.gutterSm,
+          runSpacing: tokens.gutterSm,
+          children: [
+            for (var i = 0; i < 3; i++)
+              PrisvaSkeletonBlock(
+                width: 82,
+                height: 32,
+                borderRadius: tokens.radiusPill,
+              ),
+          ],
+        ),
+        SizedBox(height: tokens.gutterXl),
+        PrisvaSkeletonBlock(
+          width: 140,
+          height: 18,
+          borderRadius: tokens.radiusPill,
+        ),
+        SizedBox(height: tokens.gutterMd),
+        for (var i = 0; i < 4; i++) ...[
+          const PrisvaMediaRowSkeleton(),
+          if (i < 3) SizedBox(height: tokens.gutterSm),
+        ],
+      ],
+    );
+  }
+}
+
+/// Real layout-matched shimmer wireframe for TMDB Franchise Collection screens.
+class PrisvaCollectionDetailSkeleton extends StatelessWidget {
+  const PrisvaCollectionDetailSkeleton({super.key, required this.onBack});
+
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final topInset = MediaQuery.paddingOf(context).top;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+
+    return ListView(
+      padding: EdgeInsets.only(bottom: bottomInset + tokens.gutterXl),
+      children: [
+        SizedBox(
+          height: 260 + topInset,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              const PrisvaSkeletonBlock(height: 260, borderRadius: 0),
+              Positioned(
+                top: topInset + tokens.gutterMd,
+                left: tokens.gutterLg,
+                child: GlassCircleButton(
+                  size: 44,
+                  icon: Icons.arrow_back_ios_new_rounded,
+                  semanticLabel: 'Back',
+                  onTap: onBack,
+                ),
+              ),
+              Positioned(
+                left: tokens.gutterLg,
+                right: tokens.gutterLg,
+                bottom: tokens.gutterMd,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    PrisvaSkeletonBlock(
+                      width: 220,
+                      height: 24,
+                      borderRadius: tokens.radiusSm,
+                    ),
+                    SizedBox(height: tokens.gutterXs),
+                    PrisvaSkeletonBlock(
+                      width: 130,
+                      height: 14,
+                      borderRadius: tokens.radiusPill,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: EdgeInsets.all(tokens.gutterLg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              PrisvaSkeletonBlock(
+                width: 150,
+                height: 18,
+                borderRadius: tokens.radiusPill,
+              ),
+              SizedBox(height: tokens.gutterMd),
+              for (var i = 0; i < 4; i++) ...[
+                const PrisvaMediaRowSkeleton(
+                  posterWidth: 56,
+                  posterHeight: 84,
+                  includeThirdLine: true,
+                ),
+                if (i < 3) SizedBox(height: tokens.gutterMd),
+              ],
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

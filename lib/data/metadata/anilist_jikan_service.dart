@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart' show Color;
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:prisva_app/core/logging/prisva_logger.dart';
@@ -370,6 +371,7 @@ class AniListJikanService {
     String queryText, {
     bool includeAdult = false,
     String proxyUrl = '',
+    CancelToken? cancelToken,
   }) async {
     final trimmed = queryText.trim();
     if (trimmed.isEmpty) return const [];
@@ -400,6 +402,7 @@ class AniListJikanService {
     try {
       final res = await _client.postJson(
         _anilistEndpoint,
+        cancelToken: cancelToken,
         body: {
           'query': query,
           'variables': {'search': trimmed, 'isAdult': includeAdult},
@@ -427,6 +430,7 @@ class AniListJikanService {
         kitsuSearchUri(trimmed, limit: 10),
         headers: _kitsuHeaders,
         maxRetries: 0,
+        cancelToken: cancelToken,
       );
       final items = _parseKitsuList(res.data, includeAdult: includeAdult);
       if (items.isNotEmpty) return items;
@@ -442,6 +446,7 @@ class AniListJikanService {
           proxyUrl: proxyUrl,
         ),
         maxRetries: 0,
+        cancelToken: cancelToken,
       );
       return _parseJikanList(res.data);
     } catch (e) {
@@ -731,6 +736,14 @@ class AniListJikanService {
       PrisvaLogger.error('AniList', 'Detail fetch failed', e);
       return null;
     }
+  }
+
+  /// Lightweight anime trailer PV lookup when a summary card omitted `trailerKey`.
+  Future<String?> fetchAnimeTrailerId(MediaItem item) async {
+    final existing = PrisvaSecurityGuard.sanitizeYouTubeId(item.trailerKey);
+    if (existing != null) return existing;
+    final detail = await fetchAnimeDetail(item);
+    return PrisvaSecurityGuard.sanitizeYouTubeId(detail?.trailerYouTubeId);
   }
 
   /// Resolves a YouTube PV/trailer ID via Jikan (MAL) when AniList omits `trailer`.

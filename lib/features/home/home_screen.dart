@@ -37,7 +37,15 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
+  final ScrollController _scrollController = ScrollController();
   bool _checkingInternet = false;
+  Color? _posterAmbientColor;
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
 
   Future<void> _editHome() async {
     final result = await showEditHomeSheet(context);
@@ -96,9 +104,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final selectedMode = ref.watch(homeModeFilterProvider);
     final creds = ref.watch(metadataCredentialsProvider);
     final contentPrefs = ref.watch(contentPreferencesProvider);
-    final ambientGlow = ref.watch(
-      themeControllerProvider.select((s) => s.ambientGlow),
-    );
+    final themeState = ref.watch(themeControllerProvider);
+    final ambientGlow = themeState.ambientGlow;
     final catalogAsync = ref.watch(liveCatalogProvider);
     final liveItems = catalogAsync.valueOrNull ?? const <MediaItem>[];
     final isLoadingCatalog =
@@ -141,19 +148,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     final screenWidth = MediaQuery.sizeOf(context).width;
-    final posterWidth = PrisvaLayout.posterRailWidth(screenWidth);
+    final posterWidth = PrisvaLayout.posterRailWidth(
+      screenWidth,
+      preset: themeState.cardSizePreset,
+    );
     final posterHeight = posterWidth * 1.5;
     final textHeight = MediaQuery.textScalerOf(context).scale(42) + 14;
     final swimlaneHeight = posterHeight + textHeight;
     final continueWidth = PrisvaLayout.continueCardWidth(screenWidth);
     final continueHeight = (continueWidth * 9 / 16) + textHeight;
     final heroHeight = heroSlides.isNotEmpty || isLoadingCatalog
-        ? PrisvaLayout.heroHeight(context)
+        ? PrisvaLayout.heroHeight(context, mode: themeState.heroHeightMode)
         : (MediaQuery.paddingOf(context).top + 140.0);
     final quickShortcuts = _quickShortcutsForMode(
       selectedMode,
       primaryLang: contentPrefs.preferredLanguages.firstOrNull,
     );
+
+    final effectiveAmbient =
+        (themeState.usePosterAmbientColor ? _posterAmbientColor : null) ??
+        tokens.accentPrimary;
 
     return Scaffold(
       backgroundColor: tokens.canvas,
@@ -162,14 +176,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         children: [
           if (ambientGlow)
             IgnorePointer(
-              child: DecoratedBox(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 450),
+                curve: Curves.easeOutCubic,
                 decoration: BoxDecoration(
                   gradient: RadialGradient(
                     center: const Alignment(0, -0.75),
                     radius: 1.15,
                     colors: [
-                      tokens.accentPrimary.withValues(
-                        alpha: tokens.isDark ? 0.14 : 0.08,
+                      effectiveAmbient.withValues(
+                        alpha: tokens.isDark ? 0.16 : 0.09,
                       ),
                       tokens.canvas.withValues(alpha: 0),
                     ],
@@ -188,6 +204,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               }
             },
             child: CustomScrollView(
+              key: const PageStorageKey<String>('prisva_home_scroll'),
+              controller: _scrollController,
+              primary: false,
               slivers: [
                 SliverToBoxAdapter(
                   child: FeaturedHeroCarousel(
@@ -196,11 +215,35 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     selectedMode: selectedMode,
                     hasUnread: hasUnread,
                     isLoading: isLoadingCatalog,
+                    onAmbientColorChanged: (color) {
+                      if (mounted && _posterAmbientColor != color) {
+                        setState(() => _posterAmbientColor = color);
+                      }
+                    },
                     onSelectCategory: (mode) {
                       ref.read(homeModeFilterProvider.notifier).state = mode;
                     },
                   ),
                 ),
+                if (themeState.categoryBarPosition ==
+                    PrisvaCategoryBarPosition.belowHero)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        tokens.gutterLg,
+                        tokens.gutterSm,
+                        tokens.gutterLg,
+                        0,
+                      ),
+                      child: HeroCategoryPillBar(
+                        selected: selectedMode,
+                        onSelected: (mode) {
+                          ref.read(homeModeFilterProvider.notifier).state =
+                              mode;
+                        },
+                      ),
+                    ),
+                  ),
                 if (catalogAsync.hasError && liveItems.isNotEmpty)
                   SliverToBoxAdapter(
                     child: Padding(
@@ -384,6 +427,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       config: visibleSections[index],
                       posterWidth: posterWidth,
                       swimlaneHeight: swimlaneHeight,
+                      railStyle: index == 0
+                          ? HomeRailVisualStyle.top10Ranked
+                          : (index == 2
+                                ? HomeRailVisualStyle.spotlight169
+                                : HomeRailVisualStyle.poster23),
                     ),
                   ),
                 SliverToBoxAdapter(

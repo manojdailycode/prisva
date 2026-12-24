@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart' show Color;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -84,6 +85,7 @@ class TmdbMetadataService {
     String proxyUrl = '',
     String language = 'en-US',
     bool includeAdult = false,
+    CancelToken? cancelToken,
   }) async {
     if (query.trim().isEmpty ||
         !PrisvaSecurityGuard.isValidTmdbCredential(apiKey)) {
@@ -94,6 +96,7 @@ class TmdbMetadataService {
         'search/multi',
         apiKey: apiKey,
         proxyUrl: proxyUrl,
+        cancelToken: cancelToken,
         params: {
           'query': query.trim(),
           'language': language,
@@ -463,6 +466,7 @@ class TmdbMetadataService {
     required String apiKey,
     required String proxyUrl,
     Map<String, String>? params,
+    CancelToken? cancelToken,
   }) async {
     final base = MetadataCredentialsController.buildTmdbApiBase(proxyUrl);
     final isV4 = PrisvaSecurityGuard.isTmdbV4Token(apiKey);
@@ -475,6 +479,7 @@ class TmdbMetadataService {
     final response = await _client.getJson(
       uri,
       headers: isV4 ? {'Authorization': 'Bearer $apiKey'} : null,
+      cancelToken: cancelToken,
     );
     if (response.statusCode == 200 && response.data is Map<String, dynamic>) {
       return response.data as Map<String, dynamic>;
@@ -885,6 +890,46 @@ class TmdbMetadataService {
       );
     }
     return people;
+  }
+
+  /// Lightweight trailer lookup for Home/Browse cards where summary endpoints
+  /// omit `videos`. Retries without language restriction if localized videos are empty.
+  Future<({String key, String name})?> fetchTrailerVideo({
+    required MediaItem item,
+    required String apiKey,
+    String proxyUrl = '',
+    String language = 'en-US',
+  }) async {
+    final tmdbId = item.tmdbId ?? _extractNumericId(item.id);
+    if (tmdbId == null || !PrisvaSecurityGuard.isValidTmdbCredential(apiKey)) {
+      return null;
+    }
+    final isSeries = item.type == MediaType.series;
+    final endpoint = isSeries ? 'tv/$tmdbId/videos' : 'movie/$tmdbId/videos';
+    try {
+      final localized = await _get(
+        endpoint,
+        apiKey: apiKey,
+        proxyUrl: proxyUrl,
+        params: {'language': language},
+      );
+      final localPick = _extractTrailer(localized);
+      if (localPick != null) return localPick;
+
+      if (language.toLowerCase() != 'en-us') {
+        final english = await _get(
+          endpoint,
+          apiKey: apiKey,
+          proxyUrl: proxyUrl,
+          params: {'language': 'en-US'},
+        );
+        return _extractTrailer(english);
+      }
+      return null;
+    } catch (e) {
+      PrisvaLogger.error('TMDB', 'Trailer lookup failed', e);
+      return null;
+    }
   }
 
   ({String key, String name})? _extractTrailer(Map<String, dynamic>? videos) {

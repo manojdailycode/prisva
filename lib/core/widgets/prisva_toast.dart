@@ -33,6 +33,8 @@ class PrisvaToast {
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
+          duration: const Duration(milliseconds: 2200),
+          dismissDirection: DismissDirection.horizontal,
           behavior: SnackBarBehavior.floating,
           elevation: 0,
           backgroundColor: tokens.surfaceElevated,

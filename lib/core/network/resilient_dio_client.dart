@@ -75,15 +75,33 @@ class ResilientDioClient {
           handler.next(options);
         },
         onError: (err, handler) {
-          PrisvaLogger.log(
-            'Net',
-            'Request error: ${PrisvaSecurityGuard.redactSecrets(err.message ?? err.type.name)}',
+          final redacted = PrisvaSecurityGuard.redactSecrets(
+            err.message ?? err.type.name,
+          );
+          _logNetErrorThrottled(
+            '${err.requestOptions.uri.host}:$redacted',
+            redacted,
           );
           handler.next(err);
         },
       ),
     );
     return dio;
+  }
+
+  static final Map<String, DateTime> _lastNetLogAt = {};
+
+  static void _logNetErrorThrottled(String key, String message) {
+    final now = DateTime.now();
+    final prev = _lastNetLogAt[key];
+    if (prev != null && now.difference(prev) < const Duration(seconds: 8)) {
+      return;
+    }
+    if (_lastNetLogAt.length > 40) {
+      _lastNetLogAt.clear();
+    }
+    _lastNetLogAt[key] = now;
+    PrisvaLogger.log('Net', 'Request error: $message');
   }
 
   Future<void> _assertSafeTarget(
@@ -287,7 +305,7 @@ class ResilientDioClient {
   Future<Response<dynamic>> getJson(
     Uri url, {
     Map<String, String>? headers,
-    int maxRetries = 1,
+    int maxRetries = 2,
     bool allowLocalNetwork = false,
     CancelToken? cancelToken,
   }) async {
@@ -322,6 +340,10 @@ class ResilientDioClient {
         );
       } on DioException catch (e) {
         if (attempt >= maxRetries || !_shouldRetry(e)) rethrow;
+        if (e.type == DioExceptionType.connectionError ||
+            e.type == DioExceptionType.connectionTimeout) {
+          DohResolver.rotateOrInvalidate(url.host);
+        }
         attempt += 1;
         await Future<void>.delayed(Duration(milliseconds: 350 * attempt));
       }
@@ -403,7 +425,7 @@ class ResilientDioClient {
   Future<Response<String>> getText(
     Uri url, {
     Map<String, String>? headers,
-    int maxRetries = 1,
+    int maxRetries = 2,
     bool allowLocalNetwork = false,
     CancelToken? cancelToken,
   }) async {
@@ -431,6 +453,10 @@ class ResilientDioClient {
         );
       } on DioException catch (e) {
         if (attempt >= maxRetries || !_shouldRetry(e)) rethrow;
+        if (e.type == DioExceptionType.connectionError ||
+            e.type == DioExceptionType.connectionTimeout) {
+          DohResolver.rotateOrInvalidate(url.host);
+        }
         attempt += 1;
         await Future<void>.delayed(Duration(milliseconds: 350 * attempt));
       }

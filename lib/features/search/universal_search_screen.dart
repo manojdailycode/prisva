@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:prisva_app/core/layout/prisva_layout.dart';
 import 'package:prisva_app/core/network/prisva_network_check.dart';
+import 'package:prisva_app/core/theme/prisva_motion.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/widgets/glass_container.dart';
 import 'package:prisva_app/core/widgets/media_cards.dart';
@@ -131,6 +132,8 @@ class _UniversalSearchScreenState extends ConsumerState<UniversalSearchScreen> {
           final columns = PrisvaLayout.posterColumns(maxWidth);
 
           return CustomScrollView(
+            primary: false,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             slivers: [
               SliverToBoxAdapter(
                 child: _SearchHeader(
@@ -215,11 +218,35 @@ class _UniversalSearchScreenState extends ConsumerState<UniversalSearchScreen> {
               else if (remoteAsync.isLoading &&
                   matchingCatalog.isEmpty &&
                   matchingFiles.isEmpty)
-                const SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: PrisvaBrandedLoader(
-                    title: 'Searching Live Catalog',
-                    subtitle: 'Checking AniList · Kitsu · TMDB...',
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    tokens.gutterLg,
+                    tokens.gutterSm,
+                    tokens.gutterLg,
+                    bottomInset + tokens.gutterXl,
+                  ),
+                  sliver: SliverGrid(
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: columns,
+                      crossAxisSpacing: tokens.gutterMd,
+                      mainAxisSpacing: tokens.gutterLg,
+                      mainAxisExtent: _posterExtent(
+                        context: context,
+                        maxWidth: maxWidth,
+                        columns: columns,
+                        tokens: tokens,
+                      ),
+                    ),
+                    delegate: SliverChildBuilderDelegate(
+                      (_, _) => PrisvaPosterSkeleton(
+                        width:
+                            (maxWidth -
+                                tokens.gutterLg * 2 -
+                                tokens.gutterMd * (columns - 1)) /
+                            columns,
+                      ),
+                      childCount: columns * 3,
+                    ),
                   ),
                 )
               else if (matchingCatalog.isEmpty && matchingFiles.isEmpty)
@@ -282,10 +309,11 @@ class _UniversalSearchScreenState extends ConsumerState<UniversalSearchScreen> {
                       tokens.gutterLg,
                       tokens.gutterSm,
                     ),
-                    sliver: const SliverToBoxAdapter(
-                      child: PrisvaBrandedLoader.inline(
-                        label: 'Fetching more live results...',
-                        subtitle: 'AniList · TMDB',
+                    sliver: SliverToBoxAdapter(
+                      child: PrisvaSkeletonBlock(
+                        width: double.infinity,
+                        height: 6,
+                        borderRadius: tokens.radiusPill,
                       ),
                     ),
                   ),
@@ -397,9 +425,19 @@ class _UniversalSearchScreenState extends ConsumerState<UniversalSearchScreen> {
                       ),
                       delegate: SliverChildBuilderDelegate((context, index) {
                         final item = matchingCatalog[index];
-                        return PosterCard(
-                          item: item,
-                          onTap: () => context.push('/detail/${item.id}'),
+                        final heroTag = 'hero_search_${item.id}';
+                        return PrisvaStaggerEntrance(
+                          index: index,
+                          child: PosterCard(
+                            item: item,
+                            heroTag: heroTag,
+                            onTap: () => context.push(
+                              Uri(
+                                path: '/detail/${item.id}',
+                                queryParameters: {'heroTag': heroTag},
+                              ).toString(),
+                            ),
+                          ),
                         );
                       }, childCount: matchingCatalog.length),
                     ),

@@ -8,6 +8,9 @@ import 'package:prisva_app/core/theme/theme_controller.dart';
 
 enum GlassStyle { clear, frosted, tinted, solid }
 
+/// Unified, performance-safe floating surface for chrome, sheets, and bars.
+/// Wraps [BackdropFilter] in [RepaintBoundary], clamps blur sigma <= 24.0,
+/// and adapts cleanly across all [PrisvaDesignStyle] presets.
 class GlassSurface extends ConsumerWidget {
   const GlassSurface({
     super.key,
@@ -19,6 +22,7 @@ class GlassSurface extends ConsumerWidget {
     this.width,
     this.height,
     this.tint,
+    this.fillColor,
   });
 
   final Widget child;
@@ -29,6 +33,7 @@ class GlassSurface extends ConsumerWidget {
   final double? width;
   final double? height;
   final Color? tint;
+  final Color? fillColor;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -37,17 +42,30 @@ class GlassSurface extends ConsumerWidget {
     final reduceTransparency =
         MediaQuery.highContrastOf(context) ||
         ref.watch(themeControllerProvider.select((s) => s.reduceTransparency));
-    final effectiveStyle = reduceTransparency ? GlassStyle.solid : style;
-    final fill = _fill(tokens, effectiveStyle, tint ?? tokens.accentPrimary);
-    final alpha = fill.a;
+
+    final isOpaquePreset =
+        tokens.designStyle == PrisvaDesignStyle.oledCinema ||
+        tokens.designStyle == PrisvaDesignStyle.editorialMinimal ||
+        tokens.designStyle == PrisvaDesignStyle.material3;
+
+    final effectiveStyle = reduceTransparency
+        ? GlassStyle.solid
+        : (isOpaquePreset && tokens.glassBlurSigma <= 0.5
+              ? GlassStyle.solid
+              : style);
+
+    final baseFill =
+        fillColor ??
+        _fill(tokens, effectiveStyle, tint ?? tokens.accentPrimary);
+    final alpha = baseFill.a;
+    final showRim = effectiveStyle != GlassStyle.solid && tokens.hasGlassRim;
+
     final surface = CustomPaint(
       foregroundPainter: _GlassRimPainter(
         radius: radius,
-        top: Colors.white.withValues(alpha: tokens.isDark ? 0.5 : 0.8),
-        bottom: (tokens.isDark ? Colors.white : Colors.black).withValues(
-          alpha: tokens.isDark ? 0.08 : 0.1,
-        ),
-        sheen: effectiveStyle != GlassStyle.solid,
+        top: showRim ? tokens.glassRimTopLeft : tokens.borderHairline,
+        bottom: showRim ? tokens.glassRimBottomRight : tokens.borderHairline,
+        sheen: showRim,
       ),
       child: Container(
         width: width,
@@ -59,43 +77,56 @@ class GlassSurface extends ConsumerWidget {
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
-              fill.withValues(alpha: (alpha + 0.04).clamp(0.0, 1.0)),
-              fill.withValues(alpha: (alpha - 0.02).clamp(0.0, 1.0)),
+              baseFill.withValues(alpha: (alpha + 0.04).clamp(0.0, 1.0)),
+              baseFill.withValues(alpha: (alpha - 0.02).clamp(0.0, 1.0)),
             ],
           ),
         ),
         child: Material(type: MaterialType.transparency, child: child),
       ),
     );
+
+    final defaultStyleSigma = switch (effectiveStyle) {
+      GlassStyle.clear => tokens.glassBlurSigma,
+      GlassStyle.frosted => (tokens.glassBlurSigma * 1.15).clamp(0.0, 24.0),
+      GlassStyle.tinted => (tokens.glassBlurSigma * 0.85).clamp(0.0, 24.0),
+      GlassStyle.solid => 0.0,
+    };
     final sigma = effectiveStyle == GlassStyle.solid
         ? 0.0
-        : (blurSigma ??
-              switch (effectiveStyle) {
-                GlassStyle.clear => 26.0,
-                GlassStyle.frosted => 28.0,
-                GlassStyle.tinted => 20.0,
-                GlassStyle.solid => 0.0,
-              });
-    final content = sigma == 0
+        : (blurSigma ?? defaultStyleSigma).clamp(0.0, 24.0);
+
+    final content = sigma <= 0.1
         ? surface
         : BackdropFilter(
             filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
             child: surface,
           );
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: tokens.isDark
-            ? const []
-            : [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.08),
-                  blurRadius: 24,
-                  offset: const Offset(0, 10),
-                ),
-              ],
+
+    return RepaintBoundary(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          boxShadow: tokens.hasAccentBorderGlow
+              ? [
+                  BoxShadow(
+                    color: tokens.accentPrimary.withValues(alpha: 0.18),
+                    blurRadius: 18,
+                    spreadRadius: 0,
+                  ),
+                ]
+              : (tokens.isDark
+                    ? const []
+                    : [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.08),
+                          blurRadius: 24,
+                          offset: const Offset(0, 10),
+                        ),
+                      ]),
+        ),
+        child: ClipRRect(borderRadius: radius, child: content),
       ),
-      child: ClipRRect(borderRadius: radius, child: content),
     );
   }
 
@@ -105,15 +136,21 @@ class GlassSurface extends ConsumerWidget {
     }
     if (tokens.isDark) {
       return switch (style) {
-        GlassStyle.clear => Colors.white.withValues(alpha: 0.12),
-        GlassStyle.frosted => Colors.white.withValues(alpha: 0.2),
+        GlassStyle.clear => tokens.surfaceElevated.withValues(
+          alpha: tokens.glassOpacity,
+        ),
+        GlassStyle.frosted => tokens.surfaceElevated.withValues(
+          alpha: (tokens.glassOpacity + 0.08).clamp(0.12, 0.85),
+        ),
         GlassStyle.tinted => tint.withValues(alpha: 0.26),
         GlassStyle.solid => tokens.surfaceElevated,
       };
     }
     return switch (style) {
-      GlassStyle.clear => Colors.white.withValues(alpha: 0.36),
-      GlassStyle.frosted => Colors.white.withValues(alpha: 0.6),
+      GlassStyle.clear => Colors.white.withValues(alpha: tokens.glassOpacity),
+      GlassStyle.frosted => Colors.white.withValues(
+        alpha: (tokens.glassOpacity + 0.18).clamp(0.35, 0.92),
+      ),
       GlassStyle.tinted => tint.withValues(alpha: 0.22),
       GlassStyle.solid => tokens.surfaceElevated,
     };

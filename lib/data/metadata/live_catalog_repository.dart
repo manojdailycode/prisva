@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:prisva_app/core/config/feature_flags.dart';
@@ -428,8 +429,9 @@ final liveRemoteSearchProvider = FutureProvider.autoDispose
       final query = rawQuery.trim();
       if (query.length < 2) return const [];
 
-      // Cancellable debounce so typing stays 60fps and unmounts leave zero timers.
+      // Cancellable debounce + Dio CancelToken so typing stays 60fps and aborts in-flight calls.
       var cancelled = false;
+      final cancelToken = CancelToken();
       final debounce = Completer<void>();
       final timer = Timer(const Duration(milliseconds: 350), () {
         if (!debounce.isCompleted) debounce.complete();
@@ -437,6 +439,9 @@ final liveRemoteSearchProvider = FutureProvider.autoDispose
       ref.onDispose(() {
         cancelled = true;
         timer.cancel();
+        if (!cancelToken.isCancelled) {
+          cancelToken.cancel('Search query superseded');
+        }
         if (!debounce.isCompleted) debounce.complete();
       });
       await debounce.future;
@@ -455,6 +460,7 @@ final liveRemoteSearchProvider = FutureProvider.autoDispose
                     proxyUrl: creds.tmdbProxyUrl,
                     language: creds.metadataLanguage,
                     includeAdult: creds.includeAdult,
+                    cancelToken: cancelToken,
                   )
                   .timeout(
                     const Duration(seconds: 6),
@@ -466,6 +472,7 @@ final liveRemoteSearchProvider = FutureProvider.autoDispose
               query,
               includeAdult: creds.includeAdult,
               proxyUrl: creds.tmdbProxyUrl,
+              cancelToken: cancelToken,
             )
             .timeout(const Duration(seconds: 6), onTimeout: () => const []),
       ]);

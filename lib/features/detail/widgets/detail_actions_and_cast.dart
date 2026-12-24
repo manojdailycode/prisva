@@ -11,45 +11,53 @@ extension _DetailSheetsAndCast on _MediaDetailScreenState {
         separatorBuilder: (_, _) => SizedBox(width: tokens.gutterMd),
         itemBuilder: (context, index) {
           final person = cast[index];
-          return GestureDetector(
-            onTap: () => context.push('/person/${person.id}'),
-            child: SizedBox(
-              width: 84,
-              child: Column(
-                children: [
-                  ClipOval(
-                    child: SizedBox(
-                      width: 68,
-                      height: 68,
-                      child: PrisvaArtworkSurface(
-                        colors: MediaItem.defaultArtworkColors,
-                        title: person.name,
-                        imageUrl: person.imageUrl,
-                        icon: Icons.person_outline_rounded,
+          return PrisvaStaggerEntrance(
+            index: index,
+            child: Material(
+              type: MaterialType.transparency,
+              borderRadius: BorderRadius.circular(tokens.radiusCard),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => context.push('/person/${person.id}'),
+                child: SizedBox(
+                  width: 84,
+                  child: Column(
+                    children: [
+                      ClipOval(
+                        child: SizedBox(
+                          width: 68,
+                          height: 68,
+                          child: PrisvaArtworkSurface(
+                            colors: MediaItem.defaultArtworkColors,
+                            title: person.name,
+                            imageUrl: person.imageUrl,
+                            icon: Icons.person_outline_rounded,
+                          ),
+                        ),
                       ),
-                    ),
+                      SizedBox(height: tokens.gutterXs),
+                      Text(
+                        person.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: tokens.metaLabel.copyWith(
+                          color: tokens.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        person.role,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: tokens.badgeMicro.copyWith(
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                    ],
                   ),
-                  SizedBox(height: tokens.gutterXs),
-                  Text(
-                    person.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: tokens.metaLabel.copyWith(
-                      color: tokens.textPrimary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  Text(
-                    person.role,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: tokens.badgeMicro.copyWith(
-                      color: tokens.textSecondary,
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           );
@@ -178,6 +186,7 @@ extension _DetailSheetsAndCast on _MediaDetailScreenState {
 
     showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       backgroundColor: tokens.surfaceElevated,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
@@ -359,6 +368,7 @@ extension _DetailSheetsAndCast on _MediaDetailScreenState {
     final tokens = context.tokens;
     showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       backgroundColor: tokens.surfaceElevated,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(

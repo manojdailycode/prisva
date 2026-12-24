@@ -4,8 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:prisva_app/core/layout/prisva_layout.dart';
 import 'package:prisva_app/core/network/prisva_network_check.dart';
+import 'package:prisva_app/core/theme/prisva_motion.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
+import 'package:prisva_app/core/theme/theme_controller.dart';
 import 'package:prisva_app/core/widgets/glass_pill_button.dart';
 import 'package:prisva_app/core/widgets/media_cards.dart';
 import 'package:prisva_app/core/widgets/prisva_state_views.dart';
@@ -115,6 +118,10 @@ class _BrowseCatalogScreenState extends ConsumerState<BrowseCatalogScreen> {
     final activeQuery = state.activeQuery;
     final items = state.items;
 
+    final cardPreset = ref.watch(
+      themeControllerProvider.select((s) => s.cardSizePreset),
+    );
+
     return Scaffold(
       backgroundColor: tokens.canvas,
       body: RefreshIndicator(
@@ -124,7 +131,10 @@ class _BrowseCatalogScreenState extends ConsumerState<BrowseCatalogScreen> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final maxWidth = constraints.maxWidth;
-            final columns = maxWidth >= 840 ? 4 : (maxWidth >= 520 ? 3 : 2);
+            final columns = PrisvaLayout.posterColumns(
+              maxWidth,
+              preset: cardPreset,
+            );
             final extent = _posterExtent(context, maxWidth, columns, tokens);
             final posterWidth =
                 (maxWidth -
@@ -133,7 +143,12 @@ class _BrowseCatalogScreenState extends ConsumerState<BrowseCatalogScreen> {
                 columns;
 
             return CustomScrollView(
+              key: PageStorageKey<String>(
+                'prisva_browse_${widget.category}_${widget.isRootDestination}',
+              ),
               controller: _scrollController,
+              primary: false,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
                 SliverPadding(
@@ -177,49 +192,31 @@ class _BrowseCatalogScreenState extends ConsumerState<BrowseCatalogScreen> {
                                 ],
                               ),
                             ),
-                            if (widget.isRootDestination)
-                              IconButton(
-                                tooltip: 'Search in category',
-                                onPressed: () {
-                                  setState(
-                                    () => _showSearchBar = !_showSearchBar,
-                                  );
-                                  if (!_showSearchBar &&
-                                      _searchController.text.isNotEmpty) {
-                                    _searchController.clear();
-                                    notifier.setSearchQuery('');
-                                  }
-                                },
-                                icon: Icon(
-                                  _showSearchBar
-                                      ? Icons.close_rounded
-                                      : Icons.search_rounded,
-                                ),
-                              )
-                            else
-                              GlassCircleButton(
-                                size: 40,
-                                icon: _showSearchBar
-                                    ? Icons.close_rounded
-                                    : Icons.search_rounded,
-                                semanticLabel: 'Search in category',
-                                onTap: () {
-                                  setState(
-                                    () => _showSearchBar = !_showSearchBar,
-                                  );
-                                  if (!_showSearchBar &&
-                                      _searchController.text.isNotEmpty) {
-                                    _searchController.clear();
-                                    notifier.setSearchQuery('');
-                                  }
-                                },
-                              ),
+                            GlassCircleButton(
+                              size: 44,
+                              icon: _showSearchBar
+                                  ? Icons.close_rounded
+                                  : Icons.search_rounded,
+                              semanticLabel: 'Search in category',
+                              iconColor: tokens.textPrimary,
+                              onTap: () {
+                                setState(
+                                  () => _showSearchBar = !_showSearchBar,
+                                );
+                                if (!_showSearchBar &&
+                                    _searchController.text.isNotEmpty) {
+                                  _searchController.clear();
+                                  notifier.setSearchQuery('');
+                                }
+                              },
+                            ),
                             if (widget.isRootDestination) ...[
                               SizedBox(width: tokens.gutterXs),
                               GlassCircleButton(
-                                size: 48,
+                                size: 44,
                                 icon: Icons.notifications_outlined,
                                 semanticLabel: 'Release notifications',
+                                iconColor: tokens.textPrimary,
                                 onTap: () => context.push('/notifications'),
                               ),
                               SizedBox(width: tokens.gutterXs),
@@ -427,9 +424,19 @@ class _BrowseCatalogScreenState extends ConsumerState<BrowseCatalogScreen> {
                       ),
                       delegate: SliverChildBuilderDelegate((context, index) {
                         final item = items[index];
-                        return PosterCard(
-                          item: item,
-                          onTap: () => context.push('/detail/${item.id}'),
+                        final heroTag = 'hero_browse_${item.id}';
+                        return PrisvaStaggerEntrance(
+                          index: index,
+                          child: PosterCard(
+                            item: item,
+                            heroTag: heroTag,
+                            onTap: () => context.push(
+                              Uri(
+                                path: '/detail/${item.id}',
+                                queryParameters: {'heroTag': heroTag},
+                              ).toString(),
+                            ),
+                          ),
                         );
                       }, childCount: items.length),
                     ),
@@ -686,6 +693,7 @@ class _BrowseCatalogScreenState extends ConsumerState<BrowseCatalogScreen> {
     final tokens = context.tokens;
     showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       backgroundColor: tokens.surfaceElevated,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(

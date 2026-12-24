@@ -1,13 +1,14 @@
-import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
+import 'package:prisva_app/core/widgets/glass_pill_button.dart';
 
 Future<void> showPrisvaProfileSheet(BuildContext context) {
   final tokens = context.tokens;
   return showModalBottomSheet<void>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
     barrierColor: tokens.scrimTop,
@@ -15,60 +16,66 @@ Future<void> showPrisvaProfileSheet(BuildContext context) {
       top: false,
       child: FractionallySizedBox(
         heightFactor: 0.86,
-        child: Container(
-          padding: EdgeInsets.fromLTRB(
-            tokens.gutterLg,
-            tokens.gutterLg,
-            tokens.gutterLg,
-            MediaQuery.paddingOf(sheetContext).bottom + tokens.gutterMd,
+        child: Material(
+          color: tokens.surfaceElevated.withValues(
+            alpha: tokens.isDark ? 0.96 : 0.98,
           ),
-          decoration: BoxDecoration(
-            color: tokens.surfaceElevated.withValues(
-              alpha: tokens.isDark ? 0.96 : 0.98,
-            ),
+          shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.vertical(
               top: Radius.circular(tokens.radiusHero),
             ),
-            border: Border.all(color: tokens.glassRimTopLeft),
+            side: BorderSide(color: tokens.glassRimTopLeft),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  margin: EdgeInsets.only(bottom: tokens.gutterLg),
-                  decoration: BoxDecoration(
-                    color: tokens.textMuted.withValues(alpha: 0.45),
-                    borderRadius: BorderRadius.circular(tokens.radiusPill),
+          clipBehavior: Clip.antiAlias,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              tokens.gutterLg,
+              tokens.gutterLg,
+              tokens.gutterLg,
+              MediaQuery.paddingOf(sheetContext).bottom + tokens.gutterMd,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    margin: EdgeInsets.only(bottom: tokens.gutterLg),
+                    decoration: BoxDecoration(
+                      color: tokens.textMuted.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(tokens.radiusPill),
+                    ),
                   ),
                 ),
-              ),
-              Text('Profile & Settings', style: tokens.titleSection),
-              SizedBox(height: tokens.gutterMd),
-              Expanded(
-                child: ListView(
-                  padding: EdgeInsets.zero,
-                  children: [
-                    for (final entry in _profileEntries)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(entry.icon, color: tokens.accentPrimary),
-                        title: Text(entry.label, style: tokens.bodyPrimary),
-                        trailing: Icon(
-                          Icons.chevron_right_rounded,
-                          color: tokens.textMuted,
+                Text('Profile & Settings', style: tokens.titleSection),
+                SizedBox(height: tokens.gutterMd),
+                Expanded(
+                  child: ListView(
+                    padding: EdgeInsets.zero,
+                    children: [
+                      for (final entry in _profileEntries)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(
+                            entry.icon,
+                            color: tokens.accentPrimary,
+                          ),
+                          title: Text(entry.label, style: tokens.bodyPrimary),
+                          trailing: Icon(
+                            Icons.chevron_right_rounded,
+                            color: tokens.textMuted,
+                          ),
+                          onTap: () {
+                            Navigator.of(sheetContext).pop();
+                            context.push(entry.route);
+                          },
                         ),
-                        onTap: () {
-                          Navigator.of(sheetContext).pop();
-                          context.push(entry.route);
-                        },
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -77,34 +84,19 @@ Future<void> showPrisvaProfileSheet(BuildContext context) {
 }
 
 class ProfileAvatarButton extends StatelessWidget {
-  const ProfileAvatarButton({super.key, this.size = 48});
+  const ProfileAvatarButton({super.key, this.size = 44});
 
   final double size;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    return Semantics(
-      button: true,
-      label: 'Profile and settings',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          HapticFeedback.selectionClick();
-          showPrisvaProfileSheet(context);
-        },
-        child: Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-            color: tokens.glassFill,
-            shape: BoxShape.circle,
-            border: Border.all(color: tokens.glassRimTopLeft),
-          ),
-          alignment: Alignment.center,
-          child: Icon(Icons.person_outline_rounded, color: tokens.textPrimary),
-        ),
-      ),
+    return GlassCircleButton(
+      size: size,
+      icon: Icons.person_outline_rounded,
+      semanticLabel: 'Profile and settings',
+      iconColor: tokens.textPrimary,
+      onTap: () => showPrisvaProfileSheet(context),
     );
   }
 }

@@ -165,14 +165,13 @@ extension _DetailMovieSeriesSections on _MediaDetailScreenState {
         ],
       ),
       SizedBox(height: tokens.gutterMd),
-      if (seasonAsync != null && seasonAsync.isLoading)
-        Padding(
-          padding: EdgeInsets.symmetric(vertical: tokens.gutterXl),
-          child: Center(
-            child: CircularProgressIndicator(color: tokens.accentPrimary),
-          ),
-        )
-      else if (eps.isEmpty)
+      if (seasonAsync != null && seasonAsync.isLoading) ...[
+        const PrisvaEpisodeRowSkeleton(),
+        SizedBox(height: tokens.gutterMd),
+        const PrisvaEpisodeRowSkeleton(),
+        SizedBox(height: tokens.gutterMd),
+        const PrisvaEpisodeRowSkeleton(),
+      ] else if (eps.isEmpty)
         Padding(
           padding: EdgeInsets.symmetric(vertical: tokens.gutterLg),
           child: Text(
@@ -181,41 +180,45 @@ extension _DetailMovieSeriesSections on _MediaDetailScreenState {
           ),
         )
       else
-        ...eps.map(
-          (ep) => Padding(
+        ...eps.asMap().entries.map((entry) {
+          final ep = entry.value;
+          return Padding(
             padding: EdgeInsets.only(bottom: tokens.gutterMd),
-            child: _EpisodeRowCard(
-              item: bundle.item,
-              episode: ep,
-              isNotified: _notifiedEpisodes.contains(ep.id),
-              onNotifyTap: () {
-                _mutate(() => _notifiedEpisodes.add(ep.id));
-                showReleaseAlertsSignInSheet(context, item: bundle.item);
-              },
-              onPlayTap: () => _openPlayer(
-                context,
-                bundle,
-                episodeLabel: 'S${ep.seasonNumber} · E${ep.episodeNumber}',
-                seasonNumber: ep.seasonNumber,
-                episodeNumber: ep.episodeNumber,
-              ),
-              onDownloadTap: () => showDownloadOptionsSheet(
-                context,
+            child: PrisvaStaggerEntrance(
+              index: entry.key,
+              child: _EpisodeRowCard(
                 item: bundle.item,
-                streams: bundle.streams,
-                episodeLabel: 'S${ep.seasonNumber} · E${ep.episodeNumber}',
-                seasonNumber: ep.seasonNumber,
-                episodeNumber: ep.episodeNumber,
-              ),
-              onLongPress: () => _showEpisodeActionsSheet(
-                context,
-                bundle,
-                ep,
-                ep.isReleased(),
+                episode: ep,
+                isNotified: _notifiedEpisodes.contains(ep.id),
+                onNotifyTap: () {
+                  _mutate(() => _notifiedEpisodes.add(ep.id));
+                  showReleaseAlertsSignInSheet(context, item: bundle.item);
+                },
+                onPlayTap: () => _openPlayer(
+                  context,
+                  bundle,
+                  episodeLabel: 'S${ep.seasonNumber} · E${ep.episodeNumber}',
+                  seasonNumber: ep.seasonNumber,
+                  episodeNumber: ep.episodeNumber,
+                ),
+                onDownloadTap: () => showDownloadOptionsSheet(
+                  context,
+                  item: bundle.item,
+                  streams: bundle.streams,
+                  episodeLabel: 'S${ep.seasonNumber} · E${ep.episodeNumber}',
+                  seasonNumber: ep.seasonNumber,
+                  episodeNumber: ep.episodeNumber,
+                ),
+                onLongPress: () => _showEpisodeActionsSheet(
+                  context,
+                  bundle,
+                  ep,
+                  ep.isReleased(),
+                ),
               ),
             ),
-          ),
-        ),
+          );
+        }),
     ];
   }
 }

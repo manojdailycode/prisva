@@ -7,6 +7,7 @@ import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/theme/theme_controller.dart';
 import 'package:prisva_app/core/widgets/glass_pill_button.dart';
 import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
+import 'package:prisva_app/data/metadata/trailer_resolver_service.dart';
 import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
 import 'package:prisva_app/features/detail/anime_character_seiyuu_screens.dart';
@@ -79,10 +80,19 @@ void main() {
   );
 
   testWidgets(
-    'InAppTrailerSheet uses dark HUD buttons in Light Mode and fires onWatchFull',
+    'InAppTrailerSheet resolves trailer stream lazily into VideoPlayerEngine in Light Mode and fires onWatchFull',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
+      final fakeEngine = FakeVideoPlayerEngine();
+      final fakeResolver = _FakeTrailerResolver(
+        TrailerResolutionResult(
+          youtubeId: 'dQw4w9WgXcQ',
+          title: 'ONE PIECE · Official PV',
+          muxedStreamUri: Uri.parse('https://example.com/trailer.mp4'),
+          source: TrailerPlaybackSource.nativeStream,
+        ),
+      );
       var watchFullCalled = false;
       final item = MediaItem(
         id: 'al-21',
@@ -98,7 +108,13 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            trailerResolverProvider.overrideWithValue(fakeResolver),
+            videoPlayerEngineFactoryProvider.overrideWithValue(
+              () => fakeEngine,
+            ),
+          ],
           child: MaterialApp(
             theme: PrisvaTokens.resolve(
               brightness: Brightness.light,
@@ -124,17 +140,75 @@ void main() {
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
 
+      expect(
+        fakeEngine.lastOpenedUri,
+        Uri.parse('https://example.com/trailer.mp4'),
+      );
+      expect(find.byType(Slider), findsOneWidget);
       final pauseBtn = tester.widget<GlassCircleButton>(
         find.byWidgetPredicate(
           (w) => w is GlassCircleButton && w.semanticLabel == 'Pause trailer',
         ),
       );
-      expect(pauseBtn.fillColor, const Color(0xBA141418));
       expect(pauseBtn.iconColor, Colors.white);
 
       await tester.tap(find.text('Watch Full Title'));
       await tester.pumpAndSettle();
       expect(watchFullCalled, isTrue);
+    },
+  );
+
+  testWidgets(
+    'InAppTrailerSheet shows honest Search Trailer on YouTube state when no trailer resolves',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final fakeResolver = _FakeTrailerResolver(
+        const TrailerResolutionResult(
+          title: 'Unknown Movie · Official Preview',
+          source: TrailerPlaybackSource.unavailable,
+        ),
+      );
+      final item = MediaItem(
+        id: 'tmdb-movie-999999',
+        title: 'Unknown Movie',
+        type: MediaType.movie,
+        year: 2026,
+        rating: 0,
+        genres: const [],
+        qualityBadge: 'HD',
+        accentColors: MediaItem.defaultArtworkColors,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            trailerResolverProvider.overrideWithValue(fakeResolver),
+          ],
+          child: MaterialApp(
+            theme: PrisvaTokens.resolve(
+              brightness: Brightness.dark,
+              mood: PrisvaMood.platinum,
+            ).toThemeData(),
+            home: Builder(
+              builder: (ctx) => Scaffold(
+                body: ElevatedButton(
+                  onPressed: () => showInAppTrailerSheet(ctx, item: item),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('No direct trailer stream available'), findsOneWidget);
+      expect(find.text('Search Trailer on YouTube'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
     },
   );
 
@@ -169,7 +243,22 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            trailerResolverProvider.overrideWithValue(
+              _FakeTrailerResolver(
+                TrailerResolutionResult(
+                  youtubeId: 'dQw4w9WgXcQ',
+                  title: 'Official Teaser',
+                  muxedStreamUri: Uri.parse('https://example.com/teaser.mp4'),
+                  source: TrailerPlaybackSource.nativeStream,
+                ),
+              ),
+            ),
+            videoPlayerEngineFactoryProvider.overrideWithValue(
+              () => FakeVideoPlayerEngine(),
+            ),
+          ],
           child: MaterialApp(
             theme: PrisvaTokens.resolve(
               brightness: Brightness.dark,
@@ -552,7 +641,22 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            trailerResolverProvider.overrideWithValue(
+              _FakeTrailerResolver(
+                TrailerResolutionResult(
+                  youtubeId: 'dQw4w9WgXcQ',
+                  title: 'Official Teaser',
+                  muxedStreamUri: Uri.parse('https://example.com/teaser.mp4'),
+                  source: TrailerPlaybackSource.nativeStream,
+                ),
+              ),
+            ),
+            videoPlayerEngineFactoryProvider.overrideWithValue(
+              () => FakeVideoPlayerEngine(),
+            ),
+          ],
           child: MaterialApp(
             theme: PrisvaTokens.resolve(
               brightness: Brightness.light,
@@ -596,4 +700,20 @@ void main() {
       expect(find.text('Official Trailer'), findsOneWidget);
     },
   );
+}
+
+class _FakeTrailerResolver implements TrailerResolverService {
+  _FakeTrailerResolver(this.result);
+
+  final TrailerResolutionResult result;
+
+  @override
+  Future<TrailerResolutionResult> resolveForItem(
+    MediaItem item, {
+    String? preferredYoutubeId,
+    String? preferredTitle,
+    bool previewOnly = false,
+  }) async {
+    return result;
+  }
 }

@@ -48,7 +48,9 @@ void main() {
             mood: PrisvaMood.bronze,
           ).toThemeData();
 
+          var screenSeq = 0;
           Future<void> pumpWithScale(Widget child) async {
+            final idx = screenSeq++;
             final recorded = <String>[];
             final prevOnError = FlutterError.onError;
             FlutterError.onError = (details) {
@@ -58,12 +60,14 @@ void main() {
             try {
               await tester.pumpWidget(
                 ProviderScope(
+                  key: ValueKey<String>('resp_scope_$idx'),
                   overrides: [
                     sharedPreferencesProvider.overrideWithValue(prefs),
                     secureVaultProvider.overrideWithValue(vault),
                     useDemoCatalogSeedProvider.overrideWithValue(true),
                   ],
                   child: MaterialApp(
+                    key: ValueKey<String>('resp_app_$idx'),
                     theme: theme,
                     builder: (context, inner) => MediaQuery(
                       data: MediaQuery.of(context)

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'package:prisva_app/core/layout/prisva_layout.dart';
+import 'package:prisva_app/core/theme/prisva_motion.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/widgets/glass_container.dart';
 
@@ -46,18 +47,26 @@ class _GlassPillButtonState extends State<GlassPillButton> {
     return Semantics(
       button: true,
       label: widget.semanticsLabel ?? widget.label,
+      excludeSemantics: widget.semanticsLabel != null,
       child: GestureDetector(
         onTapDown: (_) => setState(() => _pressed = true),
         onTapUp: (_) => setState(() => _pressed = false),
         onTapCancel: () => setState(() => _pressed = false),
         onTap: _handleTap,
         child: AnimatedScale(
-          scale: _pressed ? 0.95 : 1.0,
-          duration: const Duration(milliseconds: 110),
-          curve: Curves.easeOutCubic,
+          scale: _pressed && !MediaQuery.disableAnimationsOf(context)
+              ? 0.95
+              : 1.0,
+          duration: PrisvaMotion.resolveDuration(
+            context,
+            PrisvaMotion.tapFeedback,
+          ),
+          curve: PrisvaMotion.standardCurve,
           child: GlassContainer(
             blurSigma: widget.isPrimary ? 0 : 20,
-            fillColor: widget.isPrimary ? tokens.accentPrimary : tokens.glassFill,
+            fillColor: widget.isPrimary
+                ? tokens.accentPrimary
+                : tokens.glassFill,
             borderRadius: BorderRadius.circular(tokens.radiusPill),
             padding: EdgeInsets.symmetric(
               horizontal: widget.horizontalPadding,
@@ -140,12 +149,17 @@ class _GlassCircleButtonState extends State<GlassCircleButton> {
           widget.onTap();
         },
         child: AnimatedScale(
-          scale: _pressed ? 0.92 : 1.0,
-          duration: const Duration(milliseconds: 110),
-          curve: Curves.easeOutCubic,
+          scale: _pressed && !MediaQuery.disableAnimationsOf(context)
+              ? 0.92
+              : 1.0,
+          duration: PrisvaMotion.resolveDuration(
+            context,
+            PrisvaMotion.tapFeedback,
+          ),
+          curve: PrisvaMotion.standardCurve,
           child: SizedBox(
-            width: widget.size < 44 ? 44 : widget.size,
-            height: widget.size < 44 ? 44 : widget.size,
+            width: widget.size < 48 ? 48 : widget.size,
+            height: widget.size < 48 ? 48 : widget.size,
             child: Center(
               child: GlassContainer(
                 width: widget.size,

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:prisva_app/core/layout/prisva_layout.dart';
+import 'package:prisva_app/core/theme/prisva_motion.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/theme/theme_controller.dart';
 import 'package:prisva_app/core/widgets/glass_container.dart';
@@ -34,9 +35,10 @@ part 'widgets/detail_episode_components.dart';
 /// Unified adaptive Detail Screen handling Released Movies, Unreleased Movies,
 /// TV Series (with locked future episodes), and Anime (with Segmented Tabs).
 class MediaDetailScreen extends ConsumerStatefulWidget {
-  const MediaDetailScreen({super.key, required this.mediaId});
+  const MediaDetailScreen({super.key, required this.mediaId, this.heroTag});
 
   final String mediaId;
+  final String? heroTag;
 
   @override
   ConsumerState<MediaDetailScreen> createState() => _MediaDetailScreenState();
@@ -67,334 +69,403 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
     );
     final bottomInset = MediaQuery.paddingOf(context).bottom;
 
+    final catalogItems =
+        ref.watch(liveCatalogProvider).valueOrNull ?? const <MediaItem>[];
+    final previewItem =
+        catalogItems.cast<MediaItem?>().firstWhere(
+          (i) => i?.id == widget.mediaId,
+          orElse: () => null,
+        ) ??
+        ref
+            .watch(libraryControllerProvider)
+            .findByMediaId(widget.mediaId)
+            ?.item;
+
     return Scaffold(
       backgroundColor: tokens.canvas,
-      body: detailAsync.when(
-        loading: () => const _DetailLoadingView(),
-        error: (_, _) => SafeArea(
-          child: Center(
-            child: Padding(
-              padding: EdgeInsets.all(tokens.gutterLg),
-              child: PrisvaStatusView(
-                icon: Icons.wifi_off_rounded,
-                showBrandEmblem: true,
-                title: 'Couldn\'t Load Title',
-                message: 'Check your Wi-Fi or mobile data connection and try again, or return Home.',
-                primaryLabel: 'Try Again',
-                onPrimaryTap: () =>
-                    ref.invalidate(mediaDetailProvider(widget.mediaId)),
-                secondaryLabel: 'Back to Home',
-                secondaryIcon: Icons.home_outlined,
-                onSecondaryTap: () => context.go('/home'),
-              ),
-            ),
+      body: PrisvaAsyncFadeSwitcher(
+        child: KeyedSubtree(
+          key: ValueKey<String>(
+            detailAsync.isLoading && !detailAsync.hasValue
+                ? 'detail_loading'
+                : (detailAsync.hasError ? 'detail_error' : 'detail_data'),
           ),
-        ),
-        data: (bundle) {
-          final item = bundle.item;
-          final upcoming = item.isUpcoming();
-          final isAnime = item.type == MediaType.anime;
-          final isSeries = item.type == MediaType.series;
-          final libEntry = ref.watch(
-            libraryControllerProvider.select((s) => s.findByMediaId(item.id)),
-          );
-          final isReminded = ref.watch(
-            notificationsControllerProvider.select(
-              (s) => s.isReminded(item.id),
+          child: detailAsync.when(
+            loading: () => _DetailLoadingView(
+              previewItem: previewItem,
+              heroTag: widget.heroTag,
             ),
-          );
-          final topInset = MediaQuery.paddingOf(context).top;
-          final heroHeight = (MediaQuery.sizeOf(context).height * 0.45).clamp(
-            320.0,
-            440.0,
-          );
-
-          return CustomScrollView(
-            slivers: [
-              SliverAppBar(
-                expandedHeight: heroHeight,
-                pinned: true,
-                stretch: true,
-                backgroundColor: tokens.canvas,
-                automaticallyImplyLeading: false,
-                titleSpacing: tokens.gutterLg,
-                title: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    GlassCircleButton(
-                      size: 44,
-                      icon: Icons.arrow_back_ios_new_rounded,
-                      semanticLabel: 'Back',
-                      iconColor: tokens.textPrimary,
-                      onTap: () => context.canPop()
-                          ? context.pop()
-                          : context.go('/home'),
-                    ),
-                    if ((item.airingCountdownLabel ?? item.nextEpisodeLabel) !=
-                            null &&
-                        !upcoming)
-                      Flexible(
-                        child: GlassContainer(
-                          borderRadius: BorderRadius.circular(
-                            tokens.radiusPill,
-                          ),
-                          padding: EdgeInsets.symmetric(
-                            horizontal: tokens.gutterMd,
-                            vertical: 6,
-                          ),
-                          child: Text(
-                            item.airingCountdownLabel ?? item.nextEpisodeLabel!,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: tokens.badgeMicro.copyWith(
-                              color: tokens.textPrimary,
-                            ),
-                          ),
-                        ),
-                      ),
-                    GlassCircleButton(
-                      size: 44,
-                      icon: Icons.more_horiz_rounded,
-                      semanticLabel: 'More options',
-                      iconColor: tokens.textPrimary,
-                      onTap: () => _showMoreSheet(context, bundle),
-                    ),
-                  ],
-                ),
-                flexibleSpace: FlexibleSpaceBar(
-                  background: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      PrisvaArtworkSurface(
-                        colors: item.accentColors,
-                        title: item.title,
-                        imageUrl: item.backdropUrl ?? item.posterUrl,
-                        memCacheWidth: 1280,
-                        showVignette: false,
-                        icon: isAnime
-                            ? Icons.auto_awesome_outlined
-                            : Icons.movie_filter_outlined,
-                      ),
-                      if (ambientGlow)
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: RadialGradient(
-                              center: const Alignment(0, -0.2),
-                              radius: 1.0,
-                              colors: [
-                                tokens.accentPrimary.withValues(alpha: 0.14),
-                                Colors.transparent,
-                              ],
-                            ),
-                          ),
-                        ),
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            stops: const [0.0, 0.18, 0.62, 0.84, 1.0],
-                            colors: [
-                              tokens.canvas.withValues(
-                                alpha: tokens.isDark ? 0.72 : 0.70,
-                              ),
-                              Colors.transparent,
-                              Colors.transparent,
-                              tokens.canvas.withValues(alpha: 0.86),
-                              tokens.canvas,
-                            ],
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        left: tokens.gutterLg,
-                        right: tokens.gutterLg,
-                        bottom: tokens.gutterMd,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (upcoming)
-                              Container(
-                                margin: EdgeInsets.only(
-                                  bottom: tokens.gutterXs,
-                                ),
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: tokens.gutterSm + 2,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: tokens.accentPrimary,
-                                  borderRadius: BorderRadius.circular(
-                                    tokens.radiusPill,
-                                  ),
-                                ),
-                                child: Text(
-                                  'COMING ${item.formattedReleaseBadge()}',
-                                  style: tokens.badgeMicro.copyWith(
-                                    color: tokens.onAccent,
-                                  ),
-                                ),
-                              ),
-                            Text(
-                              item.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: tokens.displayHero.copyWith(
-                                color: tokens.textPrimary,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              _metadataLine(item),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: tokens.metaLabel.copyWith(
-                                color: tokens.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+            error: (_, _) => SafeArea(
+              child: Center(
+                child: Padding(
+                  padding: EdgeInsets.all(tokens.gutterLg),
+                  child: PrisvaStatusView(
+                    icon: Icons.wifi_off_rounded,
+                    showBrandEmblem: true,
+                    title: 'Couldn\'t Load Title',
+                    message: 'Check your Wi-Fi or mobile data connection and try again, or return Home.',
+                    primaryLabel: 'Try Again',
+                    onPrimaryTap: () =>
+                        ref.invalidate(mediaDetailProvider(widget.mediaId)),
+                    secondaryLabel: 'Back to Home',
+                    secondaryIcon: Icons.home_outlined,
+                    onSecondaryTap: () => context.go('/home'),
                   ),
                 ),
               ),
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                  tokens.gutterLg,
-                  tokens.gutterSm,
-                  tokens.gutterLg,
-                  bottomInset + tokens.gutterXl,
+            ),
+            data: (bundle) {
+              final item = bundle.item;
+              final upcoming = item.isUpcoming();
+              final isAnime = item.type == MediaType.anime;
+              final isSeries = item.type == MediaType.series;
+              final libEntry = ref.watch(
+                libraryControllerProvider.select(
+                  (s) => s.findByMediaId(item.id),
                 ),
-                sliver: SliverList(
-                  delegate: SliverChildListDelegate([
-                    // Layer 3: Single Calm Action Row
-                    _buildPrimaryActionRow(
-                      context,
-                      bundle: bundle,
-                      upcoming: upcoming,
-                      isAnime: isAnime,
-                      isSeries: isSeries,
-                      isReminded: isReminded,
-                      inLibrary: libEntry != null,
-                    ),
-                    SizedBox(height: tokens.gutterLg),
+              );
+              final isReminded = ref.watch(
+                notificationsControllerProvider.select(
+                  (s) => s.isReminded(item.id),
+                ),
+              );
+              final enableHero = ref.watch(
+                themeControllerProvider.select((s) => s.enableHeroTransitions),
+              );
+              final topInset = MediaQuery.paddingOf(context).top;
+              final heroHeight = (MediaQuery.sizeOf(context).height * 0.45)
+                  .clamp(320.0, 440.0);
 
-                    // Layer 4: 2-3 Line Expandable Synopsis
-                    GestureDetector(
-                      onTap: () => setState(
-                        () => _synopsisExpanded = !_synopsisExpanded,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            item.synopsis.isEmpty
-                                ? 'Explore cast, trailers, and stream availability.'
-                                : item.synopsis,
-                            maxLines: _synopsisExpanded ? 12 : 3,
-                            overflow: TextOverflow.ellipsis,
-                            style: tokens.bodyPrimary.copyWith(
-                              color: tokens.textSecondary,
+              return CustomScrollView(
+                primary: false,
+                slivers: [
+                  SliverAppBar(
+                    expandedHeight: heroHeight,
+                    pinned: true,
+                    stretch: true,
+                    backgroundColor: tokens.canvas,
+                    automaticallyImplyLeading: false,
+                    titleSpacing: tokens.gutterLg,
+                    title: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        GlassCircleButton(
+                          size: 44,
+                          icon: Icons.arrow_back_ios_new_rounded,
+                          semanticLabel: 'Back',
+                          iconColor: tokens.textPrimary,
+                          onTap: () => context.canPop()
+                              ? context.pop()
+                              : context.go('/home'),
+                        ),
+                        if ((item.airingCountdownLabel ??
+                                    item.nextEpisodeLabel) !=
+                                null &&
+                            !upcoming)
+                          Flexible(
+                            child: GlassContainer(
+                              borderRadius: BorderRadius.circular(
+                                tokens.radiusPill,
+                              ),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: tokens.gutterMd,
+                                vertical: 6,
+                              ),
+                              child: Text(
+                                item.airingCountdownLabel ??
+                                    item.nextEpisodeLabel!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: tokens.badgeMicro.copyWith(
+                                  color: tokens.textPrimary,
+                                ),
+                              ),
                             ),
                           ),
-                          SizedBox(height: tokens.gutterXs),
-                          Text(
-                            _synopsisExpanded ? 'Less' : 'More ›',
-                            style: tokens.metaLabel.copyWith(
-                              color: tokens.textPrimary,
-                              fontWeight: FontWeight.w600,
+                        GlassCircleButton(
+                          size: 44,
+                          icon: Icons.more_horiz_rounded,
+                          semanticLabel: 'More options',
+                          iconColor: tokens.textPrimary,
+                          onTap: () => _showMoreSheet(context, bundle),
+                        ),
+                      ],
+                    ),
+                    flexibleSpace: FlexibleSpaceBar(
+                      background: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          if (widget.heroTag != null &&
+                              !MediaQuery.disableAnimationsOf(context))
+                            Hero(
+                              tag: widget.heroTag!,
+                              child: PrisvaArtworkSurface(
+                                colors: item.accentColors,
+                                title: item.title,
+                                imageUrl: item.backdropUrl ?? item.posterUrl,
+                                memCacheWidth: 1280,
+                                showVignette: false,
+                                icon: isAnime
+                                    ? Icons.auto_awesome_outlined
+                                    : Icons.movie_filter_outlined,
+                              ),
+                            )
+                          else
+                            PrisvaArtworkSurface(
+                              colors: item.accentColors,
+                              title: item.title,
+                              imageUrl: item.backdropUrl ?? item.posterUrl,
+                              memCacheWidth: 1280,
+                              showVignette: false,
+                              icon: isAnime
+                                  ? Icons.auto_awesome_outlined
+                                  : Icons.movie_filter_outlined,
+                            ),
+                          if (ambientGlow)
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: RadialGradient(
+                                  center: const Alignment(0, -0.2),
+                                  radius: 1.0,
+                                  colors: [
+                                    tokens.accentPrimary.withValues(
+                                      alpha: 0.14,
+                                    ),
+                                    Colors.transparent,
+                                  ],
+                                ),
+                              ),
+                            ),
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                stops: const [0.0, 0.18, 0.62, 0.84, 1.0],
+                                colors: [
+                                  tokens.canvas.withValues(
+                                    alpha: tokens.isDark ? 0.72 : 0.70,
+                                  ),
+                                  Colors.transparent,
+                                  Colors.transparent,
+                                  tokens.canvas.withValues(alpha: 0.86),
+                                  tokens.canvas,
+                                ],
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            left: tokens.gutterLg,
+                            right: tokens.gutterLg,
+                            bottom: tokens.gutterMd,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (upcoming)
+                                  Container(
+                                    margin: EdgeInsets.only(
+                                      bottom: tokens.gutterXs,
+                                    ),
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: tokens.gutterSm + 2,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: tokens.accentPrimary,
+                                      borderRadius: BorderRadius.circular(
+                                        tokens.radiusPill,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      'COMING ${item.formattedReleaseBadge()}',
+                                      style: tokens.badgeMicro.copyWith(
+                                        color: tokens.onAccent,
+                                      ),
+                                    ),
+                                  ),
+                                Text(
+                                  item.title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: tokens.displayHero.copyWith(
+                                    color: tokens.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  _metadataLine(item),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: tokens.metaLabel.copyWith(
+                                    color: tokens.textSecondary,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],
                       ),
                     ),
-                    SizedBox(height: tokens.gutterXl),
+                  ),
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      tokens.gutterLg,
+                      tokens.gutterSm,
+                      tokens.gutterLg,
+                      bottomInset + tokens.gutterXl,
+                    ),
+                    sliver: SliverList(
+                      delegate: SliverChildListDelegate([
+                        // Layer 3: Single Calm Action Row
+                        _buildPrimaryActionRow(
+                          context,
+                          bundle: bundle,
+                          upcoming: upcoming,
+                          isAnime: isAnime,
+                          isSeries: isSeries,
+                          isReminded: isReminded,
+                          inLibrary: libEntry != null,
+                        ),
+                        SizedBox(height: tokens.gutterLg),
 
-                    if (isAnime)
-                      ..._buildAnimeBody(context, bundle, libEntry)
-                    else if (isSeries)
-                      ..._buildSeriesBody(context, bundle)
-                    else
-                      ..._buildMovieBody(context, bundle, upcoming),
-
-                    if (!isAnime && bundle.cast.isNotEmpty) ...[
-                      SizedBox(height: tokens.gutterXl),
-                      Text('Director & Cast', style: tokens.titleSection),
-                      SizedBox(height: tokens.gutterMd),
-                      _buildCastRow(context, bundle.cast),
-                    ],
-
-                    if (bundle.metadataUnavailable) ...[
-                      SizedBox(height: tokens.gutterXl),
-                      GlassContainer(
-                        borderRadius: BorderRadius.circular(tokens.radiusCard),
-                        padding: EdgeInsets.all(tokens.gutterMd),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.cloud_off_rounded,
-                              size: 20,
-                              color: tokens.textSecondary,
-                            ),
-                            SizedBox(width: tokens.gutterSm),
-                            Expanded(
-                              child: Text(
-                                'Cast & similar titles unavailable right now.',
-                                style: tokens.metaLabel.copyWith(
+                        // Layer 4: 2-3 Line Expandable Synopsis
+                        GestureDetector(
+                          onTap: () => setState(
+                            () => _synopsisExpanded = !_synopsisExpanded,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.synopsis.isEmpty
+                                    ? 'Explore cast, trailers, and stream availability.'
+                                    : item.synopsis,
+                                maxLines: _synopsisExpanded ? 12 : 3,
+                                overflow: TextOverflow.ellipsis,
+                                style: tokens.bodyPrimary.copyWith(
                                   color: tokens.textSecondary,
                                 ),
                               ),
-                            ),
-                            TextButton(
-                              onPressed: () => ref.invalidate(
-                                mediaDetailProvider(widget.mediaId),
-                              ),
-                              child: Text(
-                                'Retry',
-                                style: tokens.badgeMicro.copyWith(
-                                  color: tokens.accentPrimary,
+                              SizedBox(height: tokens.gutterXs),
+                              Text(
+                                _synopsisExpanded ? 'Less' : 'More ›',
+                                style: tokens.metaLabel.copyWith(
+                                  color: tokens.textPrimary,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
+                        SizedBox(height: tokens.gutterXl),
 
-                    if (bundle.recommendations.isNotEmpty) ...[
-                      SizedBox(height: tokens.gutterXl),
-                      Text('More Like This', style: tokens.titleSection),
-                      SizedBox(height: tokens.gutterMd),
-                      SizedBox(
-                        height: 210,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: bundle.recommendations.length,
-                          separatorBuilder: (_, _) =>
-                              SizedBox(width: tokens.gutterMd),
-                          itemBuilder: (context, index) {
-                            final rec = bundle.recommendations[index];
-                            return SizedBox(
-                              width: 112,
-                              child: PosterCard(
-                                item: rec,
-                                onTap: () => context.push('/detail/${rec.id}'),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                    ],
-                  ]),
-                ),
-              ),
-              if (topInset < 0)
-                const SliverToBoxAdapter(child: SizedBox.shrink()),
-            ],
-          );
-        },
+                        if (isAnime)
+                          ..._buildAnimeBody(context, bundle, libEntry)
+                        else if (isSeries)
+                          ..._buildSeriesBody(context, bundle)
+                        else
+                          ..._buildMovieBody(context, bundle, upcoming),
+
+                        if (!isAnime && bundle.cast.isNotEmpty) ...[
+                          SizedBox(height: tokens.gutterXl),
+                          Text('Director & Cast', style: tokens.titleSection),
+                          SizedBox(height: tokens.gutterMd),
+                          _buildCastRow(context, bundle.cast),
+                        ],
+
+                        if (bundle.metadataUnavailable) ...[
+                          SizedBox(height: tokens.gutterXl),
+                          GlassContainer(
+                            borderRadius: BorderRadius.circular(
+                              tokens.radiusCard,
+                            ),
+                            padding: EdgeInsets.all(tokens.gutterMd),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.cloud_off_rounded,
+                                  size: 20,
+                                  color: tokens.textSecondary,
+                                ),
+                                SizedBox(width: tokens.gutterSm),
+                                Expanded(
+                                  child: Text(
+                                    'Cast & similar titles unavailable right now.',
+                                    style: tokens.metaLabel.copyWith(
+                                      color: tokens.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: () => ref.invalidate(
+                                    mediaDetailProvider(widget.mediaId),
+                                  ),
+                                  child: Text(
+                                    'Retry',
+                                    style: tokens.badgeMicro.copyWith(
+                                      color: tokens.accentPrimary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+
+                        if (bundle.recommendations.isNotEmpty) ...[
+                          SizedBox(height: tokens.gutterXl),
+                          Text('More Like This', style: tokens.titleSection),
+                          SizedBox(height: tokens.gutterMd),
+                          SizedBox(
+                            height:
+                                (112.0 * 1.5) +
+                                MediaQuery.textScalerOf(context).scale(42) +
+                                14,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: bundle.recommendations.length,
+                              separatorBuilder: (_, _) =>
+                                  SizedBox(width: tokens.gutterMd),
+                              itemBuilder: (context, index) {
+                                final rec = bundle.recommendations[index];
+                                final recHero = enableHero
+                                    ? 'hero_rec_${item.id}_${rec.id}'
+                                    : null;
+                                return PrisvaStaggerEntrance(
+                                  index: index,
+                                  child: SizedBox(
+                                    width: 112,
+                                    child: PosterCard(
+                                      item: rec,
+                                      heroTag: recHero,
+                                      onTap: () => context.push(
+                                        recHero != null
+                                            ? Uri(
+                                                path: '/detail/${rec.id}',
+                                                queryParameters: {
+                                                  'heroTag': recHero,
+                                                },
+                                              ).toString()
+                                            : '/detail/${rec.id}',
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      ]),
+                    ),
+                  ),
+                  if (topInset < 0)
+                    const SliverToBoxAdapter(child: SizedBox.shrink()),
+                ],
+              );
+            },
+          ),
+        ),
       ),
     );
   }
@@ -542,7 +613,10 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
 }
 
 class _DetailLoadingView extends StatelessWidget {
-  const _DetailLoadingView();
+  const _DetailLoadingView({this.previewItem, this.heroTag});
+
+  final MediaItem? previewItem;
+  final String? heroTag;
 
   @override
   Widget build(BuildContext context) {
@@ -551,7 +625,33 @@ class _DetailLoadingView extends StatelessWidget {
       320.0,
       440.0,
     );
+    final item = previewItem;
+    final noMotion = MediaQuery.disableAnimationsOf(context);
+
+    Widget heroBg = item != null
+        ? PrisvaArtworkSurface(
+            colors: item.accentColors,
+            title: item.title,
+            imageUrl: item.backdropUrl ?? item.posterUrl,
+            memCacheWidth: 1280,
+            showVignette: false,
+          )
+        : DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [tokens.surfaceElevated, tokens.surface, tokens.canvas],
+              ),
+            ),
+          );
+
+    if (item != null && heroTag != null && !noMotion) {
+      heroBg = Hero(tag: heroTag!, child: heroBg);
+    }
+
     return CustomScrollView(
+      primary: false,
       slivers: [
         SliverAppBar(
           expandedHeight: heroHeight,
@@ -572,14 +672,17 @@ class _DetailLoadingView extends StatelessWidget {
             background: Stack(
               fit: StackFit.expand,
               children: [
+                heroBg,
                 DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
+                      stops: const [0.0, 0.25, 0.65, 1.0],
                       colors: [
-                        tokens.surfaceElevated,
-                        tokens.surface,
+                        tokens.canvas.withValues(alpha: 0.65),
+                        Colors.transparent,
+                        tokens.canvas.withValues(alpha: 0.78),
                         tokens.canvas,
                       ],
                     ),
@@ -593,17 +696,43 @@ class _DetailLoadingView extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      PrisvaSkeletonBlock(
-                        width: MediaQuery.sizeOf(context).width * 0.66,
-                        height: 30,
-                        borderRadius: tokens.radiusSm,
-                      ),
-                      SizedBox(height: tokens.gutterSm),
-                      PrisvaSkeletonBlock(
-                        width: MediaQuery.sizeOf(context).width * 0.38,
-                        height: 13,
-                        borderRadius: tokens.radiusPill,
-                      ),
+                      if (item != null) ...[
+                        Text(
+                          item.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: tokens.displayHero.copyWith(
+                            color: tokens.textPrimary,
+                          ),
+                        ),
+                        SizedBox(height: tokens.gutterXs),
+                        Text(
+                          [
+                            '${item.year}',
+                            if (item.genres.isNotEmpty)
+                              item.genres.take(2).join(' · '),
+                            if (item.rating > 0)
+                              '★ ${item.rating.toStringAsFixed(1)}',
+                          ].join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: tokens.metaLabel.copyWith(
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                      ] else ...[
+                        PrisvaSkeletonBlock(
+                          width: MediaQuery.sizeOf(context).width * 0.66,
+                          height: 30,
+                          borderRadius: tokens.radiusSm,
+                        ),
+                        SizedBox(height: tokens.gutterSm),
+                        PrisvaSkeletonBlock(
+                          width: MediaQuery.sizeOf(context).width * 0.38,
+                          height: 13,
+                          borderRadius: tokens.radiusPill,
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -622,37 +751,103 @@ class _DetailLoadingView extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    PrisvaSkeletonBlock(
-                      width: 132,
-                      height: 48,
-                      borderRadius: tokens.radiusPill,
-                    ),
-                    SizedBox(width: tokens.gutterSm),
-                    PrisvaSkeletonBlock(
-                      width: 48,
-                      height: 48,
-                      borderRadius: tokens.radiusPill,
+                if (item != null) ...[
+                  Wrap(
+                    spacing: tokens.gutterSm,
+                    runSpacing: tokens.gutterSm,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      GlassPillButton(
+                        label: 'Watch Trailer',
+                        icon: Icons.play_circle_outline_rounded,
+                        isPrimary: true,
+                        onTap: () => showInAppTrailerSheet(context, item: item),
+                      ),
+                      PrisvaSkeletonBlock(
+                        width: 48,
+                        height: 48,
+                        borderRadius: tokens.radiusPill,
+                      ),
+                      PrisvaSkeletonBlock(
+                        width: 48,
+                        height: 48,
+                        borderRadius: tokens.radiusPill,
+                      ),
+                    ],
+                  ),
+                  if (item.synopsis.trim().isNotEmpty) ...[
+                    SizedBox(height: tokens.gutterMd),
+                    Text(
+                      item.synopsis,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: tokens.bodyPrimary.copyWith(
+                        color: tokens.textSecondary,
+                      ),
                     ),
                   ],
-                ),
+                ] else
+                  Row(
+                    children: [
+                      PrisvaSkeletonBlock(
+                        width: 132,
+                        height: 48,
+                        borderRadius: tokens.radiusPill,
+                      ),
+                      SizedBox(width: tokens.gutterSm),
+                      PrisvaSkeletonBlock(
+                        width: 48,
+                        height: 48,
+                        borderRadius: tokens.radiusPill,
+                      ),
+                    ],
+                  ),
                 SizedBox(height: tokens.gutterXl),
                 PrisvaSkeletonBlock(
-                  width: MediaQuery.sizeOf(context).width * 0.48,
-                  height: 20,
+                  width: 148,
+                  height: 18,
                   borderRadius: tokens.radiusPill,
                 ),
                 SizedBox(height: tokens.gutterMd),
-                for (var i = 0; i < 3; i++) ...[
+                if (item?.type == MediaType.anime) ...[
                   PrisvaSkeletonBlock(
-                    width:
-                        MediaQuery.sizeOf(context).width *
-                        (i == 2 ? 0.58 : 0.92),
-                    height: 13,
+                    width: double.infinity,
+                    height: 44,
                     borderRadius: tokens.radiusPill,
                   ),
-                  if (i < 2) SizedBox(height: tokens.gutterSm),
+                  SizedBox(height: tokens.gutterLg),
+                  const PrisvaEpisodeRowSkeleton(),
+                  SizedBox(height: tokens.gutterMd),
+                  const PrisvaEpisodeRowSkeleton(),
+                  SizedBox(height: tokens.gutterMd),
+                  const PrisvaEpisodeRowSkeleton(),
+                ] else if (item?.type == MediaType.series) ...[
+                  const PrisvaEpisodeRowSkeleton(),
+                  SizedBox(height: tokens.gutterMd),
+                  const PrisvaEpisodeRowSkeleton(),
+                  SizedBox(height: tokens.gutterMd),
+                  const PrisvaEpisodeRowSkeleton(),
+                ] else ...[
+                  const PrisvaCastRowSkeleton(),
+                  SizedBox(height: tokens.gutterXl),
+                  PrisvaSkeletonBlock(
+                    width: 136,
+                    height: 18,
+                    borderRadius: tokens.radiusPill,
+                  ),
+                  SizedBox(height: tokens.gutterMd),
+                  SizedBox(
+                    height: 214,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: 3,
+                      separatorBuilder: (_, _) =>
+                          SizedBox(width: tokens.gutterMd),
+                      itemBuilder: (_, _) =>
+                          const PrisvaPosterSkeleton(width: 112),
+                    ),
+                  ),
                 ],
               ],
             ),

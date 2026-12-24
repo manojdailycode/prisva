@@ -46,6 +46,66 @@ void main() {
           );
         });
       }
+
+      for (final style in PrisvaDesignStyle.values) {
+        test(
+          '${brightness.name} / ${style.name} custom color studio hits >= 4.5:1',
+          () {
+            for (final seed in const [
+              Color(0xFFFF6B00),
+              Color(0xFFFFFF00),
+              Color(0xFF00E5FF),
+              Color(0xFFA855F7),
+            ]) {
+              final tokens = PrisvaTokens.resolve(
+                brightness: brightness,
+                mood: PrisvaMood.platinum,
+                designStyle: style,
+                oledTrueBlack: style == PrisvaDesignStyle.oledCinema,
+                customAccentColor: seed,
+              );
+              expect(
+                _contrastRatio(tokens.textPrimary, tokens.canvas),
+                greaterThanOrEqualTo(7.0),
+              );
+              expect(
+                _contrastRatio(tokens.onAccent, tokens.accentPrimary),
+                greaterThanOrEqualTo(4.5),
+              );
+            }
+          },
+        );
+      }
+
+      for (final style in PrisvaDesignStyle.values) {
+        test(
+          '${brightness.name} / ${style.name} custom color studio hits >= 4.5:1',
+          () {
+            for (final seed in const [
+              Color(0xFFFF6B00),
+              Color(0xFFFFFF00),
+              Color(0xFF00E5FF),
+              Color(0xFFA855F7),
+            ]) {
+              final tokens = PrisvaTokens.resolve(
+                brightness: brightness,
+                mood: PrisvaMood.platinum,
+                designStyle: style,
+                oledTrueBlack: style == PrisvaDesignStyle.oledCinema,
+                customAccentColor: seed,
+              );
+              expect(
+                _contrastRatio(tokens.textPrimary, tokens.canvas),
+                greaterThanOrEqualTo(7.0),
+              );
+              expect(
+                _contrastRatio(tokens.onAccent, tokens.accentPrimary),
+                greaterThanOrEqualTo(4.5),
+              );
+            }
+          },
+        );
+      }
     }
   });
 

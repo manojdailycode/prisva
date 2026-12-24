@@ -255,145 +255,152 @@ extension _DetailAnimeEpisodesSection on _MediaDetailScreenState {
               final ep = visibleEps[index];
               final released = ep.isReleased();
               final epCode = 'E${ep.episodeNumber.toString().padLeft(2, '0')}';
-              return Material(
-                color: tokens.surface,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(tokens.radiusCard),
-                  side: BorderSide(color: tokens.borderHairline),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onLongPress: () {
-                    HapticFeedback.mediumImpact();
-                    _showEpisodeActionsSheet(context, bundle, ep, released);
-                  },
-                  onTap: released
-                      ? () => _openPlayer(
-                          context,
-                          bundle,
-                          episodeLabel:
-                              'Ep ${ep.episodeNumber} (${_isDubSelected ? "DUB" : "SUB"})',
-                          seasonNumber: ep.seasonNumber,
-                          episodeNumber: ep.episodeNumber,
-                        )
-                      : () {
-                          _mutate(() => _notifiedEpisodes.add(ep.id));
-                          showReleaseAlertsSignInSheet(
+              return PrisvaStaggerEntrance(
+                index: index,
+                child: Material(
+                  color: tokens.surface,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(tokens.radiusCard),
+                    side: BorderSide(color: tokens.borderHairline),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onLongPress: () {
+                      HapticFeedback.mediumImpact();
+                      _showEpisodeActionsSheet(context, bundle, ep, released);
+                    },
+                    onTap: released
+                        ? () => _openPlayer(
                             context,
-                            item: bundle.item,
-                          );
-                        },
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      AspectRatio(
-                        aspectRatio: 16 / 9,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            PrisvaArtworkSurface(
-                              colors: bundle.item.accentColors,
-                              title: ep.title,
-                              imageUrl:
-                                  ep.stillUrl ??
-                                  bundle.item.backdropUrl ??
-                                  bundle.item.posterUrl,
-                              memCacheWidth: 420,
-                              showVignette: false,
-                              icon: Icons.play_arrow_rounded,
-                            ),
-                            Positioned(
-                              top: 6,
-                              left: 6,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xBA141418),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  epCode,
-                                  style: tokens.badgeMicro.copyWith(
-                                    color: Colors.white,
+                            bundle,
+                            episodeLabel:
+                                'Ep ${ep.episodeNumber} (${_isDubSelected ? "DUB" : "SUB"})',
+                            seasonNumber: ep.seasonNumber,
+                            episodeNumber: ep.episodeNumber,
+                          )
+                        : () {
+                            _mutate(() => _notifiedEpisodes.add(ep.id));
+                            showReleaseAlertsSignInSheet(
+                              context,
+                              item: bundle.item,
+                            );
+                          },
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        AspectRatio(
+                          aspectRatio: 16 / 9,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              PrisvaArtworkSurface(
+                                colors: bundle.item.accentColors,
+                                title: ep.title,
+                                imageUrl:
+                                    ep.stillUrl ??
+                                    bundle.item.backdropUrl ??
+                                    bundle.item.posterUrl,
+                                memCacheWidth: 420,
+                                showVignette: false,
+                                icon: Icons.play_arrow_rounded,
+                              ),
+                              Positioned(
+                                top: 6,
+                                left: 6,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xBA141418),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    epCode,
+                                    style: tokens.badgeMicro.copyWith(
+                                      color: Colors.white,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                      Padding(
-                        padding: EdgeInsets.all(tokens.gutterSm),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              ep.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: tokens.titleCard,
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              released
-                                  ? '${ep.runtimeMinutes}m · ${_isDubSelected ? "DUB" : "SUB"}'
-                                  : ep.formattedAirBadge(),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: tokens.badgeMicro.copyWith(
-                                color: tokens.textSecondary,
+                        Padding(
+                          padding: EdgeInsets.all(tokens.gutterSm),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                ep.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: tokens.titleCard,
                               ),
-                            ),
-                          ],
+                              const SizedBox(height: 2),
+                              Text(
+                                released
+                                    ? '${ep.runtimeMinutes}m · ${_isDubSelected ? "DUB" : "SUB"}'
+                                    : ep.formattedAirBadge(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: tokens.badgeMicro.copyWith(
+                                  color: tokens.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               );
             },
           )
         else
-          ...visibleEps.map(
-            (ep) => Padding(
+          ...visibleEps.asMap().entries.map((entry) {
+            final ep = entry.value;
+            return Padding(
               padding: EdgeInsets.only(bottom: tokens.gutterMd),
-              child: _EpisodeRowCard(
-                item: bundle.item,
-                episode: ep,
-                isNotified: _notifiedEpisodes.contains(ep.id),
-                onNotifyTap: () {
-                  _mutate(() => _notifiedEpisodes.add(ep.id));
-                  showReleaseAlertsSignInSheet(context, item: bundle.item);
-                },
-                onPlayTap: () => _openPlayer(
-                  context,
-                  bundle,
-                  episodeLabel:
-                      'Ep ${ep.episodeNumber} (${_isDubSelected ? "DUB" : "SUB"})',
-                  seasonNumber: ep.seasonNumber,
-                  episodeNumber: ep.episodeNumber,
-                ),
-                onDownloadTap: () => showDownloadOptionsSheet(
-                  context,
+              child: PrisvaStaggerEntrance(
+                index: entry.key,
+                child: _EpisodeRowCard(
                   item: bundle.item,
-                  streams: bundle.streams,
-                  episodeLabel:
-                      'Ep ${ep.episodeNumber} (${_isDubSelected ? "DUB" : "SUB"})',
-                  episodeNumber: ep.episodeNumber,
-                  isDub: _isDubSelected,
-                ),
-                onLongPress: () => _showEpisodeActionsSheet(
-                  context,
-                  bundle,
-                  ep,
-                  ep.isReleased(),
+                  episode: ep,
+                  isNotified: _notifiedEpisodes.contains(ep.id),
+                  onNotifyTap: () {
+                    _mutate(() => _notifiedEpisodes.add(ep.id));
+                    showReleaseAlertsSignInSheet(context, item: bundle.item);
+                  },
+                  onPlayTap: () => _openPlayer(
+                    context,
+                    bundle,
+                    episodeLabel:
+                        'Ep ${ep.episodeNumber} (${_isDubSelected ? "DUB" : "SUB"})',
+                    seasonNumber: ep.seasonNumber,
+                    episodeNumber: ep.episodeNumber,
+                  ),
+                  onDownloadTap: () => showDownloadOptionsSheet(
+                    context,
+                    item: bundle.item,
+                    streams: bundle.streams,
+                    episodeLabel:
+                        'Ep ${ep.episodeNumber} (${_isDubSelected ? "DUB" : "SUB"})',
+                    episodeNumber: ep.episodeNumber,
+                    isDub: _isDubSelected,
+                  ),
+                  onLongPress: () => _showEpisodeActionsSheet(
+                    context,
+                    bundle,
+                    ep,
+                    ep.isReleased(),
+                  ),
                 ),
               ),
-            ),
-          ),
+            );
+          }),
       ] else if (_animeTab == 1) ...[
         if (bundle.watchOrder.isEmpty)
           Container(
@@ -458,118 +465,127 @@ extension _DetailAnimeEpisodesSection on _MediaDetailScreenState {
         if (bundle.characters.isNotEmpty) ...[
           Text('Characters & Voice Actors', style: tokens.titleSection),
           SizedBox(height: tokens.gutterMd),
-          ...bundle.characters.map(
-            (ch) => Padding(
+          ...bundle.characters.asMap().entries.map((entry) {
+            final ch = entry.value;
+            return Padding(
               padding: EdgeInsets.only(bottom: tokens.gutterSm),
-              child: Container(
-                decoration: BoxDecoration(
+              child: PrisvaStaggerEntrance(
+                index: entry.key,
+                child: Material(
                   color: tokens.surface,
-                  borderRadius: BorderRadius.circular(tokens.radiusCard),
-                  border: Border.all(color: tokens.borderHairline),
-                ),
-                padding: EdgeInsets.all(tokens.gutterMd),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: InkWell(
-                        onTap: () => context.push('/character/${ch.id}'),
-                        child: Row(
-                          children: [
-                            ClipOval(
-                              child: SizedBox(
-                                width: 42,
-                                height: 42,
-                                child: PrisvaArtworkSurface(
-                                  colors: MediaItem.defaultArtworkColors,
-                                  title: ch.name,
-                                  imageUrl: ch.imageUrl,
-                                  memCacheWidth: 160,
-                                  showVignette: false,
-                                  icon: Icons.person_outline_rounded,
-                                ),
-                              ),
-                            ),
-                            SizedBox(width: tokens.gutterSm),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    ch.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: tokens.titleCard,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(tokens.radiusCard),
+                    side: BorderSide(color: tokens.borderHairline),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Padding(
+                    padding: EdgeInsets.all(tokens.gutterMd),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: InkWell(
+                            onTap: () => context.push('/character/${ch.id}'),
+                            child: Row(
+                              children: [
+                                ClipOval(
+                                  child: SizedBox(
+                                    width: 42,
+                                    height: 42,
+                                    child: PrisvaArtworkSurface(
+                                      colors: MediaItem.defaultArtworkColors,
+                                      title: ch.name,
+                                      imageUrl: ch.imageUrl,
+                                      memCacheWidth: 160,
+                                      showVignette: false,
+                                      icon: Icons.person_outline_rounded,
+                                    ),
                                   ),
-                                  Text(
-                                    ch.roleLabel,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: tokens.metaLabel.copyWith(
-                                      color: tokens.accentPrimary,
+                                ),
+                                SizedBox(width: tokens.gutterSm),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        ch.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: tokens.titleCard,
+                                      ),
+                                      Text(
+                                        ch.roleLabel,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: tokens.metaLabel.copyWith(
+                                          color: tokens.accentPrimary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (ch.seiyuu.isNotEmpty) ...[
+                          SizedBox(width: tokens.gutterSm),
+                          Expanded(
+                            child: InkWell(
+                              onTap: () =>
+                                  context.push('/seiyuu/${ch.seiyuu.first.id}'),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
+                                      children: [
+                                        Text(
+                                          ch.seiyuu.first.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          textAlign: TextAlign.end,
+                                          style: tokens.titleCard,
+                                        ),
+                                        Text(
+                                          ch.seiyuu.first.language,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: tokens.metaLabel.copyWith(
+                                            color: tokens.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  SizedBox(width: tokens.gutterSm),
+                                  ClipOval(
+                                    child: SizedBox(
+                                      width: 42,
+                                      height: 42,
+                                      child: PrisvaArtworkSurface(
+                                        colors: MediaItem.defaultArtworkColors,
+                                        title: ch.seiyuu.first.name,
+                                        imageUrl: ch.seiyuu.first.imageUrl,
+                                        memCacheWidth: 160,
+                                        showVignette: false,
+                                        icon: Icons.mic_none_rounded,
+                                      ),
                                     ),
                                   ),
                                 ],
                               ),
                             ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    if (ch.seiyuu.isNotEmpty) ...[
-                      SizedBox(width: tokens.gutterSm),
-                      Expanded(
-                        child: InkWell(
-                          onTap: () =>
-                              context.push('/seiyuu/${ch.seiyuu.first.id}'),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    Text(
-                                      ch.seiyuu.first.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      textAlign: TextAlign.end,
-                                      style: tokens.titleCard,
-                                    ),
-                                    Text(
-                                      ch.seiyuu.first.language,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: tokens.metaLabel.copyWith(
-                                        color: tokens.textSecondary,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              SizedBox(width: tokens.gutterSm),
-                              ClipOval(
-                                child: SizedBox(
-                                  width: 42,
-                                  height: 42,
-                                  child: PrisvaArtworkSurface(
-                                    colors: MediaItem.defaultArtworkColors,
-                                    title: ch.seiyuu.first.name,
-                                    imageUrl: ch.seiyuu.first.imageUrl,
-                                    memCacheWidth: 160,
-                                    showVignette: false,
-                                    icon: Icons.mic_none_rounded,
-                                  ),
-                                ),
-                              ),
-                            ],
                           ),
-                        ),
-                      ),
-                    ],
-                  ],
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
+            );
+          }),
         ],
         if (bundle.ostList.isNotEmpty) ...[
           SizedBox(height: tokens.gutterMd),

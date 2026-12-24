@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:prisva_app/core/security/prisva_security_guard.dart';
+import 'package:prisva_app/core/theme/prisva_motion.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
 import 'package:prisva_app/features/detail/detail_action_sheets.dart';
@@ -15,7 +16,7 @@ class PrisvaArtworkSurface extends StatelessWidget {
     required this.title,
     this.imageUrl,
     this.icon = Icons.movie_creation_outlined,
-    this.memCacheWidth = 720,
+    this.memCacheWidth = 480,
     this.showVignette = true,
   });
 
@@ -101,7 +102,8 @@ class PrisvaArtworkSurface extends StatelessWidget {
   }
 }
 
-/// 2:3 vertical poster card with tactile press physics & strict badge limit (<= 1).
+/// 2:3 vertical poster card with tactile press physics, strict badge limit (<= 1),
+/// optional shared-element [Hero] transition, and zero `0.0` unrated leaks.
 class PosterCard extends StatefulWidget {
   const PosterCard({
     super.key,
@@ -111,6 +113,7 @@ class PosterCard extends StatefulWidget {
     this.enableLongPressMenu = true,
     this.badgeOverride,
     this.progressFraction,
+    this.heroTag,
   });
 
   final MediaItem item;
@@ -119,6 +122,7 @@ class PosterCard extends StatefulWidget {
   final bool enableLongPressMenu;
   final String? badgeOverride;
   final double? progressFraction;
+  final String? heroTag;
 
   @override
   State<PosterCard> createState() => _PosterCardState();
@@ -139,6 +143,91 @@ class _PosterCardState extends State<PosterCard> {
               ? widget.item.formattedReleaseBadge()
               : widget.item.qualityBadge);
     final highlightUpcoming = !hasOverride && upcoming;
+    final noMotion = MediaQuery.disableAnimationsOf(context);
+
+    final metaSubline = upcoming
+        ? '${widget.item.year} · Upcoming'
+        : (widget.item.rating > 0
+              ? '${widget.item.year} · ★ ${widget.item.rating.toStringAsFixed(1)}'
+              : '${widget.item.year}');
+
+    Widget posterFrame = Container(
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.radiusCard),
+        border: Border.all(color: tokens.borderHairline),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          PrisvaArtworkSurface(
+            colors: widget.item.accentColors,
+            title: widget.item.title,
+            imageUrl: widget.item.posterUrl ?? widget.item.backdropUrl,
+            memCacheWidth: 440,
+            icon: widget.item.type == MediaType.anime
+                ? Icons.auto_awesome_outlined
+                : Icons.movie_outlined,
+          ),
+          Positioned(
+            top: tokens.gutterSm,
+            right: tokens.gutterSm,
+            left: hasOverride ? tokens.gutterSm : null,
+            child: Align(
+              alignment: Alignment.topRight,
+              child: Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: tokens.gutterXs + 2,
+                  vertical: 2,
+                ),
+                decoration: BoxDecoration(
+                  color: highlightUpcoming
+                      ? tokens.accentPrimary
+                      : tokens.scrimTop,
+                  borderRadius: BorderRadius.circular(tokens.radiusSm),
+                  border: highlightUpcoming
+                      ? null
+                      : Border.all(
+                          color: tokens.heroTextPrimary.withValues(alpha: 0.16),
+                        ),
+                ),
+                child: Text(
+                  badgeText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: tokens.badgeMicro.copyWith(
+                    fontSize: 10.5,
+                    color: highlightUpcoming
+                        ? tokens.onAccent
+                        : tokens.heroTextPrimary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (widget.progressFraction != null && widget.progressFraction! > 0)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: Container(
+                height: 3.5,
+                color: tokens.scrimTop,
+                alignment: Alignment.centerLeft,
+                child: FractionallySizedBox(
+                  widthFactor: widget.progressFraction!.clamp(0.05, 1.0),
+                  child: Container(color: tokens.accentPrimary),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+
+    if (widget.heroTag != null && !noMotion) {
+      posterFrame = Hero(tag: widget.heroTag!, child: posterFrame);
+    }
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -161,97 +250,14 @@ class _PosterCardState extends State<PosterCard> {
                   }
                 : null),
       child: AnimatedScale(
-        scale: _pressed ? 0.96 : 1.0,
+        scale: _pressed && !noMotion ? 0.96 : 1.0,
         duration: const Duration(milliseconds: 110),
         curve: Curves.easeOutCubic,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            AspectRatio(
-              aspectRatio: 2 / 3,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: tokens.surface,
-                  borderRadius: BorderRadius.circular(tokens.radiusCard),
-                  border: Border.all(color: tokens.borderHairline),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    PrisvaArtworkSurface(
-                      colors: widget.item.accentColors,
-                      title: widget.item.title,
-                      imageUrl:
-                          widget.item.posterUrl ?? widget.item.backdropUrl,
-                      icon: widget.item.type == MediaType.anime
-                          ? Icons.auto_awesome_outlined
-                          : Icons.movie_outlined,
-                    ),
-                    Positioned(
-                      top: tokens.gutterSm,
-                      right: tokens.gutterSm,
-                      left: hasOverride ? tokens.gutterSm : null,
-                      child: Align(
-                        alignment: Alignment.topRight,
-                        child: Container(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: tokens.gutterXs + 2,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: highlightUpcoming
-                                ? tokens.accentPrimary
-                                : tokens.scrimTop,
-                            borderRadius: BorderRadius.circular(
-                              tokens.radiusSm,
-                            ),
-                            border: highlightUpcoming
-                                ? null
-                                : Border.all(
-                                    color: tokens.heroTextPrimary.withValues(
-                                      alpha: 0.16,
-                                    ),
-                                  ),
-                          ),
-                          child: Text(
-                            badgeText,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: tokens.badgeMicro.copyWith(
-                              fontSize: 10.5,
-                              color: highlightUpcoming
-                                  ? tokens.onAccent
-                                  : tokens.heroTextPrimary,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (widget.progressFraction != null &&
-                        widget.progressFraction! > 0)
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        child: Container(
-                          height: 3.5,
-                          color: tokens.scrimTop,
-                          alignment: Alignment.centerLeft,
-                          child: FractionallySizedBox(
-                            widthFactor: widget.progressFraction!.clamp(
-                              0.05,
-                              1.0,
-                            ),
-                            child: Container(color: tokens.accentPrimary),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
+            AspectRatio(aspectRatio: 2 / 3, child: posterFrame),
             SizedBox(height: tokens.gutterXs),
             Text(
               widget.item.title,
@@ -260,14 +266,341 @@ class _PosterCardState extends State<PosterCard> {
               style: tokens.titleCard,
             ),
             Text(
-              upcoming
-                  ? '${widget.item.year} · Upcoming'
-                  : '${widget.item.year} · ★ ${widget.item.rating.toStringAsFixed(1)}',
+              metaSubline,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: tokens.metaLabel,
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 3:4 Top 10 Ranked card with oversized editorial rank numeral.
+class Top10RankedCard extends StatefulWidget {
+  const Top10RankedCard({
+    super.key,
+    required this.item,
+    required this.rank,
+    required this.onTap,
+    this.heroTag,
+  });
+
+  final MediaItem item;
+  final int rank;
+  final VoidCallback onTap;
+  final String? heroTag;
+
+  @override
+  State<Top10RankedCard> createState() => _Top10RankedCardState();
+}
+
+class _Top10RankedCardState extends State<Top10RankedCard> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final noMotion = MediaQuery.disableAnimationsOf(context);
+    final metaLine = widget.item.rating > 0
+        ? '${widget.item.year} · ★ ${widget.item.rating.toStringAsFixed(1)}'
+        : '${widget.item.year}';
+
+    Widget artwork = Container(
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.radiusCard),
+        border: Border.all(color: tokens.borderHairline),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          PrisvaArtworkSurface(
+            colors: widget.item.accentColors,
+            title: widget.item.title,
+            imageUrl: widget.item.posterUrl ?? widget.item.backdropUrl,
+            memCacheWidth: 480,
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: const [0.45, 1.0],
+                colors: [
+                  Colors.transparent,
+                  tokens.canvas.withValues(alpha: 0.85),
+                ],
+              ),
+            ),
+          ),
+          Positioned(
+            left: 10,
+            bottom: 4,
+            child: Stack(
+              children: [
+                Text(
+                  '${widget.rank}',
+                  style: TextStyle(
+                    fontSize: 48,
+                    height: 1.0,
+                    fontWeight: FontWeight.w900,
+                    foreground: Paint()
+                      ..style = PaintingStyle.stroke
+                      ..strokeWidth = 3.2
+                      ..color = tokens.accentPrimary,
+                  ),
+                ),
+                Text(
+                  '${widget.rank}',
+                  style: TextStyle(
+                    fontSize: 48,
+                    height: 1.0,
+                    fontWeight: FontWeight.w900,
+                    color: tokens.canvas.withValues(alpha: 0.92),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (widget.heroTag != null && !noMotion) {
+      artwork = Hero(tag: widget.heroTag!, child: artwork);
+    }
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => setState(() => _pressed = true),
+      onTapUp: (_) => setState(() => _pressed = false),
+      onTapCancel: () => setState(() => _pressed = false),
+      onTap: () {
+        HapticFeedback.selectionClick();
+        widget.onTap();
+      },
+      onLongPress: () {
+        HapticFeedback.mediumImpact();
+        showMediaQuickActionsSheet(context, item: widget.item);
+      },
+      child: AnimatedScale(
+        scale: _pressed && !noMotion ? 0.96 : 1.0,
+        duration: const Duration(milliseconds: 110),
+        curve: Curves.easeOutCubic,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AspectRatio(aspectRatio: 3 / 4, child: artwork),
+            SizedBox(height: tokens.gutterXs),
+            Text(
+              widget.item.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: tokens.titleCard,
+            ),
+            Text(
+              metaLine,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: tokens.metaLabel,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 16:9 Widescreen Spotlight card with inline Trailer button and subtle 3D touch tilt.
+class SpotlightWideCard extends StatefulWidget {
+  const SpotlightWideCard({
+    super.key,
+    required this.item,
+    required this.width,
+    required this.onTap,
+    required this.onTrailerTap,
+    this.enable3dTilt = true,
+  });
+
+  final MediaItem item;
+  final double width;
+  final VoidCallback onTap;
+  final VoidCallback onTrailerTap;
+  final bool enable3dTilt;
+
+  @override
+  State<SpotlightWideCard> createState() => _SpotlightWideCardState();
+}
+
+class _SpotlightWideCardState extends State<SpotlightWideCard> {
+  bool _pressed = false;
+  Offset _tilt = Offset.zero;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final noMotion = MediaQuery.disableAnimationsOf(context);
+    final useTilt = widget.enable3dTilt && !noMotion;
+
+    final matrix = Matrix4.identity();
+    if (useTilt) {
+      matrix.setEntry(3, 2, 0.0012);
+      matrix.rotateX(_tilt.dy * 0.08);
+      matrix.rotateY(-_tilt.dx * 0.08);
+    }
+
+    return SizedBox(
+      width: widget.width,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (d) {
+          setState(() {
+            _pressed = true;
+            if (useTilt) {
+              final dx = ((d.localPosition.dx / widget.width) - 0.5) * 2;
+              final dy =
+                  ((d.localPosition.dy / (widget.width * 9 / 16)) - 0.5) * 2;
+              _tilt = Offset(dx.clamp(-1.0, 1.0), dy.clamp(-1.0, 1.0));
+            }
+          });
+        },
+        onTapUp: (_) => setState(() {
+          _pressed = false;
+          _tilt = Offset.zero;
+        }),
+        onTapCancel: () => setState(() {
+          _pressed = false;
+          _tilt = Offset.zero;
+        }),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          widget.onTap();
+        },
+        onLongPress: () {
+          HapticFeedback.mediumImpact();
+          showMediaQuickActionsSheet(context, item: widget.item);
+        },
+        child: AnimatedScale(
+          scale: _pressed && !noMotion ? 0.97 : 1.0,
+          duration: PrisvaMotion.resolveDuration(
+            context,
+            PrisvaMotion.tapFeedback,
+          ),
+          curve: PrisvaMotion.standardCurve,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            transform: matrix,
+            transformAlignment: Alignment.center,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: tokens.surface,
+                      borderRadius: BorderRadius.circular(tokens.radiusCard),
+                      border: Border.all(color: tokens.borderHairline),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        PrisvaArtworkSurface(
+                          colors: widget.item.accentColors,
+                          title: widget.item.title,
+                          imageUrl:
+                              widget.item.backdropUrl ?? widget.item.posterUrl,
+                          memCacheWidth: 720,
+                        ),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              stops: const [0.3, 1.0],
+                              colors: [
+                                Colors.transparent,
+                                tokens.scrimTop.withValues(alpha: 0.88),
+                              ],
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          left: 10,
+                          right: 10,
+                          bottom: 10,
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  widget.item.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: tokens.titleCard.copyWith(
+                                    color: tokens.heroTextPrimary,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: widget.onTrailerTap,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: tokens.accentPrimary,
+                                    borderRadius: BorderRadius.circular(
+                                      tokens.radiusPill,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.play_arrow_rounded,
+                                        size: 15,
+                                        color: tokens.onAccent,
+                                      ),
+                                      const SizedBox(width: 3),
+                                      Text(
+                                        'Trailer',
+                                        style: tokens.badgeMicro.copyWith(
+                                          color: tokens.onAccent,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                SizedBox(height: tokens.gutterXs),
+                Text(
+                  widget.item.genres.isNotEmpty
+                      ? '${widget.item.year} · ${widget.item.genres.take(2).join(' · ')}'
+                      : '${widget.item.year}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: tokens.metaLabel,
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -330,7 +663,7 @@ class _ContinueCardState extends State<ContinueCard> {
                         colors: widget.item.accentColors,
                         title: widget.item.title,
                         imageUrl: widget.item.imageUrl,
-                        memCacheWidth: 720,
+                        memCacheWidth: 640,
                         icon: Icons.play_circle_outline_rounded,
                       ),
                       Positioned(

@@ -31,9 +31,16 @@ class OfflineScreen extends ConsumerStatefulWidget {
 }
 
 class _OfflineScreenState extends ConsumerState<OfflineScreen> {
+  final ScrollController _scrollController = ScrollController();
   int _segmentIndex = 0; // 0: Downloads, 1: Device Files
   String _fileFilter = 'All';
   bool _isMatchingArtwork = false;
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
 
   static const _fileFilters = ['All', 'Movies', 'Anime', 'MKV / 4K'];
 
@@ -94,6 +101,9 @@ class _OfflineScreenState extends ConsumerState<OfflineScreen> {
     return Scaffold(
       backgroundColor: tokens.canvas,
       body: CustomScrollView(
+        key: const PageStorageKey<String>('prisva_offline_scroll'),
+        controller: _scrollController,
+        primary: false,
         slivers: [
           SliverToBoxAdapter(
             child: Padding(

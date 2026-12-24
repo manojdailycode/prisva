@@ -66,11 +66,17 @@ flowchart LR
     ForceDark --> PlayerHUD["Dark Obsidian Liquid Glass HUD + PS1-PS8 Side Drawers"]
 ```
 
-### Luxury Palette Matrix (4 Moods × 2 Modes)
-* **Liquid Platinum** (`#EBEBF5` Dark / `#2C2C2E` Light)
-* **Champagne Bronze** (`#C89D54` Dark / `#7C5515` Light)
-* **Obsidian Emerald** (`#34D399` Dark / `#047857` Light)
-* **Velvet Crimson** (`#FF4D6D` Dark / `#C81E45` Light)
+### Luxury Palette Matrix, Universal Color Engine & 5 Design Presets
+* **8 Curated Moods:** `Liquid Platinum`, `Champagne Bronze`, `Obsidian Emerald`, `Velvet Crimson`, `Cyber Cyan`, `Royal Amethyst`, `Sunset Coral`, `Electric Cobalt`.
+* **Universal Custom Color Studio:** Users can pick any custom color (`flex_color_picker`) for Primary Accent, Secondary Accent, Canvas, and Surface with `flex_seed_scheme` + WCAG `>= 4.5:1` contrast auto-balancing, **OLED True Black (`#000000`)**, **Poster Ambient Color Bleed**, and JSON theme Save/Export/Import.
+* **5 Design Presets & 5 Bottom Nav Styles:** Switch between `Liquid Glass`, `OLED Cinema`, `Editorial Minimal`, `Material 3`, and `Neon Depth`, plus 5 bottom navigation bar layouts (`Liquid Pill`, `Docked Bar`, `Floating Dots`, `Material 3`, `Minimal Pill`), search placement, and hero/card density controls in **Appearance**.
+
+---
+
+## 9. Native Trailer Resolution & `media_kit` Playback Pipeline
+
+* **`TrailerResolverService` (`lib/data/metadata/trailer_resolver_service.dart`):** Lazily resolves `youtubeId` via TMDB `/videos` (with `en-US` retry) or AniList/Jikan PV endpoints when Home/Browse cards lack `trailerKey`, then extracts direct playable streams via `youtube_explode_dart` for native `VideoPlayerEngine` (`media_kit`) playback with seekbar, mute/unmute, and single-stream landscape fullscreen handoff.
+* **DoH & Fallback Resilience:** YouTube/Googlevideo hosts route through `DohResolver`, falling back to `youtube-nocookie.com` embed or external YouTube search if stream extraction is restricted.
 
 ---
 
