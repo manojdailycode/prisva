@@ -171,8 +171,9 @@ class GlassSurface extends ConsumerWidget {
           : tokens.surfaceElevated.withValues(alpha: 0.96);
     }
     if (onDarkMedia) {
-      return const Color(0xFF0A0D14)
-          .withValues(alpha: (tokens.glassOpacity + 0.12).clamp(0.24, 0.52));
+      return Colors.white.withValues(
+        alpha: (tokens.glassOpacity * 0.44).clamp(0.12, 0.30),
+      );
     }
     if (tokens.isDark) {
       return switch (style) {

@@ -11,7 +11,6 @@ import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/theme/theme_controller.dart';
 import 'package:prisva_app/core/widgets/glass_container.dart';
 import 'package:prisva_app/core/widgets/glass_pill_button.dart';
-import 'package:prisva_app/core/widgets/glass_surface.dart';
 import 'package:prisva_app/core/widgets/media_cards.dart';
 import 'package:prisva_app/core/widgets/prisva_state_views.dart';
 import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
@@ -165,9 +164,6 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
                             !upcoming)
                           Flexible(
                             child: GlassContainer(
-                              style: GlassStyle.frosted,
-                              keepGlassChrome: true,
-                              onDarkMedia: true,
                               borderRadius: BorderRadius.circular(
                                 tokens.radiusPill,
                               ),
