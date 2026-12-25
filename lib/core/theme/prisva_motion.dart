@@ -24,13 +24,14 @@ class PrisvaMotion {
 
 /// Leak-free, GPU-only staggered entrance animation shared across Home swimlanes,
 /// Browse/Search/Library grids, Detail Cast, Episodes, and Watch Order cards.
-class PrisvaStaggerEntrance extends StatelessWidget {
+/// Uses [FadeTransition] + [SlideTransition] (no offscreen `Opacity` `saveLayer`).
+class PrisvaStaggerEntrance extends StatefulWidget {
   const PrisvaStaggerEntrance({
     super.key,
     required this.index,
     required this.child,
-    this.maxAnimatedIndex = 7,
-    this.verticalOffset = 10.0,
+    this.maxAnimatedIndex = 4,
+    this.verticalOffset = 8.0,
   });
 
   final int index;
@@ -39,22 +40,66 @@ class PrisvaStaggerEntrance extends StatelessWidget {
   final double verticalOffset;
 
   @override
-  Widget build(BuildContext context) {
-    if (index > maxAnimatedIndex || MediaQuery.disableAnimationsOf(context)) {
-      return child;
+  State<PrisvaStaggerEntrance> createState() => _PrisvaStaggerEntranceState();
+}
+
+class _PrisvaStaggerEntranceState extends State<PrisvaStaggerEntrance>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _controller;
+  CurvedAnimation? _curved;
+  Animation<Offset>? _slide;
+  bool _started = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.index <= widget.maxAnimatedIndex) {
+      final ctrl = AnimationController(
+        vsync: this,
+        duration: Duration(milliseconds: 170 + widget.index * 24),
+      );
+      final curved = CurvedAnimation(
+        parent: ctrl,
+        curve: PrisvaMotion.standardCurve,
+      );
+      _controller = ctrl;
+      _curved = curved;
+      _slide = Tween<Offset>(
+        begin: Offset(0, widget.verticalOffset / 120),
+        end: Offset.zero,
+      ).animate(curved);
     }
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(begin: 0.0, end: 1.0),
-      duration: Duration(milliseconds: 210 + index * 32),
-      curve: PrisvaMotion.standardCurve,
-      builder: (context, t, inner) => Opacity(
-        opacity: t,
-        child: Transform.translate(
-          offset: Offset(0, (1.0 - t) * verticalOffset),
-          child: inner,
-        ),
-      ),
-      child: child,
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_controller == null || _started) return;
+    _started = true;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller!.value = 1.0;
+    } else {
+      _controller!.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _curved?.dispose();
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fade = _curved;
+    final slide = _slide;
+    if (fade == null || slide == null) {
+      return widget.child;
+    }
+    return FadeTransition(
+      opacity: fade,
+      child: SlideTransition(position: slide, child: widget.child),
     );
   }
 }

@@ -603,6 +603,15 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel>
                             : BorderRadius.vertical(
                                 bottom: Radius.circular(tokens.radiusHero),
                               )),
+                  boxShadow: !isFramed && !tokens.isDark
+                      ? [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.14),
+                            blurRadius: 20,
+                            offset: const Offset(0, 8),
+                          ),
+                        ]
+                      : null,
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
@@ -622,14 +631,14 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel>
                             (tokens.isDark
                                     ? tokens.canvas
                                     : const Color(0xFF07090F))
-                                .withValues(alpha: 0.60),
+                                .withValues(alpha: 0.58),
                             (tokens.isDark
                                     ? tokens.canvas
                                     : const Color(0xFF06080E))
                                 .withValues(alpha: 0.86),
                             tokens.isDark
                                 ? tokens.canvas
-                                : const Color(0xDA080B12),
+                                : const Color(0xEC080B12),
                           ]
                         : [
                             Colors.transparent,
@@ -637,14 +646,14 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel>
                             (tokens.isDark
                                     ? tokens.canvas
                                     : const Color(0xFF07090F))
-                                .withValues(alpha: 0.60),
+                                .withValues(alpha: 0.58),
                             (tokens.isDark
                                     ? tokens.canvas
                                     : const Color(0xFF06080E))
                                 .withValues(alpha: 0.86),
                             tokens.isDark
                                 ? tokens.canvas
-                                : const Color(0xDA080B12),
+                                : const Color(0xEC080B12),
                           ],
                   ),
                 ),

@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -294,12 +293,11 @@ class _PrisvaShellScaffold extends ConsumerWidget {
     }
     final controller = ref.read(dockMinimizedProvider.notifier);
     final delta = notification.scrollDelta ?? 0;
-    if (notification.metrics.pixels <= 24) {
+    if (notification.metrics.pixels <= 32) {
       if (controller.state) controller.state = false;
-    } else if (delta > 6 && !controller.state) {
+    } else if (delta > 14 && !controller.state) {
       controller.state = true;
-      HapticFeedback.lightImpact();
-    } else if (delta < -6 && controller.state) {
+    } else if (delta < -14 && controller.state) {
       controller.state = false;
     }
     return false;
@@ -307,14 +305,7 @@ class _PrisvaShellScaffold extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final minimized = ref.watch(dockMinimizedProvider);
-    final themeState = ref.watch(themeControllerProvider);
     final bottomInset = MediaQuery.paddingOf(context).bottom;
-    final hideScrim =
-        (themeState.navScrollBehavior == PrisvaNavScrollBehavior.hide &&
-            minimized) ||
-        themeState.bottomNavStyle == PrisvaBottomNavStyle.classicDocked ||
-        themeState.bottomNavStyle == PrisvaBottomNavStyle.m3Expressive;
     return Scaffold(
       extendBody: true,
       body: Stack(
@@ -323,33 +314,54 @@ class _PrisvaShellScaffold extends ConsumerWidget {
             onNotification: (notification) => _onScroll(notification, ref),
             child: navigationShell,
           ),
-          if (!hideScrim)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: GlassBottomScrim(height: bottomInset + 150),
-            ),
           Positioned(
             left: 0,
             right: 0,
             bottom: 0,
-            child: LiquidDock(
-              items: kDefaultDockItems,
-              currentIndex: navigationShell.currentIndex,
-              minimized: minimized,
-              onRestore: () =>
-                  ref.read(dockMinimizedProvider.notifier).state = false,
-              onMinimize: () =>
-                  ref.read(dockMinimizedProvider.notifier).state = true,
-              onSelected: (index) {
-                ref.read(dockMinimizedProvider.notifier).state = false;
-                navigationShell.goBranch(
-                  index,
-                  initialLocation: index == navigationShell.currentIndex,
+            child: Consumer(
+              builder: (context, ref, _) {
+                final minimized = ref.watch(dockMinimizedProvider);
+                final bottomNavStyle = ref.watch(
+                  themeControllerProvider.select((s) => s.bottomNavStyle),
+                );
+                final navScrollBehavior = ref.watch(
+                  themeControllerProvider.select((s) => s.navScrollBehavior),
+                );
+                final hideScrim =
+                    (navScrollBehavior == PrisvaNavScrollBehavior.hide &&
+                        minimized) ||
+                    bottomNavStyle == PrisvaBottomNavStyle.classicDocked ||
+                    bottomNavStyle == PrisvaBottomNavStyle.m3Expressive;
+                if (hideScrim) return const SizedBox.shrink();
+                return GlassBottomScrim(height: bottomInset + 150);
+              },
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Consumer(
+              builder: (context, ref, _) {
+                final minimized = ref.watch(dockMinimizedProvider);
+                return LiquidDock(
+                  items: kDefaultDockItems,
+                  currentIndex: navigationShell.currentIndex,
+                  minimized: minimized,
+                  onRestore: () =>
+                      ref.read(dockMinimizedProvider.notifier).state = false,
+                  onMinimize: () =>
+                      ref.read(dockMinimizedProvider.notifier).state = true,
+                  onSelected: (index) {
+                    ref.read(dockMinimizedProvider.notifier).state = false;
+                    navigationShell.goBranch(
+                      index,
+                      initialLocation: index == navigationShell.currentIndex,
+                    );
+                  },
+                  onSearch: () => context.push('/search'),
                 );
               },
-              onSearch: () => context.push('/search'),
             ),
           ),
         ],

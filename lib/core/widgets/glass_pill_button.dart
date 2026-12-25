@@ -1,3 +1,4 @@
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -324,7 +325,7 @@ class PrisvaGlassActionCluster extends StatelessWidget {
     required this.onProfileTap,
     this.showUnreadDot = false,
     this.onSearchTap,
-    this.searchIcon = Icons.search_rounded,
+    this.searchIcon = CupertinoIcons.search,
     this.searchSemanticLabel = 'Universal search',
   });
 
@@ -354,13 +355,13 @@ class PrisvaGlassActionCluster extends StatelessWidget {
               onTap: onSearchTap!,
             ),
           _ClusterIconSlot(
-            icon: Icons.notifications_outlined,
+            icon: CupertinoIcons.bell,
             semanticLabel: 'Release notifications',
             showBadgeDot: showUnreadDot,
             onTap: onNotificationsTap,
           ),
           _ClusterIconSlot(
-            icon: Icons.person_outline_rounded,
+            icon: CupertinoIcons.person,
             semanticLabel: 'Profile and settings',
             onTap: onProfileTap,
           ),

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flex_seed_scheme/flex_seed_scheme.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -721,6 +722,10 @@ class PrisvaTokens extends ThemeExtension<PrisvaTokens> {
         surfaceTintColor: Colors.transparent,
         centerTitle: true,
         titleTextStyle: titleSection.copyWith(fontSize: 17, height: 22 / 17),
+      ),
+      actionIconTheme: ActionIconThemeData(
+        backButtonIconBuilder: (_) =>
+            const Icon(CupertinoIcons.chevron_back, size: 22),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,

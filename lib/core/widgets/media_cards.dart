@@ -246,52 +246,70 @@ class _PosterCardState extends State<PosterCard> {
     );
 
     if (widget.heroTag != null && !noMotion) {
-      posterFrame = Hero(tag: widget.heroTag!, child: posterFrame);
+      posterFrame = Hero(
+        tag: widget.heroTag!,
+        flightShuttleBuilder: (_, animation, _, _, toHeroContext) => Material(
+          type: MaterialType.transparency,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(tokens.radiusCard),
+            child: PrisvaArtworkSurface(
+              colors: widget.item.accentColors,
+              title: widget.item.title,
+              imageUrl: widget.item.posterUrl ?? widget.item.backdropUrl,
+              memCacheWidth: 440,
+              showVignette: false,
+            ),
+          ),
+        ),
+        child: posterFrame,
+      );
     }
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTapDown: (_) => setState(() => _pressed = true),
-      onTapUp: (_) => setState(() => _pressed = false),
-      onTapCancel: () => setState(() => _pressed = false),
-      onTap: () {
-        HapticFeedback.selectionClick();
-        widget.onTap();
-      },
-      onLongPress: widget.onLongPress != null
-          ? () {
-              HapticFeedback.mediumImpact();
-              widget.onLongPress!();
-            }
-          : (widget.enableLongPressMenu
-                ? () {
-                    HapticFeedback.mediumImpact();
-                    showMediaQuickActionsSheet(context, item: widget.item);
-                  }
-                : null),
-      child: AnimatedScale(
-        scale: _pressed && !noMotion ? 0.96 : 1.0,
-        duration: const Duration(milliseconds: 110),
-        curve: Curves.easeOutCubic,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            AspectRatio(aspectRatio: 2 / 3, child: posterFrame),
-            SizedBox(height: tokens.gutterXs),
-            Text(
-              widget.item.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: tokens.titleCard,
-            ),
-            Text(
-              metaSubline,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: tokens.metaLabel,
-            ),
-          ],
+    return RepaintBoundary(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) => setState(() => _pressed = false),
+        onTapCancel: () => setState(() => _pressed = false),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          widget.onTap();
+        },
+        onLongPress: widget.onLongPress != null
+            ? () {
+                HapticFeedback.mediumImpact();
+                widget.onLongPress!();
+              }
+            : (widget.enableLongPressMenu
+                  ? () {
+                      HapticFeedback.mediumImpact();
+                      showMediaQuickActionsSheet(context, item: widget.item);
+                    }
+                  : null),
+        child: AnimatedScale(
+          scale: _pressed && !noMotion ? 0.96 : 1.0,
+          duration: const Duration(milliseconds: 85),
+          curve: Curves.easeOutCubic,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AspectRatio(aspectRatio: 2 / 3, child: posterFrame),
+              SizedBox(height: tokens.gutterXs),
+              Text(
+                widget.item.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: tokens.titleCard,
+              ),
+              Text(
+                metaSubline,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: tokens.metaLabel,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -391,45 +409,63 @@ class _Top10RankedCardState extends State<Top10RankedCard> {
     );
 
     if (widget.heroTag != null && !noMotion) {
-      artwork = Hero(tag: widget.heroTag!, child: artwork);
+      artwork = Hero(
+        tag: widget.heroTag!,
+        flightShuttleBuilder: (_, animation, _, _, _) => Material(
+          type: MaterialType.transparency,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(tokens.radiusCard),
+            child: PrisvaArtworkSurface(
+              colors: widget.item.accentColors,
+              title: widget.item.title,
+              imageUrl: widget.item.posterUrl ?? widget.item.backdropUrl,
+              memCacheWidth: 480,
+              showVignette: false,
+            ),
+          ),
+        ),
+        child: artwork,
+      );
     }
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTapDown: (_) => setState(() => _pressed = true),
-      onTapUp: (_) => setState(() => _pressed = false),
-      onTapCancel: () => setState(() => _pressed = false),
-      onTap: () {
-        HapticFeedback.selectionClick();
-        widget.onTap();
-      },
-      onLongPress: () {
-        HapticFeedback.mediumImpact();
-        showMediaQuickActionsSheet(context, item: widget.item);
-      },
-      child: AnimatedScale(
-        scale: _pressed && !noMotion ? 0.96 : 1.0,
-        duration: const Duration(milliseconds: 110),
-        curve: Curves.easeOutCubic,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            AspectRatio(aspectRatio: 3 / 4, child: artwork),
-            SizedBox(height: tokens.gutterXs),
-            Text(
-              widget.item.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: tokens.titleCard,
-            ),
-            Text(
-              metaLine,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: tokens.metaLabel,
-            ),
-          ],
+    return RepaintBoundary(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) => setState(() => _pressed = false),
+        onTapCancel: () => setState(() => _pressed = false),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          widget.onTap();
+        },
+        onLongPress: () {
+          HapticFeedback.mediumImpact();
+          showMediaQuickActionsSheet(context, item: widget.item);
+        },
+        child: AnimatedScale(
+          scale: _pressed && !noMotion ? 0.96 : 1.0,
+          duration: const Duration(milliseconds: 110),
+          curve: Curves.easeOutCubic,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AspectRatio(aspectRatio: 3 / 4, child: artwork),
+              SizedBox(height: tokens.gutterXs),
+              Text(
+                widget.item.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: tokens.titleCard,
+              ),
+              Text(
+                metaLine,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: tokens.metaLabel,
+              ),
+            ],
+          ),
         ),
       ),
     );

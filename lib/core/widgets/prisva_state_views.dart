@@ -1,3 +1,4 @@
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
@@ -379,28 +380,20 @@ class _PrisvaSkeletonBlockState extends State<PrisvaSkeletonBlock>
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: _controller,
-        builder: (context, _) {
-          final pulse = Color.lerp(
-            tokens.surface,
-            tokens.surfaceElevated,
-            0.35 + (_controller.value * 0.65),
-          )!;
-          return Container(
-            width: widget.width,
-            height: widget.height,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(widget.borderRadius),
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [tokens.surface, pulse, tokens.surface],
-              ),
-              border: Border.all(color: tokens.borderHairline),
+      child: FadeTransition(
+        opacity: Tween<double>(begin: 0.45, end: 0.92).animate(_controller),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(widget.borderRadius),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [tokens.surface, tokens.surfaceElevated, tokens.surface],
             ),
-          );
-        },
+            border: Border.all(color: tokens.borderHairline),
+          ),
+          child: SizedBox(width: widget.width, height: widget.height),
+        ),
       ),
     );
   }
@@ -632,7 +625,7 @@ class PrisvaPersonProfileSkeleton extends StatelessWidget {
           children: [
             GlassCircleButton(
               size: 44,
-              icon: Icons.arrow_back_ios_new_rounded,
+              icon: CupertinoIcons.chevron_back,
               semanticLabel: 'Back',
               onTap: onBack,
             ),
@@ -723,7 +716,7 @@ class PrisvaCollectionDetailSkeleton extends StatelessWidget {
                 left: tokens.gutterLg,
                 child: GlassCircleButton(
                   size: 44,
-                  icon: Icons.arrow_back_ios_new_rounded,
+                  icon: CupertinoIcons.chevron_back,
                   semanticLabel: 'Back',
                   onTap: onBack,
                 ),

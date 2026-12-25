@@ -41,11 +41,14 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   final ScrollController _scrollController = ScrollController();
+  final ValueNotifier<Color?> _ambientColorNotifier = ValueNotifier<Color?>(
+    null,
+  );
   bool _checkingInternet = false;
-  Color? _posterAmbientColor;
 
   @override
   void dispose() {
+    _ambientColorNotifier.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -172,10 +175,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       primaryLang: contentPrefs.preferredLanguages.firstOrNull,
     );
 
-    final effectiveAmbient =
-        (themeState.usePosterAmbientColor ? _posterAmbientColor : null) ??
-        tokens.accentPrimary;
-
     return Scaffold(
       backgroundColor: tokens.canvas,
       body: Stack(
@@ -183,21 +182,31 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         children: [
           if (ambientGlow)
             IgnorePointer(
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 450),
-                curve: Curves.easeOutCubic,
-                decoration: BoxDecoration(
-                  gradient: RadialGradient(
-                    center: const Alignment(0, -0.75),
-                    radius: 1.15,
-                    colors: [
-                      effectiveAmbient.withValues(
-                        alpha: tokens.isDark ? 0.16 : 0.09,
+              child: ValueListenableBuilder<Color?>(
+                valueListenable: _ambientColorNotifier,
+                builder: (context, posterColor, _) {
+                  final effectiveAmbient =
+                      (themeState.usePosterAmbientColor ? posterColor : null) ??
+                      tokens.accentPrimary;
+                  return RepaintBoundary(
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 450),
+                      curve: Curves.easeOutCubic,
+                      decoration: BoxDecoration(
+                        gradient: RadialGradient(
+                          center: const Alignment(0, -0.75),
+                          radius: 1.15,
+                          colors: [
+                            effectiveAmbient.withValues(
+                              alpha: tokens.isDark ? 0.16 : 0.09,
+                            ),
+                            tokens.canvas.withValues(alpha: 0),
+                          ],
+                        ),
                       ),
-                      tokens.canvas.withValues(alpha: 0),
-                    ],
-                  ),
-                ),
+                    ),
+                  );
+                },
               ),
             ),
           RefreshIndicator(
@@ -214,6 +223,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               key: const PageStorageKey<String>('prisva_home_scroll'),
               controller: _scrollController,
               primary: false,
+              scrollCacheExtent: const ScrollCacheExtent.pixels(600.0),
               slivers: [
                 SliverToBoxAdapter(
                   child: FeaturedHeroCarousel(
@@ -224,8 +234,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     isLoading: isLoadingCatalog,
                     showHeader: false,
                     onAmbientColorChanged: (color) {
-                      if (mounted && _posterAmbientColor != color) {
-                        setState(() => _posterAmbientColor = color);
+                      if (mounted && _ambientColorNotifier.value != color) {
+                        _ambientColorNotifier.value = color;
                       }
                     },
                     onSelectCategory: (mode) {
@@ -813,7 +823,7 @@ class _TmdbSetupBanner extends StatelessWidget {
   }
 }
 
-class _HomePinnedGlassHeader extends StatelessWidget {
+class _HomePinnedGlassHeader extends StatefulWidget {
   const _HomePinnedGlassHeader({
     required this.scrollController,
     required this.showTopSearch,
@@ -827,112 +837,141 @@ class _HomePinnedGlassHeader extends StatelessWidget {
   final bool reduceTransparency;
 
   @override
+  State<_HomePinnedGlassHeader> createState() => _HomePinnedGlassHeaderState();
+}
+
+class _HomePinnedGlassHeaderState extends State<_HomePinnedGlassHeader> {
+  bool _scrolled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.scrollController.addListener(_onScrollChanged);
+    _scrolled =
+        widget.scrollController.hasClients &&
+        widget.scrollController.offset > 18.0;
+  }
+
+  @override
+  void didUpdateWidget(covariant _HomePinnedGlassHeader oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.scrollController != widget.scrollController) {
+      oldWidget.scrollController.removeListener(_onScrollChanged);
+      widget.scrollController.addListener(_onScrollChanged);
+      _scrolled =
+          widget.scrollController.hasClients &&
+          widget.scrollController.offset > 18.0;
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.scrollController.removeListener(_onScrollChanged);
+    super.dispose();
+  }
+
+  void _onScrollChanged() {
+    if (!widget.scrollController.hasClients) return;
+    final next = widget.scrollController.offset > 18.0;
+    if (next != _scrolled && mounted) {
+      setState(() => _scrolled = next);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final topInset = MediaQuery.paddingOf(context).top;
 
-    return AnimatedBuilder(
-      animation: scrollController,
-      builder: (context, child) {
-        final offset = scrollController.hasClients
-            ? scrollController.offset
-            : 0.0;
-        final scrollFrac = (offset / 72.0).clamp(0.0, 1.0);
-        final blurSigma = reduceTransparency ? 0.0 : (14.0 * scrollFrac);
+    final headerBar = Padding(
+      padding: EdgeInsets.fromLTRB(
+        tokens.gutterLg,
+        topInset + tokens.gutterSm,
+        tokens.gutterLg,
+        tokens.gutterSm,
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 32,
+            height: 32,
+            child: Image.asset(
+              'assets/icon/icon_foreground.png',
+              fit: BoxFit.contain,
+            ),
+          ),
+          SizedBox(width: tokens.gutterSm),
+          Expanded(
+            child: Text(
+              'Prisva',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: tokens.titleSection.copyWith(
+                color: tokens.textPrimary,
+                shadows: !tokens.isDark
+                    ? [
+                        Shadow(
+                          color: Colors.white.withValues(alpha: 0.65),
+                          blurRadius: 10,
+                        ),
+                      ]
+                    : null,
+              ),
+            ),
+          ),
+          PrisvaGlassActionCluster(
+            onSearchTap: widget.showTopSearch
+                ? () => context.push('/search')
+                : null,
+            showUnreadDot: widget.hasUnread,
+            onNotificationsTap: () => context.push('/notifications'),
+            onProfileTap: () => showPrisvaProfileSheet(context),
+          ),
+        ],
+      ),
+    );
 
-        return Stack(
-          children: [
-            if (scrollFrac > 0.01)
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: ClipRect(
-                    child: blurSigma > 0.2
-                        ? BackdropFilter(
-                            filter: ImageFilter.blur(
-                              sigmaX: blurSigma,
-                              sigmaY: blurSigma,
+    return Stack(
+      children: [
+        if (_scrolled)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: RepaintBoundary(
+                child: ClipRect(
+                  child: widget.reduceTransparency
+                      ? DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                tokens.canvas.withValues(alpha: 0.88),
+                                tokens.canvas.withValues(alpha: 0.0),
+                              ],
                             ),
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    tokens.canvas.withValues(
-                                      alpha: 0.72 * scrollFrac,
-                                    ),
-                                    tokens.canvas.withValues(alpha: 0.0),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          )
-                        : DecoratedBox(
+                          ),
+                        )
+                      : BackdropFilter(
+                          filter: ImageFilter.blur(sigmaX: 16.0, sigmaY: 16.0),
+                          child: DecoratedBox(
                             decoration: BoxDecoration(
                               gradient: LinearGradient(
                                 begin: Alignment.topCenter,
                                 end: Alignment.bottomCenter,
                                 colors: [
-                                  tokens.canvas.withValues(
-                                    alpha: 0.88 * scrollFrac,
-                                  ),
+                                  tokens.canvas.withValues(alpha: 0.72),
                                   tokens.canvas.withValues(alpha: 0.0),
                                 ],
                               ),
                             ),
                           ),
-                  ),
-                ),
-              ),
-            child!,
-          ],
-        );
-      },
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          tokens.gutterLg,
-          topInset + tokens.gutterSm,
-          tokens.gutterLg,
-          tokens.gutterSm,
-        ),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 32,
-              height: 32,
-              child: Image.asset(
-                'assets/icon/icon_foreground.png',
-                fit: BoxFit.contain,
-              ),
-            ),
-            SizedBox(width: tokens.gutterSm),
-            Expanded(
-              child: Text(
-                'Prisva',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: tokens.titleSection.copyWith(
-                  color: tokens.textPrimary,
-                  shadows: !tokens.isDark
-                      ? [
-                          Shadow(
-                            color: Colors.white.withValues(alpha: 0.65),
-                            blurRadius: 10,
-                          ),
-                        ]
-                      : null,
+                        ),
                 ),
               ),
             ),
-            PrisvaGlassActionCluster(
-              onSearchTap: showTopSearch ? () => context.push('/search') : null,
-              showUnreadDot: hasUnread,
-              onNotificationsTap: () => context.push('/notifications'),
-              onProfileTap: () => showPrisvaProfileSheet(context),
-            ),
-          ],
-        ),
-      ),
+          ),
+        headerBar,
+      ],
     );
   }
 }

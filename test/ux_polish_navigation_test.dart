@@ -6,6 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/theme/theme_controller.dart';
+import 'package:prisva_app/core/widgets/glass_container.dart';
+import 'package:prisva_app/core/widgets/glass_pill_button.dart';
 import 'package:prisva_app/core/widgets/liquid_dock.dart';
 import 'package:prisva_app/core/widgets/profile_avatar_button.dart';
 import 'package:prisva_app/features/sources_settings/settings_subscreens.dart';
@@ -129,6 +131,48 @@ void main() {
       );
       expect(find.text('SOURCES & SYSTEM'), findsOneWidget);
       expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'GlassContainer disables BackdropFilter inside inline scroll cards and PrisvaGlassActionCluster uses Cupertino symbols',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          child: MaterialApp(
+            theme: PrisvaTokens.resolve(
+              brightness: Brightness.dark,
+              mood: PrisvaMood.platinum,
+            ).toThemeData(),
+            home: Scaffold(
+              body: Column(
+                children: [
+                  const GlassContainer(child: Text('Inline Card')),
+                  PrisvaGlassActionCluster(
+                    onSearchTap: () {},
+                    onNotificationsTap: () {},
+                    onProfileTap: () {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byIcon(CupertinoIcons.search), findsOneWidget);
+      expect(find.byIcon(CupertinoIcons.bell), findsOneWidget);
+      expect(find.byIcon(CupertinoIcons.person), findsOneWidget);
+      // Only PrisvaGlassActionCluster mounts BackdropFilter; inline GlassContainer skips it
+      expect(find.byType(BackdropFilter), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();

@@ -1,3 +1,4 @@
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -112,7 +113,7 @@ class _PersonDetailScreenState extends ConsumerState<PersonDetailScreen> {
                             children: [
                               GlassCircleButton(
                                 size: 44,
-                                icon: Icons.arrow_back_ios_new_rounded,
+                                icon: CupertinoIcons.chevron_back,
                                 semanticLabel: 'Back',
                                 onTap: () => context.canPop()
                                     ? context.pop()
@@ -120,7 +121,7 @@ class _PersonDetailScreenState extends ConsumerState<PersonDetailScreen> {
                               ),
                               GlassCircleButton(
                                 size: 44,
-                                icon: Icons.ios_share_rounded,
+                                icon: CupertinoIcons.share,
                                 semanticLabel: 'Share profile',
                                 onTap: () {
                                   ScaffoldMessenger.of(context)

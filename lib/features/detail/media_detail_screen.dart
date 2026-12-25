@@ -147,6 +147,7 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
 
               return CustomScrollView(
                 primary: false,
+                scrollCacheExtent: const ScrollCacheExtent.pixels(500.0),
                 slivers: [
                   SliverAppBar(
                     expandedHeight: heroHeight,
@@ -162,7 +163,7 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
                       children: [
                         GlassCircleButton(
                           size: 44,
-                          icon: Icons.arrow_back_ios_new_rounded,
+                          icon: CupertinoIcons.chevron_back,
                           semanticLabel: 'Back',
                           crystalClear: true,
                           onTap: () => context.canPop()
@@ -208,7 +209,7 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
                           ),
                         GlassCircleButton(
                           size: 44,
-                          icon: Icons.more_horiz_rounded,
+                          icon: CupertinoIcons.ellipsis,
                           semanticLabel: 'More options',
                           crystalClear: true,
                           onTap: () => _showMoreSheet(context, bundle),
@@ -296,8 +297,14 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
                                             1.0,
                                           ],
                                           colors: [
-                                            const Color(0x7806080D),
-                                            const Color(0x2806080D),
+                                            tokens.isDark
+                                                ? const Color(0x7806080D)
+                                                : tokens.canvas.withValues(
+                                                    alpha: 0.24,
+                                                  ),
+                                            tokens.isDark
+                                                ? const Color(0x2806080D)
+                                                : Colors.transparent,
                                             Colors.transparent,
                                             Colors.transparent,
                                             (tokens.isDark
@@ -758,8 +765,9 @@ class _DetailLoadingView extends StatelessWidget {
             alignment: Alignment.centerLeft,
             child: GlassCircleButton(
               size: 44,
-              icon: Icons.arrow_back_ios_new_rounded,
+              icon: CupertinoIcons.chevron_back,
               semanticLabel: 'Back',
+              crystalClear: true,
               onTap: () =>
                   context.canPop() ? context.pop() : context.go('/home'),
             ),

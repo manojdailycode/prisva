@@ -125,8 +125,10 @@ class ContentPreferencesScreen extends ConsumerWidget {
                   SizedBox(height: tokens.gutterMd),
                   SizedBox(
                     width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: () async {
+                    child: GlassPillButton(
+                      label: 'Reset to Universal',
+                      icon: Icons.public_rounded,
+                      onTap: () async {
                         await controller.skipToUniversal();
                         if (context.mounted) {
                           PrisvaToast.show(
@@ -135,8 +137,6 @@ class ContentPreferencesScreen extends ConsumerWidget {
                           );
                         }
                       },
-                      icon: const Icon(Icons.public_rounded, size: 18),
-                      label: const Text('Reset to Universal'),
                     ),
                   ),
                 ],

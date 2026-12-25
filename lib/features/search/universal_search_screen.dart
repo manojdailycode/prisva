@@ -134,6 +134,7 @@ class _UniversalSearchScreenState extends ConsumerState<UniversalSearchScreen> {
 
           return CustomScrollView(
             primary: false,
+            scrollCacheExtent: const ScrollCacheExtent.pixels(600.0),
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             slivers: [
               SliverToBoxAdapter(

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -155,6 +156,7 @@ class _BrowseCatalogScreenState extends ConsumerState<BrowseCatalogScreen> {
               ),
               controller: _scrollController,
               primary: false,
+              scrollCacheExtent: const ScrollCacheExtent.pixels(600.0),
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
@@ -174,10 +176,12 @@ class _BrowseCatalogScreenState extends ConsumerState<BrowseCatalogScreen> {
                             if (!widget.isRootDestination) ...[
                               GlassCircleButton(
                                 size: 40,
-                                icon: Icons.arrow_back_ios_new_rounded,
+                                icon: CupertinoIcons.chevron_back,
                                 semanticLabel: 'Back',
                                 crystalClear: true,
-                                onTap: () => context.pop(),
+                                onTap: () => context.canPop()
+                                    ? context.pop()
+                                    : context.go('/home'),
                               ),
                               SizedBox(width: tokens.gutterMd),
                             ],

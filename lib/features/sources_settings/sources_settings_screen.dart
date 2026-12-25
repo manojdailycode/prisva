@@ -63,6 +63,7 @@ class _AddSourceSheetState extends ConsumerState<_AddSourceSheet> {
       child: SingleChildScrollView(
         padding: EdgeInsets.only(bottom: bottomInset),
         child: GlassContainer(
+          enableBlur: true,
           borderRadius: BorderRadius.vertical(
             top: Radius.circular(tokens.radiusHero),
           ),
@@ -320,6 +321,7 @@ class _BackendTemplateSheetState extends State<_BackendTemplateSheet> {
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: maxHeight),
         child: GlassContainer(
+          enableBlur: true,
           borderRadius: BorderRadius.vertical(
             top: Radius.circular(tokens.radiusHero),
           ),
