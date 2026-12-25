@@ -1,5 +1,5 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:prisva_app/core/layout/prisva_layout.dart';
 import 'package:prisva_app/core/theme/prisva_motion.dart';
@@ -66,44 +66,120 @@ class _GlassPillButtonState extends State<GlassPillButton> {
             PrisvaMotion.tapFeedback,
           ),
           curve: PrisvaMotion.standardCurve,
-          child: GlassSurface(
-            style: widget.isPrimary ? GlassStyle.solid : GlassStyle.frosted,
-            blurSigma: widget.isPrimary ? 0 : null,
-            keepGlassChrome: !widget.isPrimary,
-            onDarkMedia: !widget.isPrimary && widget.onDarkMedia,
-            fillColor: widget.isPrimary ? tokens.accentPrimary : null,
-            borderRadius: BorderRadius.circular(tokens.radiusPill),
-            padding: EdgeInsets.symmetric(
-              horizontal: widget.horizontalPadding,
-              vertical: 12,
-            ),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: widget.minHeight - 24),
-              child: MediaQuery(
-                data: MediaQuery.of(context).copyWith(
-                  textScaler: PrisvaLayout.clampedChromeTextScaler(context),
-                ),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      if (widget.icon != null) ...[
-                        Icon(widget.icon, size: 20, color: fg),
-                        SizedBox(width: tokens.gutterSm),
+          child: widget.isPrimary
+              ? Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color.lerp(
+                          tokens.accentPrimary,
+                          Colors.white,
+                          tokens.isDark ? 0.14 : 0.18,
+                        )!,
+                        tokens.accentPrimary,
+                        Color.lerp(
+                          tokens.accentPrimary,
+                          Colors.black,
+                          tokens.isDark ? 0.12 : 0.08,
+                        )!,
                       ],
-                      Text(
-                        widget.label,
-                        maxLines: 1,
-                        softWrap: false,
-                        style: tokens.titleCard.copyWith(color: fg),
+                    ),
+                    borderRadius: BorderRadius.circular(tokens.radiusPill),
+                    border: Border.all(
+                      color: Colors.white.withValues(
+                        alpha: tokens.isDark ? 0.22 : 0.34,
+                      ),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: tokens.accentPrimary.withValues(
+                          alpha: tokens.isDark ? 0.32 : 0.24,
+                        ),
+                        blurRadius: 14,
+                        offset: const Offset(0, 5),
                       ),
                     ],
                   ),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: widget.horizontalPadding,
+                    vertical: 12,
+                  ),
+                  child: _PillButtonBody(
+                    label: widget.label,
+                    icon: widget.icon,
+                    fg: fg,
+                    minHeight: widget.minHeight,
+                  ),
+                )
+              : GlassSurface(
+                  style: GlassStyle.frosted,
+                  keepGlassChrome: true,
+                  onDarkMedia: widget.onDarkMedia,
+                  borderRadius: BorderRadius.circular(tokens.radiusPill),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: widget.horizontalPadding,
+                    vertical: 12,
+                  ),
+                  child: _PillButtonBody(
+                    label: widget.label,
+                    icon: widget.icon,
+                    fg: fg,
+                    minHeight: widget.minHeight,
+                  ),
+                ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PillButtonBody extends StatelessWidget {
+  const _PillButtonBody({
+    required this.label,
+    required this.icon,
+    required this.fg,
+    required this.minHeight,
+  });
+
+  final String label;
+  final IconData? icon;
+  final Color fg;
+  final double minHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        minHeight: (minHeight - 24).clamp(16.0, 48.0),
+      ),
+      child: MediaQuery(
+        data: MediaQuery.of(
+          context,
+        ).copyWith(textScaler: PrisvaLayout.clampedChromeTextScaler(context)),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 18, color: fg),
+                SizedBox(width: tokens.gutterSm),
+              ],
+              Text(
+                label,
+                maxLines: 1,
+                softWrap: false,
+                style: tokens.titleCard.copyWith(
+                  color: fg,
+                  letterSpacing: -0.2,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-            ),
+            ],
           ),
         ),
       ),
@@ -123,6 +199,7 @@ class GlassCircleButton extends StatefulWidget {
     this.iconColor,
     this.fillColor,
     this.onDarkMedia = false,
+    this.crystalClear = false,
   });
 
   final IconData icon;
@@ -133,6 +210,7 @@ class GlassCircleButton extends StatefulWidget {
   final Color? iconColor;
   final Color? fillColor;
   final bool onDarkMedia;
+  final bool crystalClear;
 
   @override
   State<GlassCircleButton> createState() => _GlassCircleButtonState();
@@ -173,9 +251,14 @@ class _GlassCircleButtonState extends State<GlassCircleButton> {
                 height: widget.size,
                 style: widget.fillColor != null
                     ? GlassStyle.solid
-                    : GlassStyle.frosted,
+                    : (widget.crystalClear
+                          ? GlassStyle.crystal
+                          : GlassStyle.clear),
                 keepGlassChrome: widget.fillColor == null,
-                onDarkMedia: widget.fillColor == null && widget.onDarkMedia,
+                onDarkMedia:
+                    !widget.crystalClear &&
+                    widget.fillColor == null &&
+                    widget.onDarkMedia,
                 fillColor: widget.fillColor,
                 borderRadius: BorderRadius.circular(tokens.radiusPill),
                 child: Stack(
@@ -186,9 +269,21 @@ class _GlassCircleButtonState extends State<GlassCircleButton> {
                       size: 20,
                       color:
                           widget.iconColor ??
-                          (widget.onDarkMedia
+                          (widget.onDarkMedia && !widget.crystalClear
                               ? tokens.heroTextPrimary
                               : tokens.textPrimary),
+                      shadows: widget.crystalClear
+                          ? [
+                              Shadow(
+                                color:
+                                    (tokens.isDark
+                                            ? Colors.black
+                                            : Colors.white)
+                                        .withValues(alpha: 0.55),
+                                blurRadius: 8,
+                              ),
+                            ]
+                          : null,
                     ),
                     if (widget.showBadgeDot)
                       Positioned(
@@ -213,6 +308,127 @@ class _GlassCircleButtonState extends State<GlassCircleButton> {
                 ),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Apple iOS 26 style unified refractive Liquid Glass capsule grouping
+/// top-right Search (optional), Notification (with unread dot), and Profile actions.
+class PrisvaGlassActionCluster extends StatelessWidget {
+  const PrisvaGlassActionCluster({
+    super.key,
+    required this.onNotificationsTap,
+    required this.onProfileTap,
+    this.showUnreadDot = false,
+    this.onSearchTap,
+    this.searchIcon = Icons.search_rounded,
+    this.searchSemanticLabel = 'Universal search',
+  });
+
+  final VoidCallback onNotificationsTap;
+  final VoidCallback onProfileTap;
+  final bool showUnreadDot;
+  final VoidCallback? onSearchTap;
+  final IconData searchIcon;
+  final String searchSemanticLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return GlassSurface(
+      style: GlassStyle.crystal,
+      keepGlassChrome: true,
+      height: 44,
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      borderRadius: BorderRadius.circular(tokens.radiusPill),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (onSearchTap != null)
+            _ClusterIconSlot(
+              icon: searchIcon,
+              semanticLabel: searchSemanticLabel,
+              onTap: onSearchTap!,
+            ),
+          _ClusterIconSlot(
+            icon: Icons.notifications_outlined,
+            semanticLabel: 'Release notifications',
+            showBadgeDot: showUnreadDot,
+            onTap: onNotificationsTap,
+          ),
+          _ClusterIconSlot(
+            icon: Icons.person_outline_rounded,
+            semanticLabel: 'Profile and settings',
+            onTap: onProfileTap,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ClusterIconSlot extends StatelessWidget {
+  const _ClusterIconSlot({
+    required this.icon,
+    required this.semanticLabel,
+    required this.onTap,
+    this.showBadgeDot = false,
+  });
+
+  final IconData icon;
+  final String semanticLabel;
+  final VoidCallback onTap;
+  final bool showBadgeDot;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return Semantics(
+      button: true,
+      label: semanticLabel,
+      excludeSemantics: true,
+      child: InkResponse(
+        radius: 22,
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: SizedBox(
+          width: 42,
+          height: 44,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 20,
+                color: tokens.textPrimary,
+                shadows: [
+                  Shadow(
+                    color: (tokens.isDark ? Colors.black : Colors.white)
+                        .withValues(alpha: 0.45),
+                    blurRadius: 6,
+                  ),
+                ],
+              ),
+              if (showBadgeDot)
+                Positioned(
+                  top: 10,
+                  right: 9,
+                  child: Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: tokens.accentPrimary,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: tokens.canvas, width: 1.5),
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
       ),

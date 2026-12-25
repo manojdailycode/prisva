@@ -5,6 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/theme/theme_controller.dart';
+import 'package:prisva_app/core/widgets/glass_pill_button.dart';
+import 'package:prisva_app/core/widgets/glass_surface.dart';
 import 'package:prisva_app/core/widgets/liquid_dock.dart';
 import 'package:prisva_app/core/widgets/media_cards.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
@@ -305,6 +307,15 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.scrollUntilVisible(
+        find.text('Universal Color Studio'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(find.text('Universal Color Studio'));
+      await tester.tap(find.text('Universal Color Studio'));
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
         find.text('Save Theme'),
         300,
         scrollable: find.byType(Scrollable).first,
@@ -328,6 +339,158 @@ void main() {
       expect(find.text('Import Theme JSON'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'LiquidDock fills full bar width (no shrinking) and switches tabs smoothly on horizontal drag',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final selectedIndices = <int>[];
+      var currentIdx = 0;
+
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          child: MaterialApp(
+            theme: PrisvaTokens.resolve(
+              brightness: Brightness.light,
+              mood: PrisvaMood.platinum,
+            ).toThemeData(),
+            home: StatefulBuilder(
+              builder: (context, setState) => Scaffold(
+                body: const SizedBox.expand(),
+                bottomNavigationBar: LiquidDock(
+                  items: kDefaultDockItems,
+                  currentIndex: currentIdx,
+                  minimized: false,
+                  onRestore: () {},
+                  onMinimize: () {},
+                  onSelected: (idx) {
+                    selectedIndices.add(idx);
+                    setState(() => currentIdx = idx);
+                  },
+                  onSearch: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Verify full-width pill (412 - 28 outer padding - 66 search area = 318px), not shrunk!
+      final homeRect = tester.getRect(find.text('Home').first);
+      final downloadsRect = tester.getRect(find.text('Downloads'));
+      expect(downloadsRect.right - homeRect.left, greaterThan(230));
+
+      // Drag from Home icon horizontally across Discover -> Library.
+      await tester.dragFrom(homeRect.center, const Offset(165, 0));
+      await tester.pumpAndSettle();
+
+      expect(selectedIndices, isNotEmpty);
+      expect(currentIdx, greaterThanOrEqualTo(2));
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'Top Notification and Profile buttons use crystal clear GlassStyle with transparent fill and dark icon in Light Mode',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          child: MaterialApp(
+            theme: PrisvaTokens.resolve(
+              brightness: Brightness.light,
+              mood: PrisvaMood.platinum,
+            ).toThemeData(),
+            home: Scaffold(
+              body: Row(
+                children: [
+                  GlassCircleButton(
+                    size: 44,
+                    icon: Icons.notifications_outlined,
+                    semanticLabel: 'Release notifications',
+                    crystalClear: true,
+                    onTap: () {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final btn = tester.widget<GlassCircleButton>(
+        find.byType(GlassCircleButton),
+      );
+      expect(btn.crystalClear, isTrue);
+
+      final glass = tester.widget<GlassSurface>(find.byType(GlassSurface));
+      expect(glass.style, GlassStyle.crystal);
+
+      final icon = tester.widget<Icon>(
+        find.byIcon(Icons.notifications_outlined),
+      );
+      expect(
+        icon.color,
+        PrisvaTokens.resolve(
+          brightness: Brightness.light,
+          mood: PrisvaMood.platinum,
+        ).textPrimary,
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'PrisvaGlassActionCluster groups Notification and Profile in unified crystal GlassStyle pill',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          child: MaterialApp(
+            theme: PrisvaTokens.resolve(
+              brightness: Brightness.light,
+              mood: PrisvaMood.platinum,
+            ).toThemeData(),
+            home: Scaffold(
+              body: PrisvaGlassActionCluster(
+                showUnreadDot: true,
+                onNotificationsTap: () {},
+                onProfileTap: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final glass = tester.widget<GlassSurface>(find.byType(GlassSurface));
+      expect(glass.style, GlassStyle.crystal);
+      expect(find.bySemanticsLabel('Release notifications'), findsOneWidget);
+      expect(find.bySemanticsLabel('Profile and settings'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();

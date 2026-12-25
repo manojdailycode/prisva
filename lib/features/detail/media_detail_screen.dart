@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:ui';
 
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +13,7 @@ import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/theme/theme_controller.dart';
 import 'package:prisva_app/core/widgets/glass_container.dart';
 import 'package:prisva_app/core/widgets/glass_pill_button.dart';
+import 'package:prisva_app/core/widgets/glass_surface.dart';
 import 'package:prisva_app/core/widgets/media_cards.dart';
 import 'package:prisva_app/core/widgets/prisva_state_views.dart';
 import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
@@ -135,6 +138,12 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
               final topInset = MediaQuery.paddingOf(context).top;
               final heroHeight = (MediaQuery.sizeOf(context).height * 0.45)
                   .clamp(320.0, 440.0);
+              final pillLabel =
+                  item.airingCountdownLabel ??
+                  item.nextEpisodeLabel ??
+                  (upcoming
+                      ? 'PREMIERES ${item.formattedReleaseBadge()}'
+                      : null);
 
               return CustomScrollView(
                 primary: false,
@@ -143,7 +152,9 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
                     expandedHeight: heroHeight,
                     pinned: true,
                     stretch: true,
-                    backgroundColor: tokens.canvas,
+                    backgroundColor: Colors.transparent,
+                    surfaceTintColor: Colors.transparent,
+                    elevation: 0,
                     automaticallyImplyLeading: false,
                     titleSpacing: tokens.gutterLg,
                     title: Row(
@@ -153,31 +164,44 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
                           size: 44,
                           icon: Icons.arrow_back_ios_new_rounded,
                           semanticLabel: 'Back',
-                          onDarkMedia: true,
+                          crystalClear: true,
                           onTap: () => context.canPop()
                               ? context.pop()
                               : context.go('/home'),
                         ),
-                        if ((item.airingCountdownLabel ??
-                                    item.nextEpisodeLabel) !=
-                                null &&
-                            !upcoming)
+                        if (pillLabel != null)
                           Flexible(
-                            child: GlassContainer(
-                              borderRadius: BorderRadius.circular(
-                                tokens.radiusPill,
-                              ),
+                            child: Padding(
                               padding: EdgeInsets.symmetric(
-                                horizontal: tokens.gutterMd,
-                                vertical: 6,
+                                horizontal: tokens.gutterSm,
                               ),
-                              child: Text(
-                                item.airingCountdownLabel ??
-                                    item.nextEpisodeLabel!,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: tokens.badgeMicro.copyWith(
-                                  color: tokens.heroTextPrimary,
+                              child: GlassSurface(
+                                style: GlassStyle.crystal,
+                                keepGlassChrome: true,
+                                borderRadius: BorderRadius.circular(
+                                  tokens.radiusPill,
+                                ),
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: tokens.gutterMd,
+                                  vertical: 7,
+                                ),
+                                child: Text(
+                                  pillLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: tokens.badgeMicro.copyWith(
+                                    color: tokens.textPrimary,
+                                    shadows: [
+                                      Shadow(
+                                        color:
+                                            (tokens.isDark
+                                                    ? Colors.black
+                                                    : Colors.white)
+                                                .withValues(alpha: 0.45),
+                                        blurRadius: 6,
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -186,149 +210,198 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
                           size: 44,
                           icon: Icons.more_horiz_rounded,
                           semanticLabel: 'More options',
-                          onDarkMedia: true,
+                          crystalClear: true,
                           onTap: () => _showMoreSheet(context, bundle),
                         ),
                       ],
                     ),
-                    flexibleSpace: FlexibleSpaceBar(
-                      background: ClipRRect(
-                        borderRadius: tokens.isDark
-                            ? BorderRadius.zero
-                            : BorderRadius.vertical(
-                                bottom: Radius.circular(tokens.radiusHero),
-                              ),
-                        child: Stack(
+                    flexibleSpace: LayoutBuilder(
+                      builder: (ctx, barConstraints) {
+                        final collapsed =
+                            barConstraints.biggest.height <=
+                            topInset + kToolbarHeight + 28;
+                        return Stack(
                           fit: StackFit.expand,
                           children: [
-                            if (widget.heroTag != null &&
-                                !MediaQuery.disableAnimationsOf(context))
-                              Hero(
-                                tag: widget.heroTag!,
-                                child: PrisvaArtworkSurface(
-                                  colors: item.accentColors,
-                                  title: item.title,
-                                  imageUrl: item.backdropUrl ?? item.posterUrl,
-                                  memCacheWidth: 1280,
-                                  showVignette: false,
-                                  icon: isAnime
-                                      ? Icons.auto_awesome_outlined
-                                      : Icons.movie_filter_outlined,
-                                ),
-                              )
-                            else
-                              PrisvaArtworkSurface(
-                                colors: item.accentColors,
-                                title: item.title,
-                                imageUrl: item.backdropUrl ?? item.posterUrl,
-                                memCacheWidth: 1280,
-                                showVignette: false,
-                                icon: isAnime
-                                    ? Icons.auto_awesome_outlined
-                                    : Icons.movie_filter_outlined,
-                              ),
-                            if (ambientGlow)
-                              DecoratedBox(
-                                decoration: BoxDecoration(
-                                  gradient: RadialGradient(
-                                    center: const Alignment(0, -0.2),
-                                    radius: 1.0,
-                                    colors: [
-                                      tokens.accentPrimary.withValues(
-                                        alpha: 0.14,
+                            FlexibleSpaceBar(
+                              background: ClipRRect(
+                                borderRadius: tokens.isDark
+                                    ? BorderRadius.zero
+                                    : BorderRadius.vertical(
+                                        bottom: Radius.circular(
+                                          tokens.radiusHero,
+                                        ),
                                       ),
-                                      Colors.transparent,
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            DecoratedBox(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  stops: const [
-                                    0.0,
-                                    0.18,
-                                    0.32,
-                                    0.52,
-                                    0.74,
-                                    0.92,
-                                    1.0,
-                                  ],
-                                  colors: [
-                                    const Color(0x7806080D),
-                                    const Color(0x2806080D),
-                                    Colors.transparent,
-                                    Colors.transparent,
-                                    (tokens.isDark
-                                            ? tokens.canvas
-                                            : const Color(0xFF07090F))
-                                        .withValues(alpha: 0.68),
-                                    (tokens.isDark
-                                            ? tokens.canvas
-                                            : const Color(0xFF05070C))
-                                        .withValues(alpha: 0.92),
-                                    tokens.isDark
-                                        ? tokens.canvas
-                                        : const Color(0xF005070C),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            Positioned(
-                              left: tokens.gutterLg,
-                              right: tokens.gutterLg,
-                              bottom: tokens.gutterMd,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (upcoming)
-                                    Container(
-                                      margin: EdgeInsets.only(
-                                        bottom: tokens.gutterXs,
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    if (widget.heroTag != null &&
+                                        !MediaQuery.disableAnimationsOf(
+                                          context,
+                                        ))
+                                      Hero(
+                                        tag: widget.heroTag!,
+                                        child: PrisvaArtworkSurface(
+                                          colors: item.accentColors,
+                                          title: item.title,
+                                          imageUrl:
+                                              item.backdropUrl ??
+                                              item.posterUrl,
+                                          memCacheWidth: 1280,
+                                          showVignette: false,
+                                          icon: isAnime
+                                              ? Icons.auto_awesome_outlined
+                                              : Icons.movie_filter_outlined,
+                                        ),
+                                      )
+                                    else
+                                      PrisvaArtworkSurface(
+                                        colors: item.accentColors,
+                                        title: item.title,
+                                        imageUrl:
+                                            item.backdropUrl ?? item.posterUrl,
+                                        memCacheWidth: 1280,
+                                        showVignette: false,
+                                        icon: isAnime
+                                            ? Icons.auto_awesome_outlined
+                                            : Icons.movie_filter_outlined,
                                       ),
-                                      padding: EdgeInsets.symmetric(
-                                        horizontal: tokens.gutterSm + 2,
-                                        vertical: 4,
+                                    if (ambientGlow)
+                                      DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          gradient: RadialGradient(
+                                            center: const Alignment(0, -0.2),
+                                            radius: 1.0,
+                                            colors: [
+                                              tokens.accentPrimary.withValues(
+                                                alpha: 0.14,
+                                              ),
+                                              Colors.transparent,
+                                            ],
+                                          ),
+                                        ),
                                       ),
+                                    DecoratedBox(
                                       decoration: BoxDecoration(
-                                        color: tokens.accentPrimary,
-                                        borderRadius: BorderRadius.circular(
-                                          tokens.radiusPill,
+                                        gradient: LinearGradient(
+                                          begin: Alignment.topCenter,
+                                          end: Alignment.bottomCenter,
+                                          stops: const [
+                                            0.0,
+                                            0.18,
+                                            0.32,
+                                            0.52,
+                                            0.74,
+                                            0.92,
+                                            1.0,
+                                          ],
+                                          colors: [
+                                            const Color(0x7806080D),
+                                            const Color(0x2806080D),
+                                            Colors.transparent,
+                                            Colors.transparent,
+                                            (tokens.isDark
+                                                    ? tokens.canvas
+                                                    : const Color(0xFF07090F))
+                                                .withValues(alpha: 0.68),
+                                            (tokens.isDark
+                                                    ? tokens.canvas
+                                                    : const Color(0xFF05070C))
+                                                .withValues(alpha: 0.92),
+                                            tokens.isDark
+                                                ? tokens.canvas
+                                                : const Color(0xF005070C),
+                                          ],
                                         ),
                                       ),
-                                      child: Text(
-                                        'COMING ${item.formattedReleaseBadge()}',
-                                        style: tokens.badgeMicro.copyWith(
-                                          color: tokens.onAccent,
-                                        ),
+                                    ),
+                                    Positioned(
+                                      left: tokens.gutterLg,
+                                      right: tokens.gutterLg,
+                                      bottom: tokens.gutterMd,
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          if (upcoming)
+                                            Container(
+                                              margin: EdgeInsets.only(
+                                                bottom: tokens.gutterXs,
+                                              ),
+                                              padding: EdgeInsets.symmetric(
+                                                horizontal: tokens.gutterSm + 2,
+                                                vertical: 4,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: tokens.accentPrimary,
+                                                borderRadius:
+                                                    BorderRadius.circular(
+                                                      tokens.radiusPill,
+                                                    ),
+                                              ),
+                                              child: Text(
+                                                'COMING ${item.formattedReleaseBadge()}',
+                                                style: tokens.badgeMicro
+                                                    .copyWith(
+                                                      color: tokens.onAccent,
+                                                    ),
+                                              ),
+                                            ),
+                                          Text(
+                                            item.title,
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: tokens.displayHero.copyWith(
+                                              color: tokens.heroTextPrimary,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            _metadataLine(item),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: tokens.metaLabel.copyWith(
+                                              color: tokens.heroTextSecondary,
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
-                                  Text(
-                                    item.title,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: tokens.displayHero.copyWith(
-                                      color: tokens.heroTextPrimary,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    _metadataLine(item),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: tokens.metaLabel.copyWith(
-                                      color: tokens.heroTextSecondary,
-                                    ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
+                            if (collapsed)
+                              IgnorePointer(
+                                child: ClipRect(
+                                  child: BackdropFilter(
+                                    filter: ImageFilter.blur(
+                                      sigmaX: 16,
+                                      sigmaY: 16,
+                                    ),
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        gradient: LinearGradient(
+                                          begin: Alignment.topCenter,
+                                          end: Alignment.bottomCenter,
+                                          colors: [
+                                            tokens.canvas.withValues(
+                                              alpha: 0.68,
+                                            ),
+                                            tokens.canvas.withValues(
+                                              alpha: 0.14,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                           ],
-                        ),
-                      ),
+                        );
+                      },
                     ),
                   ),
                   SliverPadding(
@@ -420,15 +493,13 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
                                     ),
                                   ),
                                 ),
-                                TextButton(
-                                  onPressed: () => ref.invalidate(
+                                GlassPillButton(
+                                  label: 'Retry',
+                                  icon: CupertinoIcons.refresh,
+                                  minHeight: 36,
+                                  horizontalPadding: 12,
+                                  onTap: () => ref.invalidate(
                                     mediaDetailProvider(widget.mediaId),
-                                  ),
-                                  child: Text(
-                                    'Retry',
-                                    style: tokens.badgeMicro.copyWith(
-                                      color: tokens.accentPrimary,
-                                    ),
                                   ),
                                 ),
                               ],
@@ -513,9 +584,7 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
               label: isReminded
                   ? 'Reminded · ${item.formattedReleaseBadge()}'
                   : 'Notify Me · ${item.formattedReleaseBadge()}',
-              icon: isReminded
-                  ? Icons.notifications_active_rounded
-                  : Icons.notifications_active_outlined,
+              icon: isReminded ? CupertinoIcons.bell_fill : CupertinoIcons.bell,
               isPrimary: true,
               onTap: () => showReleaseAlertsSignInSheet(context, item: item),
             ),
@@ -523,7 +592,7 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
           SizedBox(width: tokens.gutterSm),
           GlassCircleButton(
             size: 48,
-            icon: Icons.smart_display_outlined,
+            icon: CupertinoIcons.play_rectangle,
             semanticLabel: 'Watch Trailer',
             onTap: () => showInAppTrailerSheet(
               context,
@@ -537,7 +606,9 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
           SizedBox(width: tokens.gutterSm),
           GlassCircleButton(
             size: 48,
-            icon: inLibrary ? Icons.check_rounded : Icons.add_rounded,
+            icon: inLibrary
+                ? CupertinoIcons.bookmark_fill
+                : CupertinoIcons.bookmark,
             semanticLabel: 'Library status',
             onTap: () => showLibraryStatusSheet(context, item: item),
           ),
@@ -564,7 +635,7 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
         Expanded(
           child: GlassPillButton(
             label: primaryLabel,
-            icon: Icons.play_arrow_rounded,
+            icon: CupertinoIcons.play_fill,
             isPrimary: true,
             horizontalPadding: 14,
             onTap: () => _openPlayer(context, bundle),
@@ -601,14 +672,16 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
         SizedBox(width: tokens.gutterXs),
         GlassCircleButton(
           size: 46,
-          icon: inLibrary ? Icons.check_rounded : Icons.add_rounded,
+          icon: inLibrary
+              ? CupertinoIcons.bookmark_fill
+              : CupertinoIcons.bookmark,
           semanticLabel: 'Library status',
           onTap: () => showLibraryStatusSheet(context, item: item),
         ),
         SizedBox(width: tokens.gutterXs),
         GlassCircleButton(
           size: 46,
-          icon: Icons.download_outlined,
+          icon: CupertinoIcons.arrow_down_circle,
           semanticLabel: 'Download',
           onTap: () {
             final firstEp = bundle.episodes.isNotEmpty

@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -71,18 +72,28 @@ class PrisvaArtworkSurface extends StatelessWidget {
 
     if (validatedUri == null) return fallback;
 
+    final loadingSurface = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [tokens.surfaceElevated, tokens.surface],
+        ),
+      ),
+    );
+
     return Stack(
       fit: StackFit.expand,
       children: [
-        fallback,
         CachedNetworkImage(
           imageUrl: validatedUri.toString(),
           fit: BoxFit.cover,
           memCacheWidth: memCacheWidth,
           filterQuality: FilterQuality.medium,
-          fadeInDuration: const Duration(milliseconds: 220),
-          placeholder: (_, _) => const SizedBox.shrink(),
-          errorWidget: (_, _, _) => const SizedBox.shrink(),
+          fadeInDuration: const Duration(milliseconds: 240),
+          fadeInCurve: Curves.easeOutCubic,
+          placeholder: (_, _) => loadingSurface,
+          errorWidget: (_, _, _) => fallback,
         ),
         if (showVignette)
           DecoratedBox(
@@ -178,18 +189,18 @@ class _PosterCardState extends State<PosterCard> {
               alignment: Alignment.topRight,
               child: Container(
                 padding: EdgeInsets.symmetric(
-                  horizontal: tokens.gutterXs + 2,
-                  vertical: 2,
+                  horizontal: tokens.gutterSm,
+                  vertical: 3,
                 ),
                 decoration: BoxDecoration(
                   color: highlightUpcoming
                       ? tokens.accentPrimary
-                      : tokens.scrimTop,
-                  borderRadius: BorderRadius.circular(tokens.radiusSm),
+                      : tokens.scrimTop.withValues(alpha: 0.72),
+                  borderRadius: BorderRadius.circular(tokens.radiusPill),
                   border: highlightUpcoming
                       ? null
                       : Border.all(
-                          color: tokens.heroTextPrimary.withValues(alpha: 0.16),
+                          color: tokens.heroTextPrimary.withValues(alpha: 0.22),
                         ),
                 ),
                 child: Text(
@@ -221,6 +232,15 @@ class _PosterCardState extends State<PosterCard> {
                 ),
               ),
             ),
+          Positioned.fill(
+            child: IgnorePointer(
+              child: AnimatedOpacity(
+                opacity: _pressed && !noMotion ? 0.14 : 0.0,
+                duration: PrisvaMotion.tapFeedback,
+                child: ColoredBox(color: tokens.heroTextPrimary),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -567,11 +587,11 @@ class _SpotlightWideCardState extends State<SpotlightWideCard> {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Icon(
-                                        Icons.play_arrow_rounded,
-                                        size: 15,
+                                        CupertinoIcons.play_fill,
+                                        size: 13,
                                         color: tokens.onAccent,
                                       ),
-                                      const SizedBox(width: 3),
+                                      const SizedBox(width: 4),
                                       Text(
                                         'Trailer',
                                         style: tokens.badgeMicro.copyWith(
@@ -630,6 +650,7 @@ class _ContinueCardState extends State<ContinueCard> {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    final noMotion = MediaQuery.disableAnimationsOf(context);
     return SizedBox(
       width: widget.width,
       child: GestureDetector(
@@ -641,9 +662,12 @@ class _ContinueCardState extends State<ContinueCard> {
           widget.onTap();
         },
         child: AnimatedScale(
-          scale: _pressed ? 0.96 : 1.0,
-          duration: const Duration(milliseconds: 110),
-          curve: Curves.easeOutCubic,
+          scale: _pressed && !noMotion ? 0.96 : 1.0,
+          duration: PrisvaMotion.resolveDuration(
+            context,
+            PrisvaMotion.tapFeedback,
+          ),
+          curve: PrisvaMotion.standardCurve,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -664,7 +688,29 @@ class _ContinueCardState extends State<ContinueCard> {
                         title: widget.item.title,
                         imageUrl: widget.item.imageUrl,
                         memCacheWidth: 640,
-                        icon: Icons.play_circle_outline_rounded,
+                        icon: CupertinoIcons.play_circle,
+                      ),
+                      Positioned(
+                        right: tokens.gutterSm,
+                        bottom: tokens.gutterSm + 4,
+                        child: Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            color: tokens.scrimTop.withValues(alpha: 0.72),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: tokens.heroTextPrimary.withValues(
+                                alpha: 0.28,
+                              ),
+                            ),
+                          ),
+                          child: Icon(
+                            CupertinoIcons.play_fill,
+                            size: 13,
+                            color: tokens.heroTextPrimary,
+                          ),
+                        ),
                       ),
                       Positioned(
                         left: 0,
@@ -677,6 +723,15 @@ class _ContinueCardState extends State<ContinueCard> {
                           child: FractionallySizedBox(
                             widthFactor: widget.item.progress.clamp(0.05, 1.0),
                             child: Container(color: tokens.accentPrimary),
+                          ),
+                        ),
+                      ),
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: AnimatedOpacity(
+                            opacity: _pressed && !noMotion ? 0.14 : 0.0,
+                            duration: PrisvaMotion.tapFeedback,
+                            child: ColoredBox(color: tokens.heroTextPrimary),
                           ),
                         ),
                       ),

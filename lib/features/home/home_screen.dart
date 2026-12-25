@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +13,7 @@ import 'package:prisva_app/core/widgets/glass_pill_button.dart';
 import 'package:prisva_app/core/widgets/media_cards.dart';
 import 'package:prisva_app/core/widgets/prisva_state_views.dart';
 import 'package:prisva_app/core/widgets/prisva_toast.dart';
+import 'package:prisva_app/core/widgets/profile_avatar_button.dart';
 import 'package:prisva_app/data/metadata/home_sections_repository.dart';
 import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
 import 'package:prisva_app/data/metadata/metadata_credentials_controller.dart';
@@ -219,6 +222,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     selectedMode: selectedMode,
                     hasUnread: hasUnread,
                     isLoading: isLoadingCatalog,
+                    showHeader: false,
                     onAmbientColorChanged: (color) {
                       if (mounted && _posterAmbientColor != color) {
                         setState(() => _posterAmbientColor = color);
@@ -458,6 +462,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ),
                 SliverToBoxAdapter(child: SizedBox(height: bottomInset + 108)),
               ],
+            ),
+          ),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: _HomePinnedGlassHeader(
+              scrollController: _scrollController,
+              showTopSearch:
+                  themeState.navSearchPlacement ==
+                  PrisvaNavSearchPlacement.topHeader,
+              hasUnread: hasUnread,
+              reduceTransparency: themeState.reduceTransparency,
             ),
           ),
         ],
@@ -791,6 +808,130 @@ class _TmdbSetupBanner extends StatelessWidget {
             onTap: () => context.push('/settings/metadata'),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _HomePinnedGlassHeader extends StatelessWidget {
+  const _HomePinnedGlassHeader({
+    required this.scrollController,
+    required this.showTopSearch,
+    required this.hasUnread,
+    required this.reduceTransparency,
+  });
+
+  final ScrollController scrollController;
+  final bool showTopSearch;
+  final bool hasUnread;
+  final bool reduceTransparency;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final topInset = MediaQuery.paddingOf(context).top;
+
+    return AnimatedBuilder(
+      animation: scrollController,
+      builder: (context, child) {
+        final offset = scrollController.hasClients
+            ? scrollController.offset
+            : 0.0;
+        final scrollFrac = (offset / 72.0).clamp(0.0, 1.0);
+        final blurSigma = reduceTransparency ? 0.0 : (14.0 * scrollFrac);
+
+        return Stack(
+          children: [
+            if (scrollFrac > 0.01)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: ClipRect(
+                    child: blurSigma > 0.2
+                        ? BackdropFilter(
+                            filter: ImageFilter.blur(
+                              sigmaX: blurSigma,
+                              sigmaY: blurSigma,
+                            ),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    tokens.canvas.withValues(
+                                      alpha: 0.72 * scrollFrac,
+                                    ),
+                                    tokens.canvas.withValues(alpha: 0.0),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          )
+                        : DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  tokens.canvas.withValues(
+                                    alpha: 0.88 * scrollFrac,
+                                  ),
+                                  tokens.canvas.withValues(alpha: 0.0),
+                                ],
+                              ),
+                            ),
+                          ),
+                  ),
+                ),
+              ),
+            child!,
+          ],
+        );
+      },
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          tokens.gutterLg,
+          topInset + tokens.gutterSm,
+          tokens.gutterLg,
+          tokens.gutterSm,
+        ),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 32,
+              height: 32,
+              child: Image.asset(
+                'assets/icon/icon_foreground.png',
+                fit: BoxFit.contain,
+              ),
+            ),
+            SizedBox(width: tokens.gutterSm),
+            Expanded(
+              child: Text(
+                'Prisva',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: tokens.titleSection.copyWith(
+                  color: tokens.textPrimary,
+                  shadows: !tokens.isDark
+                      ? [
+                          Shadow(
+                            color: Colors.white.withValues(alpha: 0.65),
+                            blurRadius: 10,
+                          ),
+                        ]
+                      : null,
+                ),
+              ),
+            ),
+            PrisvaGlassActionCluster(
+              onSearchTap: showTopSearch ? () => context.push('/search') : null,
+              showUnreadDot: hasUnread,
+              onNotificationsTap: () => context.push('/notifications'),
+              onProfileTap: () => showPrisvaProfileSheet(context),
+            ),
+          ],
+        ),
       ),
     );
   }

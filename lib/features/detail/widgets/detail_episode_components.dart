@@ -49,9 +49,17 @@ class _SegmentTab extends StatelessWidget {
     final tokens = context.tokens;
     return Expanded(
       child: GestureDetector(
-        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
+          duration: PrisvaMotion.resolveDuration(
+            context,
+            PrisvaMotion.stateShift,
+          ),
+          curve: PrisvaMotion.standardCurve,
           constraints: const BoxConstraints(minHeight: 36),
           alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),

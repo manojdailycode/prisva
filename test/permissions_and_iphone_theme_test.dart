@@ -256,11 +256,15 @@ void main() {
 
       expect(find.text('IPHONE LIQUID GLASS'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('IPHONE CINEMA MOODS'),
+        find.text('Curated Cinema Moods'),
         120,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('IPHONE CINEMA MOODS'), findsOneWidget);
+      await tester.ensureVisible(find.text('Curated Cinema Moods'));
+      await tester.pumpAndSettle();
+      expect(find.text('Curated Cinema Moods'), findsOneWidget);
+      await tester.tap(find.text('Curated Cinema Moods'));
+      await tester.pumpAndSettle();
 
       await tester.scrollUntilVisible(
         find.text('Champagne Bronze'),
@@ -276,11 +280,15 @@ void main() {
       expect(prefs.getString('prisva_theme_mood'), PrisvaMood.bronze.name);
 
       await tester.scrollUntilVisible(
-        find.text('BOTTOM NAVIGATION CUSTOMIZER'),
+        find.text('Bottom Dock Customizer'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('BOTTOM NAVIGATION CUSTOMIZER'), findsOneWidget);
+      await tester.ensureVisible(find.text('Bottom Dock Customizer'));
+      await tester.pumpAndSettle();
+      expect(find.text('Bottom Dock Customizer'), findsOneWidget);
+      await tester.tap(find.text('Bottom Dock Customizer'));
+      await tester.pumpAndSettle();
 
       await tester.scrollUntilVisible(
         find.text('Docked Bar'),

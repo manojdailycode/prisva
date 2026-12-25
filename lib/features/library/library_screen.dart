@@ -1,3 +1,5 @@
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -176,9 +178,17 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                               final active = _tabIndex == i;
                               return Expanded(
                                 child: GestureDetector(
-                                  onTap: () => setState(() => _tabIndex = i),
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () {
+                                    HapticFeedback.selectionClick();
+                                    setState(() => _tabIndex = i);
+                                  },
                                   child: AnimatedContainer(
-                                    duration: const Duration(milliseconds: 200),
+                                    duration: PrisvaMotion.resolveDuration(
+                                      context,
+                                      PrisvaMotion.stateShift,
+                                    ),
+                                    curve: PrisvaMotion.standardCurve,
                                     constraints: const BoxConstraints(
                                       minHeight: 36,
                                     ),
@@ -295,7 +305,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                         child: Row(
                           children: [
                             Icon(
-                              Icons.visibility_off_outlined,
+                              CupertinoIcons.eye_slash,
                               color: tokens.warning,
                             ),
                             SizedBox(width: tokens.gutterSm),
@@ -471,7 +481,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                Icons.video_library_outlined,
+                CupertinoIcons.square_stack_3d_up,
                 size: 36,
                 color: tokens.accentPrimary,
               ),
@@ -490,7 +500,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               SizedBox(height: tokens.gutterLg),
               GlassPillButton(
                 label: 'Explore Discover',
-                icon: Icons.explore_outlined,
+                icon: CupertinoIcons.compass,
                 isPrimary: true,
                 onTap: () => context.go('/discover'),
               ),

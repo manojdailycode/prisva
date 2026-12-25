@@ -1,3 +1,4 @@
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -93,7 +94,7 @@ class NotificationsScreen extends ConsumerWidget {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
-                                Icons.notifications_none_rounded,
+                                CupertinoIcons.bell,
                                 size: 36,
                                 color: tokens.accentPrimary,
                               ),
@@ -106,6 +107,13 @@ class NotificationsScreen extends ConsumerWidget {
                                 style: tokens.metaLabel.copyWith(
                                   color: tokens.textSecondary,
                                 ),
+                              ),
+                              SizedBox(height: tokens.gutterLg),
+                              GlassPillButton(
+                                label: 'Explore Trending',
+                                icon: CupertinoIcons.compass,
+                                isPrimary: true,
+                                onTap: () => context.go('/discover'),
                               ),
                             ],
                           ),

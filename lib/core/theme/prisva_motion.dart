@@ -5,13 +5,16 @@ class PrisvaMotion {
   PrisvaMotion._();
 
   static const Duration tapFeedback = Duration(milliseconds: 110);
+  static const Duration tabCrossfade = Duration(milliseconds: 180);
   static const Duration stateShift = Duration(milliseconds: 220);
   static const Duration dockTransition = Duration(milliseconds: 280);
+  static const Duration routeTransition = Duration(milliseconds: 300);
   static const Duration modalTransition = Duration(milliseconds: 320);
   static const Duration ambientFade = Duration(milliseconds: 450);
 
   static const Curve standardCurve = Curves.easeOutCubic;
   static const Curve decelerateCurve = Curves.easeOutQuart;
+  static const Curve iosParallaxCurve = Cubic(0.22, 1.0, 0.36, 1.0);
 
   /// Returns [Duration.zero] when system or accessibility reduced-motion is active.
   static Duration resolveDuration(BuildContext context, Duration duration) {

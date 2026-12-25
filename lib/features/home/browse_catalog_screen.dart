@@ -176,6 +176,7 @@ class _BrowseCatalogScreenState extends ConsumerState<BrowseCatalogScreen> {
                                 size: 40,
                                 icon: Icons.arrow_back_ios_new_rounded,
                                 semanticLabel: 'Back',
+                                crystalClear: true,
                                 onTap: () => context.pop(),
                               ),
                               SizedBox(width: tokens.gutterMd),
@@ -199,13 +200,43 @@ class _BrowseCatalogScreenState extends ConsumerState<BrowseCatalogScreen> {
                                 ],
                               ),
                             ),
-                            if (showHeaderSearch)
+                            if (widget.isRootDestination)
+                              PrisvaGlassActionCluster(
+                                searchIcon: _showSearchBar
+                                    ? Icons.close_rounded
+                                    : Icons.search_rounded,
+                                searchSemanticLabel: 'Search in category',
+                                onSearchTap: showHeaderSearch
+                                    ? () {
+                                        setState(
+                                          () =>
+                                              _showSearchBar = !_showSearchBar,
+                                        );
+                                        if (!_showSearchBar &&
+                                            _searchController.text.isNotEmpty) {
+                                          _searchController.clear();
+                                          notifier.setSearchQuery('');
+                                        }
+                                      }
+                                    : null,
+                                showUnreadDot: ref.watch(
+                                  notificationsControllerProvider.select(
+                                    (s) => s.unreadCount > 0,
+                                  ),
+                                ),
+                                onNotificationsTap: () =>
+                                    context.push('/notifications'),
+                                onProfileTap: () =>
+                                    showPrisvaProfileSheet(context),
+                              )
+                            else if (showHeaderSearch)
                               GlassCircleButton(
                                 size: 44,
                                 icon: _showSearchBar
                                     ? Icons.close_rounded
                                     : Icons.search_rounded,
                                 semanticLabel: 'Search in category',
+                                crystalClear: true,
                                 iconColor: tokens.textPrimary,
                                 onTap: () {
                                   setState(
@@ -218,24 +249,6 @@ class _BrowseCatalogScreenState extends ConsumerState<BrowseCatalogScreen> {
                                   }
                                 },
                               ),
-                            if (widget.isRootDestination) ...[
-                              if (showHeaderSearch)
-                                SizedBox(width: tokens.gutterXs),
-                              GlassCircleButton(
-                                size: 44,
-                                icon: Icons.notifications_outlined,
-                                semanticLabel: 'Release notifications',
-                                showBadgeDot: ref.watch(
-                                  notificationsControllerProvider.select(
-                                    (s) => s.unreadCount > 0,
-                                  ),
-                                ),
-                                iconColor: tokens.textPrimary,
-                                onTap: () => context.push('/notifications'),
-                              ),
-                              SizedBox(width: tokens.gutterXs),
-                              const ProfileAvatarButton(),
-                            ],
                           ],
                         ),
                         if (_showSearchBar && showHeaderSearch) ...[

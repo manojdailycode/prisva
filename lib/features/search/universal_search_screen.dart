@@ -1,3 +1,4 @@
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -786,7 +787,7 @@ class _GenreBentoGrid extends StatelessWidget {
                 title: 'Sci-Fi',
                 colors: gradients[0],
                 imageUrl: sciFiImg,
-                icon: Icons.public_outlined,
+                icon: CupertinoIcons.globe,
                 onTap: () => onGenreTap(preset: 'Sci-Fi'),
               ),
             ),
@@ -796,7 +797,7 @@ class _GenreBentoGrid extends StatelessWidget {
                 title: 'Anime Classics',
                 colors: gradients[1],
                 imageUrl: animeImg,
-                icon: Icons.auto_awesome_outlined,
+                icon: CupertinoIcons.sparkles,
                 onTap: () => onGenreTap(filter: MediaType.anime),
               ),
             ),
@@ -810,7 +811,7 @@ class _GenreBentoGrid extends StatelessWidget {
                 title: '4K HDR',
                 colors: gradients[2],
                 imageUrl: fourKImg,
-                icon: Icons.hd_outlined,
+                icon: CupertinoIcons.tv,
                 onTap: () => onGenreTap(preset: '4K HDR'),
               ),
             ),
@@ -820,7 +821,7 @@ class _GenreBentoGrid extends StatelessWidget {
                 title: 'Thriller',
                 colors: gradients[3],
                 imageUrl: thrillerImg,
-                icon: Icons.theater_comedy_outlined,
+                icon: CupertinoIcons.film,
                 onTap: () => onGenreTap(preset: 'Thriller'),
               ),
             ),

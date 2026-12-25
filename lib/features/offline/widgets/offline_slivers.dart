@@ -23,94 +23,104 @@ extension _OfflineSlivers on _OfflineScreenState {
           if (activeTasks.isNotEmpty) ...[
             Text('Active Downloads', style: tokens.titleSection),
             SizedBox(height: tokens.gutterMd),
-            ...activeTasks.map(
-              (task) => Padding(
-                padding: EdgeInsets.only(bottom: tokens.gutterMd),
-                child: Container(
-                  padding: EdgeInsets.all(tokens.gutterMd),
-                  decoration: BoxDecoration(
-                    color: tokens.surface,
-                    borderRadius: BorderRadius.circular(tokens.radiusCard),
-                    border: Border.all(color: tokens.borderHairline),
-                  ),
-                  child: Column(
-                    children: [
-                      Row(
-                        children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(
-                              tokens.radiusSm,
-                            ),
-                            child: SizedBox(
-                              width: 52,
-                              height: 52,
-                              child: PrisvaArtworkSurface(
-                                colors: task.accentColors,
-                                title: task.title,
-                                imageUrl: task.posterUrl,
-                                memCacheWidth: 240,
-                                showVignette: false,
+            ...activeTasks.asMap().entries.map((entry) {
+              final task = entry.value;
+              return PrisvaStaggerEntrance(
+                index: entry.key,
+                child: Padding(
+                  padding: EdgeInsets.only(bottom: tokens.gutterMd),
+                  child: Container(
+                    padding: EdgeInsets.all(tokens.gutterMd),
+                    decoration: BoxDecoration(
+                      color: tokens.surface,
+                      borderRadius: BorderRadius.circular(tokens.radiusCard),
+                      border: Border.all(color: tokens.borderHairline),
+                    ),
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(
+                                tokens.radiusSm,
+                              ),
+                              child: SizedBox(
+                                width: 52,
+                                height: 52,
+                                child: PrisvaArtworkSurface(
+                                  colors: task.accentColors,
+                                  title: task.title,
+                                  imageUrl: task.posterUrl,
+                                  memCacheWidth: 240,
+                                  showVignette: false,
+                                ),
                               ),
                             ),
-                          ),
-                          SizedBox(width: tokens.gutterMd),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  task.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: tokens.titleCard,
-                                ),
-                                Text(
-                                  '${task.subtitle} · ${task.speedLabel}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: tokens.metaLabel.copyWith(
-                                    color: tokens.textSecondary,
+                            SizedBox(width: tokens.gutterMd),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    task.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: tokens.titleCard,
                                   ),
-                                ),
-                              ],
+                                  Text(
+                                    '${task.subtitle} · ${task.speedLabel}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: tokens.metaLabel.copyWith(
+                                      color: tokens.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                          IconButton(
-                            icon: Icon(
-                              task.status == DownloadStatus.downloading
-                                  ? Icons.pause_circle_outline_rounded
-                                  : Icons.play_circle_outline_rounded,
-                              color: tokens.textPrimary,
+                            IconButton(
+                              icon: Icon(
+                                task.status == DownloadStatus.downloading
+                                    ? CupertinoIcons.pause_circle
+                                    : CupertinoIcons.play_circle,
+                                color: tokens.textPrimary,
+                              ),
+                              tooltip: task.status == DownloadStatus.downloading
+                                  ? 'Pause'
+                                  : 'Resume',
+                              onPressed: () =>
+                                  controller.togglePauseResume(task.id),
                             ),
-                            tooltip: task.status == DownloadStatus.downloading
-                                ? 'Pause'
-                                : 'Resume',
-                            onPressed: () =>
-                                controller.togglePauseResume(task.id),
-                          ),
-                          IconButton(
-                            icon: Icon(
-                              Icons.close_rounded,
-                              color: tokens.textSecondary,
+                            IconButton(
+                              icon: Icon(
+                                CupertinoIcons.xmark,
+                                size: 18,
+                                color: tokens.textSecondary,
+                              ),
+                              tooltip: 'Cancel download',
+                              onPressed: () =>
+                                  controller.cancelOrDeleteDownload(task.id),
                             ),
-                            tooltip: 'Cancel download',
-                            onPressed: () =>
-                                controller.cancelOrDeleteDownload(task.id),
+                          ],
+                        ),
+                        SizedBox(height: tokens.gutterSm),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(
+                            tokens.radiusPill,
                           ),
-                        ],
-                      ),
-                      SizedBox(height: tokens.gutterSm),
-                      LinearProgressIndicator(
-                        value: task.progress,
-                        minHeight: 3,
-                        backgroundColor: tokens.surfaceElevated,
-                        color: tokens.accentPrimary,
-                      ),
-                    ],
+                          child: LinearProgressIndicator(
+                            value: task.progress,
+                            minHeight: 3.5,
+                            backgroundColor: tokens.surfaceElevated,
+                            color: tokens.accentPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            ),
+              );
+            }),
             SizedBox(height: tokens.gutterMd),
           ],
           if (completedTasks.isNotEmpty) ...[
@@ -166,7 +176,7 @@ extension _OfflineSlivers on _OfflineScreenState {
                       ),
                       GlassPillButton(
                         label: 'Play',
-                        icon: Icons.play_arrow_rounded,
+                        icon: CupertinoIcons.play_fill,
                         isPrimary: true,
                         minHeight: 38,
                         horizontalPadding: 14,
@@ -179,7 +189,8 @@ extension _OfflineSlivers on _OfflineScreenState {
                       SizedBox(width: tokens.gutterXs),
                       IconButton(
                         icon: Icon(
-                          Icons.delete_outline_rounded,
+                          CupertinoIcons.trash,
+                          size: 20,
                           color: tokens.textSecondary,
                         ),
                         tooltip: 'Delete download',
@@ -203,7 +214,7 @@ extension _OfflineSlivers on _OfflineScreenState {
                 child: Column(
                   children: [
                     Icon(
-                      Icons.download_for_offline_outlined,
+                      CupertinoIcons.arrow_down_circle,
                       size: 36,
                       color: tokens.accentPrimary,
                     ),
@@ -224,7 +235,7 @@ extension _OfflineSlivers on _OfflineScreenState {
                     SizedBox(height: tokens.gutterLg),
                     GlassPillButton(
                       label: 'Browse Device Files',
-                      icon: Icons.folder_open_rounded,
+                      icon: CupertinoIcons.folder_open,
                       isPrimary: true,
                       onTap: () => _mutate(() => _segmentIndex = 1),
                     ),
@@ -318,7 +329,7 @@ extension _OfflineSlivers on _OfflineScreenState {
         delegate: SliverChildListDelegate([
           GlassPillButton(
             label: '+ Open Video File (.mkv / .mp4)',
-            icon: Icons.video_file_outlined,
+            icon: CupertinoIcons.film,
             isPrimary: true,
             onTap: () => _pickLocalVideo(context),
           ),

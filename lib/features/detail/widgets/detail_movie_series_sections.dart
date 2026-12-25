@@ -17,7 +17,7 @@ extension _DetailMovieSeriesSections on _MediaDetailScreenState {
           ),
           clipBehavior: Clip.antiAlias,
           child: ListTile(
-            leading: Icon(Icons.hd_outlined, color: tokens.accentPrimary),
+            leading: Icon(CupertinoIcons.film, color: tokens.accentPrimary),
             title: Text(
               bundle.techSummary,
               maxLines: 1,
@@ -25,7 +25,8 @@ extension _DetailMovieSeriesSections on _MediaDetailScreenState {
               style: tokens.metaLabel.copyWith(color: tokens.textPrimary),
             ),
             trailing: Icon(
-              Icons.chevron_right_rounded,
+              CupertinoIcons.chevron_forward,
+              size: 18,
               color: tokens.textSecondary,
             ),
             onTap: () => showStreamPickerSheet(

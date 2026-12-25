@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -8,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:prisva_app/core/layout/prisva_layout.dart';
 import 'package:prisva_app/core/security/prisva_security_guard.dart';
+import 'package:prisva_app/core/theme/prisva_motion.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/theme/theme_controller.dart';
 import 'package:prisva_app/core/widgets/glass_pill_button.dart';
@@ -39,6 +41,7 @@ class FeaturedHeroCarousel extends ConsumerStatefulWidget {
     required this.onSelectCategory,
     this.isLoading = false,
     this.onAmbientColorChanged,
+    this.showHeader = true,
   });
 
   final List<MediaItem> slides;
@@ -48,6 +51,7 @@ class FeaturedHeroCarousel extends ConsumerStatefulWidget {
   final ValueChanged<MediaType> onSelectCategory;
   final bool isLoading;
   final ValueChanged<Color?>? onAmbientColorChanged;
+  final bool showHeader;
 
   @override
   ConsumerState<FeaturedHeroCarousel> createState() =>
@@ -364,51 +368,48 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel>
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            children: [
-              SizedBox(
-                width: 32,
-                height: 32,
-                child: Image.asset(
-                  'assets/icon/icon_foreground.png',
-                  fit: BoxFit.contain,
-                ),
-              ),
-              SizedBox(width: tokens.gutterSm),
-              Expanded(
-                child: Text(
-                  'Prisva',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: tokens.titleSection.copyWith(
-                    color: overlayHeaderOnPhoto
-                        ? tokens.heroTextPrimary
-                        : tokens.textPrimary,
+          if (widget.showHeader)
+            Row(
+              children: [
+                SizedBox(
+                  width: 32,
+                  height: 32,
+                  child: Image.asset(
+                    'assets/icon/icon_foreground.png',
+                    fit: BoxFit.contain,
                   ),
                 ),
-              ),
-              if (showTopSearch) ...[
-                GlassCircleButton(
-                  size: 44,
-                  icon: Icons.search_rounded,
-                  semanticLabel: 'Universal search',
-                  onDarkMedia: overlayHeaderOnPhoto,
-                  onTap: () => context.push('/search'),
+                SizedBox(width: tokens.gutterSm),
+                Expanded(
+                  child: Text(
+                    'Prisva',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: tokens.titleSection.copyWith(
+                      color: tokens.textPrimary,
+                      shadows: overlayHeaderOnPhoto && !tokens.isDark
+                          ? [
+                              Shadow(
+                                color: Colors.white.withValues(alpha: 0.65),
+                                blurRadius: 10,
+                              ),
+                            ]
+                          : null,
+                    ),
+                  ),
                 ),
-                SizedBox(width: tokens.gutterXs),
+                PrisvaGlassActionCluster(
+                  onSearchTap: showTopSearch
+                      ? () => context.push('/search')
+                      : null,
+                  showUnreadDot: widget.hasUnread,
+                  onNotificationsTap: () => context.push('/notifications'),
+                  onProfileTap: () => showPrisvaProfileSheet(context),
+                ),
               ],
-              GlassCircleButton(
-                size: 44,
-                icon: Icons.notifications_outlined,
-                semanticLabel: 'Release notifications',
-                showBadgeDot: widget.hasUnread,
-                onDarkMedia: overlayHeaderOnPhoto,
-                onTap: () => context.push('/notifications'),
-              ),
-              SizedBox(width: tokens.gutterXs),
-              ProfileAvatarButton(onDarkMedia: overlayHeaderOnPhoto),
-            ],
-          ),
+            )
+          else if (catBarPos == PrisvaCategoryBarPosition.topHeader)
+            const SizedBox(height: 44),
           if (catBarPos == PrisvaCategoryBarPosition.topHeader) ...[
             SizedBox(height: tokens.gutterSm),
             HeroCategoryPillBar(
@@ -484,7 +485,7 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel>
       inLibrary: inLibrary,
       isReminded: isReminded,
       notifications: notifications,
-      overlayTopBar: topBar,
+      overlayTopBar: widget.showHeader ? topBar : null,
     );
   }
 
@@ -610,21 +611,25 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel>
                         : const [0.0, 0.48, 0.68, 0.88, 1.0],
                     colors: overlayTopBar != null
                         ? [
-                            const Color(0x7806080D),
-                            const Color(0x2806080D),
+                            tokens.isDark
+                                ? const Color(0x7806080D)
+                                : tokens.canvas.withValues(alpha: 0.24),
+                            tokens.isDark
+                                ? const Color(0x2806080D)
+                                : Colors.transparent,
                             Colors.transparent,
                             Colors.transparent,
                             (tokens.isDark
                                     ? tokens.canvas
                                     : const Color(0xFF07090F))
-                                .withValues(alpha: 0.64),
+                                .withValues(alpha: 0.60),
                             (tokens.isDark
                                     ? tokens.canvas
-                                    : const Color(0xFF05070C))
-                                .withValues(alpha: 0.90),
+                                    : const Color(0xFF06080E))
+                                .withValues(alpha: 0.86),
                             tokens.isDark
                                 ? tokens.canvas
-                                : const Color(0xEA05070C),
+                                : const Color(0xDA080B12),
                           ]
                         : [
                             Colors.transparent,
@@ -632,14 +637,14 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel>
                             (tokens.isDark
                                     ? tokens.canvas
                                     : const Color(0xFF07090F))
-                                .withValues(alpha: 0.64),
+                                .withValues(alpha: 0.60),
                             (tokens.isDark
                                     ? tokens.canvas
-                                    : const Color(0xFF05070C))
-                                .withValues(alpha: 0.90),
+                                    : const Color(0xFF06080E))
+                                .withValues(alpha: 0.86),
                             tokens.isDark
                                 ? tokens.canvas
-                                : const Color(0xEA05070C),
+                                : const Color(0xDA080B12),
                           ],
                   ),
                 ),
@@ -872,15 +877,18 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel>
           children: [
             Flexible(
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
                 decoration: BoxDecoration(
                   color: onCinemaBackdrop
-                      ? Colors.white.withValues(alpha: 0.14)
+                      ? tokens.scrimTop.withValues(alpha: 0.42)
                       : tokens.surfaceElevated,
                   borderRadius: BorderRadius.circular(tokens.radiusPill),
                   border: Border.all(
                     color: onCinemaBackdrop
-                        ? Colors.white.withValues(alpha: 0.28)
+                        ? tokens.heroTextPrimary.withValues(alpha: 0.28)
                         : tokens.borderHairline,
                   ),
                 ),
@@ -891,6 +899,7 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel>
                   style: tokens.badgeMicro.copyWith(
                     color: fgPrimary,
                     fontWeight: FontWeight.w700,
+                    letterSpacing: 0.55,
                   ),
                 ),
               ),
@@ -937,35 +946,50 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel>
           ],
         ),
         SizedBox(height: tokens.gutterSm),
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => context.push('/detail/${activeItem.id}'),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                activeItem.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: tokens.displayHero.copyWith(color: fgPrimary),
+        AnimatedSwitcher(
+          duration: PrisvaMotion.resolveDuration(
+            context,
+            PrisvaMotion.tabCrossfade,
+          ),
+          switchInCurve: PrisvaMotion.standardCurve,
+          switchOutCurve: Curves.easeIn,
+          layoutBuilder: (currentChild, previousChildren) => Stack(
+            alignment: Alignment.centerLeft,
+            children: [...previousChildren, ?currentChild],
+          ),
+          child: KeyedSubtree(
+            key: ValueKey<String>('hero_meta_${activeItem.id}'),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => context.push('/detail/${activeItem.id}'),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    activeItem.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: tokens.displayHero.copyWith(color: fgPrimary),
+                  ),
+                  SizedBox(height: tokens.gutterXs),
+                  Text(
+                    _heroMetadataLine(activeItem),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: tokens.metaLabel.copyWith(color: fgSecondary),
+                  ),
+                  if (activeItem.synopsis.trim().isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      activeItem.synopsis,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tokens.metaLabel.copyWith(color: fgSecondary),
+                    ),
+                  ],
+                ],
               ),
-              SizedBox(height: tokens.gutterXs),
-              Text(
-                _heroMetadataLine(activeItem),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: tokens.metaLabel.copyWith(color: fgSecondary),
-              ),
-              if (activeItem.synopsis.trim().isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Text(
-                  activeItem.synopsis,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: tokens.metaLabel.copyWith(color: fgSecondary),
-                ),
-              ],
-            ],
+            ),
           ),
         ),
         SizedBox(height: tokens.gutterMd),
@@ -978,8 +1002,8 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel>
               GlassPillButton(
                 label: isReminded ? 'Reminded' : 'Notify Me',
                 icon: isReminded
-                    ? Icons.notifications_active_rounded
-                    : Icons.notifications_none_rounded,
+                    ? CupertinoIcons.bell_fill
+                    : CupertinoIcons.bell,
                 isPrimary: true,
                 minHeight: 44,
                 horizontalPadding: 16,
@@ -1001,8 +1025,8 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel>
               GlassPillButton(
                 label: hasPlayableEnvironment ? 'Play' : 'View Details',
                 icon: hasPlayableEnvironment
-                    ? Icons.play_arrow_rounded
-                    : Icons.info_outline_rounded,
+                    ? CupertinoIcons.play_fill
+                    : CupertinoIcons.info_circle_fill,
                 isPrimary: true,
                 minHeight: 44,
                 horizontalPadding: 18,
@@ -1010,7 +1034,7 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel>
               ),
             GlassPillButton(
               label: 'Trailer',
-              icon: Icons.play_circle_outline_rounded,
+              icon: CupertinoIcons.play_rectangle,
               semanticsLabel: 'Watch trailer',
               onDarkMedia: onCinemaBackdrop,
               minHeight: 44,
@@ -1024,8 +1048,8 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel>
             GlassCircleButton(
               size: 44,
               icon: inLibrary
-                  ? Icons.bookmark_added_rounded
-                  : Icons.bookmark_add_outlined,
+                  ? CupertinoIcons.bookmark_fill
+                  : CupertinoIcons.bookmark,
               semanticLabel: inLibrary ? 'In My List' : 'Add to My List',
               onDarkMedia: onCinemaBackdrop,
               onTap: () {
@@ -1046,8 +1070,8 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel>
               GlassCircleButton(
                 size: 44,
                 icon: _previewMuted
-                    ? Icons.volume_off_rounded
-                    : Icons.volume_up_rounded,
+                    ? CupertinoIcons.speaker_slash_fill
+                    : CupertinoIcons.speaker_2_fill,
                 semanticLabel: _previewMuted
                     ? 'Unmute hero preview'
                     : 'Mute hero preview',

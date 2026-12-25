@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:prisva_app/core/layout/prisva_layout.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/theme/theme_controller.dart';
 import 'package:prisva_app/core/widgets/glass_surface.dart';
@@ -29,29 +30,29 @@ const kDefaultDockItems = <DockItem>[
   DockItem(
     id: 'home',
     label: 'Home',
-    icon: Icons.home_outlined,
-    selectedIcon: Icons.home_rounded,
+    icon: CupertinoIcons.house,
+    selectedIcon: CupertinoIcons.house_fill,
     semanticsId: 'nav_tab_home',
   ),
   DockItem(
     id: 'discover',
     label: 'Discover',
-    icon: Icons.explore_outlined,
-    selectedIcon: Icons.explore_rounded,
+    icon: CupertinoIcons.compass,
+    selectedIcon: CupertinoIcons.compass_fill,
     semanticsId: 'nav_tab_discover',
   ),
   DockItem(
     id: 'library',
     label: 'Library',
-    icon: Icons.video_library_outlined,
-    selectedIcon: Icons.video_library_rounded,
+    icon: CupertinoIcons.square_stack_3d_up,
+    selectedIcon: CupertinoIcons.square_stack_3d_up_fill,
     semanticsId: 'nav_tab_library',
   ),
   DockItem(
     id: 'offline',
     label: 'Downloads',
-    icon: Icons.download_for_offline_outlined,
-    selectedIcon: Icons.download_for_offline_rounded,
+    icon: CupertinoIcons.arrow_down_circle,
+    selectedIcon: CupertinoIcons.arrow_down_circle_fill,
     semanticsId: 'nav_tab_downloads',
   ),
 ];
@@ -95,6 +96,9 @@ class _LiquidDockState extends ConsumerState<LiquidDock>
     value: 1,
   );
   int _from = 0;
+  double? _dragPos;
+  int? _lastDragSlot;
+  double _dragStretch = 0.0;
   double _verticalDragDistance = 0;
   bool _verticalDragHandled = false;
 
@@ -109,10 +113,96 @@ class _LiquidDockState extends ConsumerState<LiquidDock>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.currentIndex == widget.currentIndex) return;
     _from = oldWidget.currentIndex;
+    if (_dragPos != null) return;
     if (MediaQuery.disableAnimationsOf(context)) {
       _lens.value = 1;
     } else {
       _lens.forward(from: 0);
+    }
+  }
+
+  void _handleHorizontalDragStart(
+    DragStartDetails details, {
+    required double width,
+    required List<({int branchIndex, DockItem item})> entries,
+    required bool includeSearchTab,
+  }) {
+    final totalTabs = entries.length + (includeSearchTab ? 1 : 0);
+    if (totalTabs <= 1 || width <= _padding * 2) return;
+    final tabWidth = (width - _padding * 2) / totalTabs;
+    final pos =
+        ((details.localPosition.dx - _padding - tabWidth / 2) / tabWidth).clamp(
+          0.0,
+          (totalTabs - 1).toDouble(),
+        );
+    final slot = pos.round().clamp(0, totalTabs - 1);
+    setState(() {
+      _dragPos = pos;
+      _lastDragSlot = slot;
+      _dragStretch = 0.04;
+    });
+    HapticFeedback.selectionClick();
+    if (slot < entries.length &&
+        entries[slot].branchIndex != widget.currentIndex) {
+      widget.onSelected(entries[slot].branchIndex);
+    }
+  }
+
+  void _handleHorizontalDragUpdate(
+    DragUpdateDetails details, {
+    required double width,
+    required List<({int branchIndex, DockItem item})> entries,
+    required bool includeSearchTab,
+  }) {
+    final currentPos = _dragPos;
+    if (currentPos == null || width <= _padding * 2) return;
+    final totalTabs = entries.length + (includeSearchTab ? 1 : 0);
+    final tabWidth = (width - _padding * 2) / totalTabs;
+    final nextPos = (currentPos + details.delta.dx / tabWidth).clamp(
+      0.0,
+      (totalTabs - 1).toDouble(),
+    );
+    final slot = nextPos.round().clamp(0, totalTabs - 1);
+    final stretch = (details.delta.dx.abs() * 0.015).clamp(0.02, 0.16);
+    final slotChanged = slot != _lastDragSlot;
+    setState(() {
+      _dragPos = nextPos;
+      _dragStretch = stretch;
+      _lastDragSlot = slot;
+    });
+    if (slotChanged) {
+      HapticFeedback.selectionClick();
+      if (slot < entries.length &&
+          entries[slot].branchIndex != widget.currentIndex) {
+        widget.onSelected(entries[slot].branchIndex);
+      }
+    }
+  }
+
+  void _handleHorizontalDragEnd({
+    required List<({int branchIndex, DockItem item})> entries,
+    required bool includeSearchTab,
+  }) {
+    final dragPos = _dragPos;
+    if (dragPos == null) return;
+    final totalTabs = entries.length + (includeSearchTab ? 1 : 0);
+    final targetSlot = dragPos.round().clamp(0, totalTabs - 1);
+    setState(() {
+      _dragPos = null;
+      _lastDragSlot = null;
+      _dragStretch = 0.0;
+    });
+    if (targetSlot < entries.length) {
+      final branch = entries[targetSlot].branchIndex;
+      if (branch != widget.currentIndex) {
+        widget.onSelected(branch);
+      }
+    } else if (includeSearchTab) {
+      HapticFeedback.lightImpact();
+      widget.onSearch();
+    }
+    if (!MediaQuery.disableAnimationsOf(context)) {
+      _lens.forward(from: 0.72);
     }
   }
 
@@ -229,51 +319,82 @@ class _LiquidDockState extends ConsumerState<LiquidDock>
                 constraints.maxWidth,
               );
               final effectiveWidth = isMinimizedPill ? pillWidth : fullWidth;
+              final includeSearchInBar =
+                  searchPlacement == PrisvaNavSearchPlacement.inNavBar;
+              final pillBody = AnimatedContainer(
+                duration: noMotion
+                    ? Duration.zero
+                    : const Duration(milliseconds: 280),
+                curve: Curves.easeOutCubic,
+                width: effectiveWidth,
+                height: navStyle == PrisvaBottomNavStyle.floatingDots
+                    ? 58
+                    : _pillHeight,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onVerticalDragStart: (_) {
+                    _verticalDragDistance = 0;
+                    _verticalDragHandled = false;
+                  },
+                  onVerticalDragUpdate: _handleVerticalDragUpdate,
+                  onVerticalDragEnd: _resetVerticalDrag,
+                  onVerticalDragCancel: () {
+                    _verticalDragDistance = 0;
+                    _verticalDragHandled = false;
+                  },
+                  onHorizontalDragStart: isMinimizedPill
+                      ? null
+                      : (d) => _handleHorizontalDragStart(
+                          d,
+                          width: effectiveWidth,
+                          entries: visibleEntries,
+                          includeSearchTab: includeSearchInBar,
+                        ),
+                  onHorizontalDragUpdate: isMinimizedPill
+                      ? null
+                      : (d) => _handleHorizontalDragUpdate(
+                          d,
+                          width: effectiveWidth,
+                          entries: visibleEntries,
+                          includeSearchTab: includeSearchInBar,
+                        ),
+                  onHorizontalDragEnd: isMinimizedPill
+                      ? null
+                      : (_) => _handleHorizontalDragEnd(
+                          entries: visibleEntries,
+                          includeSearchTab: includeSearchInBar,
+                        ),
+                  onHorizontalDragCancel: isMinimizedPill
+                      ? null
+                      : () => _handleHorizontalDragEnd(
+                          entries: visibleEntries,
+                          includeSearchTab: includeSearchInBar,
+                        ),
+                  child: _buildFloatingPill(
+                    tokens,
+                    width: effectiveWidth,
+                    entries: visibleEntries,
+                    minimized: isMinimizedPill,
+                    dotsStyle: navStyle == PrisvaBottomNavStyle.floatingDots,
+                    includeSearchTab: includeSearchInBar,
+                    labelMode: labelMode,
+                  ),
+                ),
+              );
               return Row(
                 children: [
-                  Flexible(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: fullWidth),
-                      child: AnimatedContainer(
-                        duration: noMotion
-                            ? Duration.zero
-                            : const Duration(milliseconds: 280),
-                        curve: Curves.easeOutCubic,
-                        width: effectiveWidth,
-                        height: navStyle == PrisvaBottomNavStyle.floatingDots
-                            ? 58
-                            : _pillHeight,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.translucent,
-                          onVerticalDragStart: (_) {
-                            _verticalDragDistance = 0;
-                            _verticalDragHandled = false;
-                          },
-                          onVerticalDragUpdate: _handleVerticalDragUpdate,
-                          onVerticalDragEnd: _resetVerticalDrag,
-                          onVerticalDragCancel: () {
-                            _verticalDragDistance = 0;
-                            _verticalDragHandled = false;
-                          },
-                          child: _buildFloatingPill(
-                            tokens,
-                            width: effectiveWidth,
-                            entries: visibleEntries,
-                            minimized: isMinimizedPill,
-                            dotsStyle:
-                                navStyle == PrisvaBottomNavStyle.floatingDots,
-                            includeSearchTab:
-                                searchPlacement ==
-                                PrisvaNavSearchPlacement.inNavBar,
-                            labelMode: labelMode,
-                          ),
-                        ),
+                  if (isMinimizedPill)
+                    pillBody
+                  else
+                    Expanded(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: fullWidth),
+                        child: pillBody,
                       ),
                     ),
-                  ),
                   if (showDetachedSearch) ...[
                     const SizedBox(width: 10),
-                    const Spacer(),
+                    if (isMinimizedPill) const Spacer(),
                     _SearchButton(size: _searchSize, onTap: widget.onSearch),
                   ],
                 ],
@@ -456,42 +577,68 @@ class _LiquidDockState extends ConsumerState<LiquidDock>
                       AnimatedBuilder(
                         animation: _lens,
                         builder: (context, _) {
-                          final progress = _lens.value;
-                          final fromPos = entries
-                              .indexWhere((e) => e.branchIndex == _from)
-                              .clamp(0, totalTabs - 1);
-                          final toPos = activePos;
-                          final forward = toPos >= fromPos;
-                          final leading = Curves.easeOutCubic.transform(
-                            progress,
-                          );
-                          final trailing = Curves.easeInOutCubic.transform(
-                            ((progress - 0.15) / 0.85).clamp(0.0, 1.0),
-                          );
                           double leftAt(int index) =>
                               _padding + index * tabWidth;
-                          final left = _lerp(
-                            leftAt(fromPos),
-                            leftAt(toPos),
-                            forward ? trailing : leading,
-                          );
-                          final right = _lerp(
-                            leftAt(fromPos) + tabWidth,
-                            leftAt(toPos) + tabWidth,
-                            forward ? leading : trailing,
-                          );
+                          final double left;
+                          final double right;
+                          if (_dragPos != null) {
+                            final clamped = _dragPos!.clamp(
+                              0.0,
+                              (totalTabs - 1).toDouble(),
+                            );
+                            left = _padding + clamped * tabWidth;
+                            right = left + tabWidth;
+                          } else {
+                            final progress = _lens.value;
+                            final fromPos = entries
+                                .indexWhere((e) => e.branchIndex == _from)
+                                .clamp(0, totalTabs - 1);
+                            final toPos = activePos;
+                            final forward = toPos >= fromPos;
+                            final leading = Curves.easeOutCubic.transform(
+                              progress,
+                            );
+                            final trailing = Curves.easeInOutCubic.transform(
+                              ((progress - 0.15) / 0.85).clamp(0.0, 1.0),
+                            );
+                            left = _lerp(
+                              leftAt(fromPos),
+                              leftAt(toPos),
+                              forward ? trailing : leading,
+                            );
+                            right = _lerp(
+                              leftAt(fromPos) + tabWidth,
+                              leftAt(toPos) + tabWidth,
+                              forward ? leading : trailing,
+                            );
+                          }
+                          final stretch = _dragPos != null
+                              ? _dragStretch
+                              : (1.0 - (_lens.value - 0.5).abs() * 2.0).clamp(
+                                      0.0,
+                                      1.0,
+                                    ) *
+                                    0.06;
                           return Positioned(
                             left: left,
                             width: (right - left).clamp(0.0, width),
                             top: _padding,
                             bottom: _padding,
-                            child: GlassSurface(
-                              style: GlassStyle.tinted,
-                              blurSigma: 0,
-                              borderRadius: BorderRadius.circular(
-                                tokens.radiusPill,
+                            child: Transform(
+                              alignment: Alignment.center,
+                              transform: Matrix4.diagonal3Values(
+                                1.0 + stretch,
+                                1.0 - (stretch * 0.35),
+                                1.0,
                               ),
-                              child: const SizedBox.expand(),
+                              child: GlassSurface(
+                                style: GlassStyle.tinted,
+                                blurSigma: 0,
+                                borderRadius: BorderRadius.circular(
+                                  tokens.radiusPill,
+                                ),
+                                child: const SizedBox.expand(),
+                              ),
                             ),
                           );
                         },

@@ -28,19 +28,37 @@ import 'package:prisva_app/features/sources_settings/sources_settings_screen.dar
 Page<void> _appleSlidePage(GoRouterState state, Widget child) {
   return CustomTransitionPage<void>(
     key: state.pageKey,
-    transitionDuration: const Duration(milliseconds: 260),
-    reverseTransitionDuration: const Duration(milliseconds: 220),
+    transitionDuration: const Duration(milliseconds: 300),
+    reverseTransitionDuration: const Duration(milliseconds: 240),
     child: child,
     transitionsBuilder: (context, animation, secondaryAnimation, child) {
-      final curved = animation.drive(CurveTween(curve: Curves.easeOutCubic));
-      return FadeTransition(
-        opacity: curved,
-        child: SlideTransition(
-          position: Tween<Offset>(
-            begin: const Offset(0.06, 0),
-            end: Offset.zero,
-          ).animate(curved),
-          child: child,
+      if (MediaQuery.disableAnimationsOf(context)) {
+        return child;
+      }
+      const iosCurve = Cubic(0.22, 1.0, 0.36, 1.0);
+      final slideIn = CurvedAnimation(parent: animation, curve: iosCurve);
+      final fadeIn = CurvedAnimation(
+        parent: animation,
+        curve: const Interval(0.0, 0.42, curve: Curves.easeOut),
+      );
+      final parallaxOut = CurvedAnimation(
+        parent: secondaryAnimation,
+        curve: iosCurve,
+      );
+      return SlideTransition(
+        position: Tween<Offset>(
+          begin: Offset.zero,
+          end: const Offset(-0.04, 0),
+        ).animate(parallaxOut),
+        child: FadeTransition(
+          opacity: fadeIn,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0.11, 0),
+              end: Offset.zero,
+            ).animate(slideIn),
+            child: child,
+          ),
         ),
       );
     },

@@ -1,3 +1,4 @@
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -5,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:prisva_app/core/config/app_release_config.dart';
 import 'package:prisva_app/core/config/feature_flags.dart';
+import 'package:prisva_app/core/layout/prisva_layout.dart';
 import 'package:prisva_app/core/permissions/prisva_permission_service.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/theme/theme_controller.dart';
@@ -732,6 +734,190 @@ class SourcesSettingsScreen extends ConsumerWidget {
             ),
           ),
           SizedBox(height: tokens.gutterSm),
+          GlassContainer(
+            borderRadius: BorderRadius.circular(tokens.radiusSheet),
+            padding: EdgeInsets.all(tokens.gutterMd),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      CupertinoIcons.sparkles,
+                      size: 16,
+                      color: tokens.accentPrimary,
+                    ),
+                    SizedBox(width: tokens.gutterXs),
+                    Expanded(
+                      child: Text(
+                        'Quick Look & Liquid Glass',
+                        style: tokens.titleCard,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => context.push('/settings/appearance'),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        minimumSize: const Size(0, 32),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: Text(
+                        'Customize ›',
+                        style: tokens.metaLabel.copyWith(
+                          color: tokens.accentPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: tokens.gutterSm),
+                Row(
+                  children: [
+                    for (final mode in const [
+                      (
+                        ThemeMode.system,
+                        'Auto',
+                        CupertinoIcons.device_phone_portrait,
+                      ),
+                      (ThemeMode.light, 'Light', CupertinoIcons.sun_max_fill),
+                      (ThemeMode.dark, 'Dark', CupertinoIcons.moon_fill),
+                    ])
+                      Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                            right: mode.$1 == ThemeMode.dark
+                                ? 0
+                                : tokens.gutterXs,
+                          ),
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              ref
+                                  .read(themeControllerProvider.notifier)
+                                  .setThemeMode(mode.$1);
+                            },
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 180),
+                              constraints: const BoxConstraints(minHeight: 38),
+                              decoration: BoxDecoration(
+                                color: themeState.themeMode == mode.$1
+                                    ? tokens.accentPrimary
+                                    : tokens.surfaceElevated,
+                                borderRadius: BorderRadius.circular(
+                                  tokens.radiusPill,
+                                ),
+                                border: Border.all(
+                                  color: themeState.themeMode == mode.$1
+                                      ? tokens.accentPrimary
+                                      : tokens.borderHairline,
+                                ),
+                              ),
+                              child: MediaQuery(
+                                data: MediaQuery.of(context).copyWith(
+                                  textScaler:
+                                      PrisvaLayout.clampedChromeTextScaler(
+                                        context,
+                                      ),
+                                ),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                    ),
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          mode.$3,
+                                          size: 14,
+                                          color: themeState.themeMode == mode.$1
+                                              ? tokens.onAccent
+                                              : tokens.textSecondary,
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          mode.$2,
+                                          maxLines: 1,
+                                          softWrap: false,
+                                          style: tokens.badgeMicro.copyWith(
+                                            color:
+                                                themeState.themeMode == mode.$1
+                                                ? tokens.onAccent
+                                                : tokens.textPrimary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                SizedBox(height: tokens.gutterSm),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final preset in const [
+                        ('signature', 'Liquid Glass'),
+                        ('dribbble_cinema', 'Cinema'),
+                        ('oled_minimal', 'OLED Pure'),
+                        ('apple_editorial', 'Editorial'),
+                      ])
+                        Padding(
+                          padding: EdgeInsets.only(right: tokens.gutterSm),
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              ref
+                                  .read(themeControllerProvider.notifier)
+                                  .applyStudioPreset(preset.$1);
+                            },
+                            child: Container(
+                              constraints: const BoxConstraints(minHeight: 34),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: tokens.gutterMd,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: tokens.surfaceElevated,
+                                borderRadius: BorderRadius.circular(
+                                  tokens.radiusPill,
+                                ),
+                                border: Border.all(
+                                  color: tokens.borderHairline,
+                                ),
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                preset.$2,
+                                style: tokens.badgeMicro.copyWith(
+                                  color: tokens.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(height: tokens.gutterMd),
           Material(
             color: tokens.surface,
             shape: RoundedRectangleBorder(
@@ -742,7 +928,7 @@ class SourcesSettingsScreen extends ConsumerWidget {
             child: Column(
               children: [
                 _SettingsNavRow(
-                  icon: Icons.palette_outlined,
+                  icon: CupertinoIcons.paintbrush,
                   iconTint: tokens.accentPrimary,
                   title: 'Appearance & Design Studio',
                   subtitle:
@@ -755,7 +941,7 @@ class SourcesSettingsScreen extends ConsumerWidget {
                 ),
                 Divider(height: 1, indent: 60, color: tokens.borderHairline),
                 _SettingsNavRow(
-                  icon: Icons.subtitles_outlined,
+                  icon: CupertinoIcons.captions_bubble,
                   iconTint: tokens.accentSecondary,
                   title: 'Player & Subtitles',
                   subtitle: 'Hardware · .ASS / .SRT',
@@ -763,7 +949,7 @@ class SourcesSettingsScreen extends ConsumerWidget {
                 ),
                 Divider(height: 1, indent: 60, color: tokens.borderHairline),
                 _SettingsNavRow(
-                  icon: Icons.translate_rounded,
+                  icon: CupertinoIcons.globe,
                   iconTint: tokens.accentPrimary,
                   title: 'Content Languages & Home Rows',
                   subtitle: contentPrefs.formattedLanguagesSummary(),
@@ -771,7 +957,7 @@ class SourcesSettingsScreen extends ConsumerWidget {
                 ),
                 Divider(height: 1, indent: 60, color: tokens.borderHairline),
                 _SettingsNavRow(
-                  icon: Icons.key_outlined,
+                  icon: CupertinoIcons.lock_circle,
                   iconTint: tokens.warning,
                   title: 'Metadata & API Keys',
                   subtitle: creds.hasTmdbKey
