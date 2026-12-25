@@ -268,14 +268,36 @@ class _EmbedWebViewPlayerState extends State<EmbedWebViewPlayer> {
               return NavigationDecision.prevent;
             }
 
-            // Always block main-frame navigation outside the PSL-verified embed site.
-            if (request.isMainFrame &&
-                !PrisvaSecurityGuard.isSameRegistrableDomainOrSubdomain(
+            // Block main-frame navigation and non-media subframes outside the verified embed host.
+            final sameSite =
+                PrisvaSecurityGuard.isSameRegistrableDomainOrSubdomain(
                   safe.host,
                   allowedHost,
-                )) {
+                );
+            if (request.isMainFrame && !sameSite) {
               _recordBlocked(request.url);
               return NavigationDecision.prevent;
+            }
+            if (!request.isMainFrame && !sameSite) {
+              final lowerPath = safe.path.toLowerCase();
+              const allowedSubframeMediaExt = [
+                '.m3u8',
+                '.mpd',
+                '.mp4',
+                '.mkv',
+                '.webm',
+                '.vtt',
+                '.srt',
+                '.ts',
+                '.m4s',
+              ];
+              final isDirectMediaSubresource = allowedSubframeMediaExt.any(
+                lowerPath.endsWith,
+              );
+              if (!isDirectMediaSubresource) {
+                _recordBlocked(request.url);
+                return NavigationDecision.prevent;
+              }
             }
 
             return NavigationDecision.navigate;
@@ -300,11 +322,8 @@ class _EmbedWebViewPlayerState extends State<EmbedWebViewPlayer> {
     required bool allowLan,
   }) async {
     if (_bridgeDetached) return;
-    final allowedRoot =
-        PrisvaSecurityGuard.registrableDomain(allowedHost) ?? allowedHost;
     final jsAllowedOrigin = jsonEncode(allowedOrigin.toLowerCase());
     final jsAllowedHost = jsonEncode(allowedHost.toLowerCase());
-    final jsAllowedRoot = jsonEncode(allowedRoot.toLowerCase());
     final jsAllowLan = allowLan ? 'true' : 'false';
 
     final js =
@@ -320,7 +339,6 @@ class _EmbedWebViewPlayerState extends State<EmbedWebViewPlayer> {
         } catch (_) {}
         var expectedOrigin = $jsAllowedOrigin;
         var expectedHost = $jsAllowedHost;
-        var expectedRoot = $jsAllowedRoot;
         var allowLan = $jsAllowLan;
         function isTrustedOrigin(origin) {
           if (!origin || origin === 'null') return false;
@@ -330,7 +348,6 @@ class _EmbedWebViewPlayerState extends State<EmbedWebViewPlayer> {
             var h = (u.hostname || '').toLowerCase();
             if (origin.toLowerCase() === expectedOrigin) return true;
             if (h === expectedHost || h.endsWith('.' + expectedHost)) return true;
-            if (expectedRoot && (h === expectedRoot || h.endsWith('.' + expectedRoot))) return true;
             return false;
           } catch (_) {
             return false;

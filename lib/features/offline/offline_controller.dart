@@ -9,6 +9,7 @@ import 'package:prisva_app/core/config/feature_flags.dart';
 import 'package:prisva_app/core/logging/prisva_logger.dart';
 import 'package:prisva_app/core/network/resilient_dio_client.dart';
 import 'package:prisva_app/core/security/prisva_security_guard.dart';
+import 'package:prisva_app/core/security/secure_vault_service.dart';
 import 'package:prisva_app/core/theme/theme_controller.dart';
 import 'package:prisva_app/data/metadata/anilist_jikan_service.dart';
 import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
@@ -49,10 +50,51 @@ class OfflineState {
 class OfflineController extends Notifier<OfflineState> {
   static const _filesKey = 'prisva_offline_files_v1';
   static const _downloadsKey = 'prisva_download_queue_v1';
+  static const _vaultHeaderPrefix = 'prisva_dl_headers_';
 
   final Map<String, Map<String, String>> _sessionHeaders = {};
+  final Map<String, double> _lastPersistedProgress = {};
   bool _engineInitialized = false;
   bool _disposed = false;
+
+  Future<void> _saveEncryptedHeaders(
+    String taskId,
+    Map<String, String> headers,
+  ) async {
+    if (headers.isEmpty) return;
+    try {
+      await ref
+          .read(secureVaultProvider)
+          .write('$_vaultHeaderPrefix$taskId', jsonEncode(headers));
+    } catch (_) {}
+  }
+
+  Future<Map<String, String>> _loadEncryptedHeaders(String taskId) async {
+    final cached = _sessionHeaders[taskId];
+    if (cached != null && cached.isNotEmpty) return cached;
+    try {
+      final raw = await ref
+          .read(secureVaultProvider)
+          .read('$_vaultHeaderPrefix$taskId');
+      if (raw == null || raw.isEmpty) return const {};
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return const {};
+      final out = <String, String>{
+        for (final e in decoded.entries) e.key.toString(): e.value.toString(),
+      };
+      _sessionHeaders[taskId] = out;
+      return out;
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  Future<void> _clearEncryptedHeaders(String taskId) async {
+    _sessionHeaders.remove(taskId);
+    try {
+      await ref.read(secureVaultProvider).delete('$_vaultHeaderPrefix$taskId');
+    } catch (_) {}
+  }
 
   @override
   OfflineState build() {
@@ -204,6 +246,7 @@ class OfflineController extends Notifier<OfflineState> {
       posterUrl: item.posterUrl,
       streamUrl: safeUri.toString(),
       format: ext,
+      filename: filename,
       directoryRelative: relativeDirectory,
       year: item.year > 0 ? item.year : null,
       category: switch (item.type) {
@@ -214,6 +257,7 @@ class OfflineController extends Notifier<OfflineState> {
     );
 
     _sessionHeaders[taskId] = stream.headers;
+    unawaited(_saveEncryptedHeaders(taskId, stream.headers));
     final next = [task, ...state.downloads];
     state = state.copyWith(downloads: next);
     _persistDownloads(next);
@@ -304,9 +348,12 @@ class OfflineController extends Notifier<OfflineState> {
       final ext = target.format.toLowerCase() == 'm3u8'
           ? 'm3u8'
           : target.format;
-      final fname = ext == 'm3u8'
-          ? 'playlist.m3u8'
-          : '${_sanitizeSlug(target.title)}.$ext';
+      final fname = (target.filename != null && target.filename!.isNotEmpty)
+          ? target.filename!
+          : (ext == 'm3u8'
+                ? 'playlist.m3u8'
+                : '${_sanitizeSlug(target.title)}.$ext');
+      final headers = await _loadEncryptedHeaders(taskId);
       final wifiOnly = ref.read(featureFlagsProvider).wifiOnlyDownloads;
       final ok = await engine.enqueueVideo(
         taskId: taskId,
@@ -315,7 +362,7 @@ class OfflineController extends Notifier<OfflineState> {
         format: ext,
         relativeDirectory: dir,
         filename: fname,
-        headers: _sessionHeaders[taskId] ?? const {},
+        headers: headers,
         requiresWiFi: wifiOnly,
       );
       _updateTask(
@@ -334,7 +381,7 @@ class OfflineController extends Notifier<OfflineState> {
     try {
       await engine.cancel(taskId);
     } catch (_) {}
-    _sessionHeaders.remove(taskId);
+    _lastPersistedProgress.remove(taskId);
 
     if (!_disposed) {
       final nextDownloads = state.downloads
@@ -347,6 +394,8 @@ class OfflineController extends Notifier<OfflineState> {
       _persistDownloads(nextDownloads);
       _persistLocalFiles(nextLocal);
     }
+
+    await _clearEncryptedHeaders(taskId);
 
     if (target != null) {
       try {
@@ -388,13 +437,17 @@ class OfflineController extends Notifier<OfflineState> {
         try {
           final root = await engine.appSupportPath();
           final rel = target.directoryRelative ?? 'downloads/${target.id}';
-          final fname = target.format == 'm3u8'
-              ? 'playlist.m3u8'
-              : '${_sanitizeSlug(target.title)}.${target.format}';
+          final fname = (target.filename != null && target.filename!.isNotEmpty)
+              ? target.filename!
+              : (target.format == 'm3u8'
+                    ? 'playlist.m3u8'
+                    : '${_sanitizeSlug(target.title)}.${target.format}');
           resolvedPath = '$root/$rel/$fname';
         } catch (_) {}
       }
       if (_disposed) return;
+      unawaited(_clearEncryptedHeaders(event.taskId));
+      _lastPersistedProgress.remove(event.taskId);
 
       _updateTask(
         event.taskId,
@@ -471,13 +524,19 @@ class OfflineController extends Notifier<OfflineState> {
         : current.speedLabel;
     final nextSize = _formatBytes(event.expectedFileSize);
     final updated = List<DownloadTask>.from(state.downloads);
+    final nextProgress = event.progress.clamp(0.0, 1.0);
     updated[idx] = current.copyWith(
       status: DownloadStatus.downloading,
-      progress: event.progress.clamp(0.0, 1.0),
+      progress: nextProgress,
       speedLabel: speedText,
       sizeLabel: nextSize ?? current.sizeLabel,
     );
     state = state.copyWith(downloads: updated);
+    final lastPersisted = _lastPersistedProgress[event.taskId] ?? -0.1;
+    if ((nextProgress - lastPersisted).abs() >= 0.05) {
+      _lastPersistedProgress[event.taskId] = nextProgress;
+      _persistDownloads(updated);
+    }
   }
 
   void _updateTask(String taskId, DownloadTask Function(DownloadTask) mutate) {
@@ -534,6 +593,7 @@ class OfflineController extends Notifier<OfflineState> {
                     if (d.posterUrl != null) 'posterUrl': d.posterUrl,
                     if (d.streamUrl != null) 'streamUrl': d.streamUrl,
                     'format': d.format,
+                    if (d.filename != null) 'filename': d.filename,
                     if (d.localFilePath != null)
                       'localFilePath': d.localFilePath,
                     if (d.directoryRelative != null)
@@ -580,6 +640,7 @@ class OfflineController extends Notifier<OfflineState> {
             posterUrl: m['posterUrl']?.toString(),
             streamUrl: m['streamUrl']?.toString(),
             format: (m['format'] ?? 'mp4').toString(),
+            filename: m['filename']?.toString(),
             localFilePath: m['localFilePath']?.toString(),
             directoryRelative: m['directoryRelative']?.toString(),
             year: (m['year'] as num?)?.toInt(),

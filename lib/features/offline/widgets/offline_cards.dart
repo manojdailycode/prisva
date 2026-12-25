@@ -42,33 +42,45 @@ class _MatchedLocalPosterCard extends StatelessWidget {
                         vertical: 3,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xBD141418),
-                        borderRadius: BorderRadius.circular(6),
+                        color: tokens.scrimTop.withValues(alpha: 0.78),
+                        borderRadius: BorderRadius.circular(tokens.radiusSm),
                       ),
                       child: Text(
                         file.sizeLabel,
                         style: tokens.badgeMicro.copyWith(
                           color: tokens.heroTextPrimary,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                     ),
                   ),
                   Positioned(
-                    top: tokens.gutterXs,
-                    right: tokens.gutterXs,
-                    child: GestureDetector(
-                      onTap: onMoreTap,
-                      child: Container(
-                        width: 28,
-                        height: 28,
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Color(0xBD141418),
-                        ),
-                        child: Icon(
-                          Icons.more_horiz_rounded,
-                          size: 16,
-                          color: tokens.heroTextPrimary,
+                    top: 0,
+                    right: 0,
+                    child: Semantics(
+                      button: true,
+                      label: 'More options for ${file.displayTitle}',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: onMoreTap,
+                        child: SizedBox(
+                          width: 44,
+                          height: 44,
+                          child: Center(
+                            child: Container(
+                              width: 28,
+                              height: 28,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: tokens.scrimTop.withValues(alpha: 0.78),
+                              ),
+                              child: Icon(
+                                CupertinoIcons.ellipsis,
+                                size: 15,
+                                color: tokens.heroTextPrimary,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),

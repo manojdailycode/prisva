@@ -30,6 +30,8 @@ class ResilientDioClient {
     'cookie',
     'set-cookie',
     'x-api-key',
+    'x-emby-token',
+    'x-plex-token',
     'referer',
     'origin',
   };
@@ -354,49 +356,85 @@ class ResilientDioClient {
     Uri url, {
     required Map<String, dynamic> body,
     Map<String, String>? headers,
+    int maxRetries = 2,
     bool allowLocalNetwork = false,
     CancelToken? cancelToken,
   }) async {
-    await _assertSafeTarget(
-      url,
-      allowLocalNetwork: allowLocalNetwork,
-      requestOptions: RequestOptions(path: url.toString()),
-    );
-    final client = _clientFor(allowLocalNetwork: allowLocalNetwork);
-    final response = await client.postUri<ResponseBody>(
-      url,
-      data: jsonEncode(body),
-      cancelToken: cancelToken,
-      options: Options(
-        followRedirects: false,
-        maxRedirects: 0,
-        responseType: ResponseType.stream,
-        headers: {'Content-Type': 'application/json', ...?headers},
-      ),
-    );
-    final payload = await _readStreamBounded(
-      response.data,
-      maxBytes: maxJsonBytes,
-      requestOptions: response.requestOptions,
-      cancelToken: cancelToken ?? CancelToken(),
-    );
-    final text = utf8.decode(payload, allowMalformed: true);
-    dynamic parsed;
-    if (text.trim().isNotEmpty) {
+    int attempt = 0;
+    while (true) {
       try {
-        parsed = jsonDecode(text);
-      } on FormatException {
-        parsed = text;
+        await _assertSafeTarget(
+          url,
+          allowLocalNetwork: allowLocalNetwork,
+          requestOptions: RequestOptions(path: url.toString()),
+          allowUnresolvedDns: true,
+        );
+        final client = _clientFor(allowLocalNetwork: allowLocalNetwork);
+        final cleanHeaders = <String, String>{
+          'Content-Type': 'application/json',
+          ...?headers,
+        }..removeWhere((k, _) => k.toLowerCase() == 'cookie');
+        final response = await client.postUri<ResponseBody>(
+          url,
+          data: jsonEncode(body),
+          cancelToken: cancelToken,
+          options: Options(
+            followRedirects: false,
+            maxRedirects: 0,
+            responseType: ResponseType.stream,
+            headers: cleanHeaders,
+          ),
+        );
+        final status = response.statusCode ?? 0;
+        if (status == 429 && attempt < maxRetries) {
+          await response.data?.stream.listen((_) {}).cancel();
+          attempt += 1;
+          await Future<void>.delayed(Duration(milliseconds: 500 * attempt));
+          continue;
+        }
+        final lengthHeader = response.headers.value('content-length');
+        final declaredLen = int.tryParse(lengthHeader ?? '');
+        if (declaredLen != null && declaredLen > maxJsonBytes) {
+          await response.data?.stream.listen((_) {}).cancel();
+          throw DioException(
+            requestOptions: response.requestOptions,
+            type: DioExceptionType.badResponse,
+            error: 'Payload exceeds 2MB safety cap',
+          );
+        }
+        final payload = await _readStreamBounded(
+          response.data,
+          maxBytes: maxJsonBytes,
+          requestOptions: response.requestOptions,
+          cancelToken: cancelToken ?? CancelToken(),
+        );
+        final text = utf8.decode(payload, allowMalformed: true);
+        dynamic parsed;
+        if (text.trim().isNotEmpty) {
+          try {
+            parsed = jsonDecode(text);
+          } on FormatException {
+            parsed = text;
+          }
+        }
+        return Response<dynamic>(
+          data: parsed,
+          headers: response.headers,
+          requestOptions: response.requestOptions,
+          statusCode: response.statusCode,
+          statusMessage: response.statusMessage,
+          extra: response.extra,
+        );
+      } on DioException catch (e) {
+        if (attempt >= maxRetries || !_shouldRetry(e)) rethrow;
+        if (e.type == DioExceptionType.connectionError ||
+            e.type == DioExceptionType.connectionTimeout) {
+          DohResolver.rotateOrInvalidate(url.host);
+        }
+        attempt += 1;
+        await Future<void>.delayed(Duration(milliseconds: 350 * attempt));
       }
     }
-    return Response<dynamic>(
-      data: parsed,
-      headers: response.headers,
-      requestOptions: response.requestOptions,
-      statusCode: response.statusCode,
-      statusMessage: response.statusMessage,
-      extra: response.extra,
-    );
   }
 
   /// Sends a lightweight binary/HEAD probe for image CDNs and endpoint checks.

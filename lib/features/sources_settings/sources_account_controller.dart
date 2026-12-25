@@ -15,6 +15,7 @@ import 'package:prisva_app/data/sources/external_source_resolver.dart';
 import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/features/library/library_controller.dart';
 import 'package:prisva_app/features/notifications/notifications_controller.dart';
+import 'package:prisva_app/features/search/search_controller.dart';
 
 @immutable
 class PlayerPreferencesState {
@@ -283,9 +284,15 @@ class SourcesController extends Notifier<List<SourcePluginConfig>> {
   }
 
   void applyCloudSources(List<SourcePluginConfig> cloudSources) {
-    if (cloudSources.isEmpty) return;
     state = cloudSources;
     _persist(cloudSources);
+  }
+
+  Future<void> clearAllUserSources() async {
+    state = const [];
+    if (!ref.read(useDemoCatalogSeedProvider)) {
+      await ref.read(sharedPreferencesProvider).remove(_storageKey);
+    }
   }
 
   void mergeBackupSources(List<SourcePluginConfig> restored) {
@@ -539,21 +546,31 @@ class SourcesController extends Notifier<List<SourcePluginConfig>> {
   Future<void> pingAllSources() async {
     final resolver = ref.read(externalSourceResolverProvider);
     resolver.resetAllCooldowns();
-    final updated = <SourcePluginConfig>[];
-    for (final src in state) {
-      final ping = await resolver.pingSource(src);
-      updated.add(
-        src.copyWith(
-          name: ping.discoveredName ?? src.name,
-          isOnline: ping.isOnline,
-          latencyMs: ping.latencyMs,
-          types: ping.supportedTypes,
-          discoveredCatalog: ping.discoveredCatalog ?? src.discoveredCatalog,
-        ),
-      );
+    final snapshot = state;
+    final updated = List<SourcePluginConfig?>.filled(snapshot.length, null);
+    const poolSize = 4;
+    for (var start = 0; start < snapshot.length; start += poolSize) {
+      final end = (start + poolSize < snapshot.length)
+          ? start + poolSize
+          : snapshot.length;
+      await Future.wait([
+        for (var i = start; i < end; i++)
+          resolver.pingSource(snapshot[i]).then((ping) {
+            final src = snapshot[i];
+            updated[i] = src.copyWith(
+              name: ping.discoveredName ?? src.name,
+              isOnline: ping.isOnline,
+              latencyMs: ping.latencyMs,
+              types: ping.supportedTypes,
+              discoveredCatalog:
+                  ping.discoveredCatalog ?? src.discoveredCatalog,
+            );
+          }),
+      ]);
     }
-    state = updated;
-    _persist(updated);
+    final next = updated.whereType<SourcePluginConfig>().toList();
+    state = next;
+    _persist(next);
   }
 }
 
@@ -569,7 +586,8 @@ class AccountSessionController extends Notifier<UserAccountSession> {
   static const _syncWatchlistKey = 'prisva_sync_watchlist';
   static const _syncHistoryKey = 'prisva_sync_history';
   static const _syncSourcesKey = 'prisva_sync_sources';
-  static bool _didInitialSync = false;
+  bool _didInitialSync = false;
+  Future<void>? _inFlightSync;
 
   @override
   UserAccountSession build() {
@@ -672,6 +690,12 @@ class AccountSessionController extends Notifier<UserAccountSession> {
     await ref
         .read(notificationsControllerProvider.notifier)
         .setCloudAlertsSignedIn(false);
+    await ref.read(libraryControllerProvider.notifier).clearAllLocalUserData();
+    await ref.read(sourcesControllerProvider.notifier).clearAllUserSources();
+    await ref
+        .read(universalSearchControllerProvider.notifier)
+        .clearRecentsAndReset();
+    await ref.read(anilistAccountControllerProvider.notifier).disconnect();
     PrisvaLogger.log('Auth', 'Signed out to Guest Local Mode');
   }
 
@@ -687,11 +711,27 @@ class AccountSessionController extends Notifier<UserAccountSession> {
     await ref
         .read(notificationsControllerProvider.notifier)
         .setCloudAlertsSignedIn(false);
+    await ref.read(libraryControllerProvider.notifier).clearAllLocalUserData();
+    await ref.read(sourcesControllerProvider.notifier).clearAllUserSources();
+    await ref
+        .read(universalSearchControllerProvider.notifier)
+        .clearRecentsAndReset();
+    await ref.read(anilistAccountControllerProvider.notifier).disconnect();
     PrisvaLogger.log('Auth', 'Deleted Firebase cloud account');
     return null;
   }
 
-  Future<void> syncNow() async {
+  Future<void> syncNow() {
+    final existing = _inFlightSync;
+    if (existing != null) return existing;
+    final run = _performSyncNow().whenComplete(() {
+      _inFlightSync = null;
+    });
+    _inFlightSync = run;
+    return run;
+  }
+
+  Future<void> _performSyncNow() async {
     if (!state.isSignedIn) return;
     final firebase = ref.read(firebaseSyncServiceProvider);
     if (!firebase.isReady || firebase.currentUser == null) {
@@ -711,6 +751,9 @@ class AccountSessionController extends Notifier<UserAccountSession> {
         localHistory: libState.history,
         localSources: sources,
         localAlerts: alerts,
+        localTombstonesMs: ref
+            .read(libraryControllerProvider.notifier)
+            .deletedTombstonesMs,
       );
       if (snapshot == null) {
         state = state.copyWith(lastSyncedLabel: 'Sync Paused');

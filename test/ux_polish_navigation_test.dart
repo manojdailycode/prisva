@@ -178,4 +178,55 @@ void main() {
       await tester.pumpAndSettle();
     },
   );
+
+  testWidgets(
+    'GlassPillButton protects against duplicate taps when loading or disabled and honors reduced motion',
+    (tester) async {
+      var taps = 0;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: PrisvaTokens.resolve(
+              brightness: Brightness.dark,
+              mood: PrisvaMood.cobalt,
+            ).toThemeData(),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: true),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: Column(
+                children: [
+                  GlassPillButton(
+                    label: 'Disabled',
+                    enabled: false,
+                    isPrimary: true,
+                    onTap: () => taps++,
+                  ),
+                  GlassPillButton(
+                    label: 'Submitting',
+                    isLoading: true,
+                    isPrimary: true,
+                    onTap: () => taps++,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('Disabled'));
+      await tester.tap(find.text('Submitting'));
+      await tester.pump();
+
+      expect(taps, 0);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
 }

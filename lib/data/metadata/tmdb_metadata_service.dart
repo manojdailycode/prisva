@@ -110,6 +110,10 @@ class TmdbMetadataService {
           .map((m) => _mapSummary(m, proxyUrl: proxyUrl))
           .whereType<MediaItem>()
           .toList();
+    } on DioException catch (e) {
+      if (e.type == DioExceptionType.cancel) rethrow;
+      PrisvaLogger.error('TMDB', 'Search failed', e);
+      return const [];
     } catch (e) {
       PrisvaLogger.error('TMDB', 'Search failed', e);
       return const [];

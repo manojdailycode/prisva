@@ -134,10 +134,18 @@ class DohResolver {
     }
 
     final cfIps = await _queryDoHList(
-      'https://cloudflare-dns.com/dns-query?name=$key&type=A',
+      Uri.https('cloudflare-dns.com', '/dns-query', {
+        'name': key,
+        'type': 'A',
+      }).toString(),
     );
     final googleIps = cfIps.length <= 1
-        ? await _queryDoHList('https://dns.google/resolve?name=$key&type=A')
+        ? await _queryDoHList(
+            Uri.https('dns.google', '/resolve', {
+              'name': key,
+              'type': 'A',
+            }).toString(),
+          )
         : const <String>[];
 
     final combined = <String>[
@@ -198,6 +206,9 @@ class DohResolver {
 class PrisvaHttpOverrides extends HttpOverrides {
   @override
   HttpClient createHttpClient(SecurityContext? context) {
-    return DohResolver.configureHttpClient(super.createHttpClient(context));
+    return DohResolver.configureHttpClient(
+      super.createHttpClient(context),
+      enforceSocketIpGuard: true,
+    );
   }
 }

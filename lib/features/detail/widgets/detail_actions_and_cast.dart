@@ -148,28 +148,34 @@ extension _DetailSheetsAndCast on _MediaDetailScreenState {
                   ? 'S1 · E1'
                   : (mode == PlayerMode.anime ? 'Ep 1' : null)));
 
+    if (_isLaunchingPlayer) return;
+    _isLaunchingPlayer = true;
     final firstPlayable = stream ?? playableStreams.firstOrNull;
     final resumePos = ref
         .read(libraryControllerProvider.notifier)
         .resumePositionFor(bundle.item.id, episodeLabel: effectiveEpisodeLabel);
-    Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute<void>(
-        builder: (_) => AdaptivePlayerScreen(
-          request: PlayerLaunchRequest(
-            mode: mode,
-            item: bundle.item,
-            title: bundle.item.title,
-            episodeLabel: effectiveEpisodeLabel,
-            bundle: bundle,
-            initialStream: firstPlayable,
-            externalSubtitles: firstPlayable?.subtitles ?? const [],
-            initialPosition: resumePos,
-            seasonNumber: effectiveSeason,
-            episodeNumber: effectiveEpisode,
-            isDub: _isDubSelected,
-          ),
-        ),
-      ),
+    unawaited(
+      Navigator.of(context, rootNavigator: true)
+          .push(
+            MaterialPageRoute<void>(
+              builder: (_) => AdaptivePlayerScreen(
+                request: PlayerLaunchRequest(
+                  mode: mode,
+                  item: bundle.item,
+                  title: bundle.item.title,
+                  episodeLabel: effectiveEpisodeLabel,
+                  bundle: bundle,
+                  initialStream: firstPlayable,
+                  externalSubtitles: firstPlayable?.subtitles ?? const [],
+                  initialPosition: resumePos,
+                  seasonNumber: effectiveSeason,
+                  episodeNumber: effectiveEpisode,
+                  isDub: _isDubSelected,
+                ),
+              ),
+            ),
+          )
+          .whenComplete(() => _isLaunchingPlayer = false),
     );
   }
 

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:prisva_app/core/layout/prisva_layout.dart';
+import 'package:prisva_app/core/theme/prisva_motion.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/theme/theme_controller.dart';
 import 'package:prisva_app/core/widgets/glass_container.dart';
@@ -236,11 +237,13 @@ Future<void> showPrisvaProfileSheet(BuildContext context) {
                                               themeCtrl.setThemeMode(m.$1);
                                             },
                                             child: AnimatedContainer(
-                                              duration: const Duration(
-                                                milliseconds: 180,
-                                              ),
+                                              duration:
+                                                  PrisvaMotion.resolveDuration(
+                                                    ctx,
+                                                    PrisvaMotion.stateShift,
+                                                  ),
                                               constraints: const BoxConstraints(
-                                                minHeight: 36,
+                                                minHeight: 44,
                                               ),
                                               decoration: BoxDecoration(
                                                 color:

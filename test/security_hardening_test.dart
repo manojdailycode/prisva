@@ -4,13 +4,17 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:prisva_app/core/config/feature_flags.dart';
+import 'package:prisva_app/core/firebase/prisva_firebase_service.dart';
 import 'package:prisva_app/core/network/resilient_dio_client.dart';
 import 'package:prisva_app/core/security/ip_cidr_guard.dart';
 import 'package:prisva_app/core/security/prisva_security_guard.dart';
+import 'package:prisva_app/core/security/secure_vault_service.dart';
 import 'package:prisva_app/core/theme/theme_controller.dart';
 import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
 import 'package:prisva_app/data/sources/external_source_resolver.dart';
@@ -21,6 +25,8 @@ import 'package:prisva_app/features/offline/download_engine.dart';
 import 'package:prisva_app/features/offline/loopback_header_proxy.dart';
 import 'package:prisva_app/features/offline/offline_controller.dart';
 import 'package:prisva_app/features/player/embed_webview_player.dart';
+import 'package:prisva_app/features/search/search_controller.dart';
+import 'package:prisva_app/features/sources_settings/sources_account_controller.dart';
 
 typedef _MockAdapterHandler = FutureOr<ResponseBody> Function(
   RequestOptions options,
@@ -94,6 +100,78 @@ class _NoopDownloadEngine implements PrisvaDownloadEngine {
 
   @override
   Future<bool> resume(String taskId) async => true;
+}
+
+class _FakeSyncUser implements User {
+  @override
+  String get uid => 'test-uid-1';
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _CoalescingFakeFirebaseService extends PrisvaFirebaseService {
+  final Completer<void> syncGate = Completer<void>();
+  int syncAllCalls = 0;
+  Map<String, int> lastTombstonesMs = const {};
+
+  @override
+  bool get isReady => true;
+
+  @override
+  User? get currentUser => _FakeSyncUser();
+
+  @override
+  Future<void> signOut() async {}
+
+  @override
+  Future<void> upsertUserProfile(UserAccountSession session) async {}
+
+  @override
+  Future<void> upsertLibraryEntry(LibraryEntry entry) async {}
+
+  @override
+  Future<void> deleteLibraryEntry(String mediaId) async {}
+
+  @override
+  Future<void> upsertHistoryEntry(
+    WatchHistoryEntry entry, {
+    int positionMs = 0,
+    int durationMs = 0,
+  }) async {}
+
+  @override
+  Future<void> deleteHistoryByMediaId(String mediaId) async {}
+
+  @override
+  Future<void> clearAllHistory() async {}
+
+  @override
+  Future<void> upsertSource(SourcePluginConfig source) async {}
+
+  @override
+  Future<void> deleteSource(String id) async {}
+
+  @override
+  Future<void> upsertAlert(PrisvaNotificationItem alert) async {}
+
+  @override
+  Future<void> deleteAlert(String alertId) async {}
+
+  @override
+  Future<PrisvaCloudSnapshot?> syncAll({
+    required UserAccountSession session,
+    required List<LibraryEntry> localLibrary,
+    required List<WatchHistoryEntry> localHistory,
+    required List<SourcePluginConfig> localSources,
+    required List<PrisvaNotificationItem> localAlerts,
+    Map<String, int> localTombstonesMs = const {},
+  }) async {
+    syncAllCalls += 1;
+    lastTombstonesMs = localTombstonesMs;
+    await syncGate.future;
+    return const PrisvaCloudSnapshot();
+  }
 }
 
 void main() {
@@ -574,6 +652,255 @@ https://cdn.example.invalid/seg2.ts
         '{"type":"progress","currentTime":10,"duration":9999999}',
       );
       expect(invalidDuration, isNull);
+    });
+  });
+
+  group('Security & Sync Hardening Follow-Ups', () {
+    test('PrisvaSecurityGuard redacts X-Emby-Token and X-Plex-Token, and postJson enforces 429 retry and 2MB cap', () async {
+      final redacted = PrisvaSecurityGuard.redactSecrets(
+        'X-Emby-Token: emby_secret_123 X-Plex-Token=plex_secret_456',
+      );
+      expect(redacted.contains('emby_secret_123'), isFalse);
+      expect(redacted.contains('plex_secret_456'), isFalse);
+      expect(redacted.contains('[REDACTED]'), isTrue);
+
+      var attempts = 0;
+      final dio = Dio(BaseOptions(validateStatus: (s) => s != null && s < 500));
+      dio.httpClientAdapter = _StreamMockAdapter((options) {
+        if (options.uri.path == '/oversized') {
+          return ResponseBody.fromString(
+            '{"ok":true}',
+            200,
+            headers: {
+              'content-length': ['${3 * 1024 * 1024}'],
+            },
+          );
+        }
+        attempts += 1;
+        if (attempts == 1) {
+          return ResponseBody.fromString('{"err":"rate"}', 429);
+        }
+        return ResponseBody.fromString('{"ok":true}', 200);
+      });
+      final client = ResilientDioClient(dio: dio);
+
+      final retried = await client.postJson(
+        Uri.parse('https://api.example.invalid/retry'),
+        body: const {'a': 1},
+        maxRetries: 1,
+      );
+      expect(retried.statusCode, 200);
+      expect(attempts, 2);
+
+      await expectLater(
+        client.postJson(
+          Uri.parse('https://api.example.invalid/oversized'),
+          body: const {'a': 1},
+          maxRetries: 0,
+        ),
+        throwsA(isA<DioException>()),
+      );
+    });
+
+    test('mergeByTimestamp honors local deletion tombstones without resurrecting stale remote items', () {
+      const itemA = MediaItem(
+        id: 'tmdb-10',
+        title: 'Deleted Movie',
+        type: MediaType.movie,
+        year: 2024,
+        rating: 7.5,
+        genres: ['Action'],
+        qualityBadge: '1080p',
+        accentColors: MediaItem.defaultArtworkColors,
+      );
+      final remote = {
+        'tmdb-10': LibraryEntry(
+          mediaId: itemA.id,
+          item: itemA,
+          status: LibraryStatus.watching,
+          updatedAtMs: 1000,
+        ),
+      };
+
+      final deletedRes = PrisvaFirebaseService.mergeByTimestamp<LibraryEntry>(
+        local: const [],
+        remoteById: remote,
+        idOf: (e) => e.item.id,
+        updatedAtOf: (e) => e.updatedAtMs,
+        localTombstonesMs: const {'library:tmdb-10': 2000, 'tmdb-10': 2000},
+      );
+      expect(deletedRes.merged, isEmpty);
+      expect(deletedRes.toDeleteIds, contains('tmdb-10'));
+
+      final recreatedRes = PrisvaFirebaseService.mergeByTimestamp<LibraryEntry>(
+        local: [
+          LibraryEntry(
+            mediaId: itemA.id,
+            item: itemA,
+            status: LibraryStatus.completed,
+            updatedAtMs: 3000,
+          ),
+        ],
+        remoteById: remote,
+        idOf: (e) => e.item.id,
+        updatedAtOf: (e) => e.updatedAtMs,
+        localTombstonesMs: const {'tmdb-10': 2000},
+      );
+      expect(recreatedRes.merged.length, 1);
+      expect(recreatedRes.toPush.length, 1);
+      expect(recreatedRes.toDeleteIds, isEmpty);
+    });
+
+    test('OfflineController persists filename + encrypted headers in SecureVault and clears them on cancel', () async {
+      SharedPreferences.setMockInitialValues(const {});
+      final prefs = await SharedPreferences.getInstance();
+      final engine = _NoopDownloadEngine();
+      final vault = InMemorySecureVault();
+      final dio = Dio();
+      dio.httpClientAdapter = _StreamMockAdapter(
+        (_) => ResponseBody.fromString('ok', 200),
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          useDemoCatalogSeedProvider.overrideWithValue(false),
+          prisvaDownloadEngineProvider.overrideWithValue(engine),
+          secureVaultProvider.overrideWithValue(vault),
+          resilientDioClientProvider.overrideWithValue(
+            ResilientDioClient(dio: dio),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final res = await container
+          .read(offlineControllerProvider.notifier)
+          .enqueueStreamDownload(
+            item: const MediaItem(
+              id: 'tmdb-77',
+              title: 'Header Guard',
+              type: MediaType.movie,
+              year: 2025,
+              rating: 8.1,
+              genres: ['Sci-Fi'],
+              qualityBadge: '4K',
+              accentColors: MediaItem.defaultArtworkColors,
+            ),
+            stream: const StreamCandidate(
+              id: 's-hdr',
+              sourceName: 'Private GW',
+              label: 'MP4',
+              url: 'https://cdn.example.invalid/header-guard.mp4',
+              quality: '1080p',
+              format: 'mp4',
+              latencyMs: 10,
+              headers: {'Authorization': 'Bearer top-secret'},
+            ),
+          );
+      expect(res.ok, isTrue);
+
+      final task = container.read(offlineControllerProvider).downloads.single;
+      expect(task.filename, isNotNull);
+      expect(task.filename, endsWith('.mp4'));
+      expect(
+        await vault.read('prisva_dl_headers_${task.id}'),
+        contains('top-secret'),
+      );
+
+      await container
+          .read(offlineControllerProvider.notifier)
+          .cancelOrDeleteDownload(task.id);
+      expect(container.read(offlineControllerProvider).downloads, isEmpty);
+      expect(await vault.read('prisva_dl_headers_${task.id}'), isNull);
+    });
+
+    test('UniversalSearchController persists recent searches except in incognito mode', () async {
+      SharedPreferences.setMockInitialValues(const {});
+      final prefs = await SharedPreferences.getInstance();
+
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          useDemoCatalogSeedProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final ctrl = container.read(universalSearchControllerProvider.notifier);
+      ctrl.submitQuery('Dune Part Two');
+      expect(prefs.getStringList('prisva_recent_searches_v1'), [
+        'Dune Part Two',
+      ]);
+
+      await container.read(featureFlagsProvider.notifier).toggleIncognito(true);
+      ctrl.submitQuery('Secret Query');
+      expect(prefs.getStringList('prisva_recent_searches_v1'), [
+        'Dune Part Two',
+      ]);
+
+      await ctrl.clearRecentsAndReset();
+      expect(prefs.getStringList('prisva_recent_searches_v1'), isNull);
+      expect(
+        container.read(universalSearchControllerProvider).recentSearches,
+        isEmpty,
+      );
+    });
+
+    test('AccountSessionController coalesces concurrent syncNow() and signOut() wipes user state', () async {
+      SharedPreferences.setMockInitialValues(const {
+        'prisva_account_signed_in': true,
+        'prisva_account_name': 'Tester',
+        'prisva_account_email': 'tester@example.com',
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final fakeFirebase = _CoalescingFakeFirebaseService();
+
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          useDemoCatalogSeedProvider.overrideWithValue(false),
+          firebaseSyncServiceProvider.overrideWithValue(fakeFirebase),
+          secureVaultProvider.overrideWithValue(InMemorySecureVault()),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      const sampleItem = MediaItem(
+        id: 'tmdb-999',
+        title: 'Sync Test Film',
+        type: MediaType.movie,
+        year: 2025,
+        rating: 8.4,
+        genres: ['Thriller'],
+        qualityBadge: '4K',
+        accentColors: MediaItem.defaultArtworkColors,
+      );
+      final libCtrl = container.read(libraryControllerProvider.notifier);
+      libCtrl.setStatus(sampleItem, LibraryStatus.watching);
+      libCtrl.removeEntry(sampleItem.id);
+
+      container
+          .read(universalSearchControllerProvider.notifier)
+          .submitQuery('Inception');
+
+      final sessionCtrl = container.read(accountSessionProvider.notifier);
+      final f1 = sessionCtrl.syncNow();
+      final f2 = sessionCtrl.syncNow();
+      fakeFirebase.syncGate.complete();
+      await Future.wait([f1, f2]);
+
+      expect(fakeFirebase.syncAllCalls, 1);
+      expect(fakeFirebase.lastTombstonesMs.keys, contains('tmdb-999'));
+
+      await sessionCtrl.signOut();
+      expect(container.read(accountSessionProvider).isSignedIn, isFalse);
+      expect(container.read(libraryControllerProvider).entries, isEmpty);
+      expect(container.read(sourcesControllerProvider), isEmpty);
+      expect(
+        container.read(universalSearchControllerProvider).recentSearches,
+        isEmpty,
+      );
     });
   });
 }

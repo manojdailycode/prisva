@@ -420,6 +420,9 @@ class AniListJikanService {
           .map(_mapAniListMedia)
           .toList();
       if (items.isNotEmpty) return items;
+    } on DioException catch (e) {
+      if (e.type == DioExceptionType.cancel) rethrow;
+      PrisvaLogger.error('AniList', 'Search failed, trying Kitsu', e);
     } catch (e) {
       PrisvaLogger.error('AniList', 'Search failed, trying Kitsu', e);
     }

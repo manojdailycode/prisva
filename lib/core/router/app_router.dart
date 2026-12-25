@@ -312,7 +312,10 @@ class _PrisvaShellScaffold extends ConsumerWidget {
         children: [
           NotificationListener<ScrollNotification>(
             onNotification: (notification) => _onScroll(notification, ref),
-            child: navigationShell,
+            child: _ShellBranchFade(
+              branchIndex: navigationShell.currentIndex,
+              child: navigationShell,
+            ),
           ),
           Positioned(
             left: 0,
@@ -367,5 +370,57 @@ class _PrisvaShellScaffold extends ConsumerWidget {
         ],
       ),
     );
+  }
+}
+
+/// Gives top-level bottom-nav tab switches a light 150ms fade-settle while
+/// preserving IndexedStack state and skipping animation under reduced motion.
+class _ShellBranchFade extends StatefulWidget {
+  const _ShellBranchFade({required this.branchIndex, required this.child});
+
+  final int branchIndex;
+  final Widget child;
+
+  @override
+  State<_ShellBranchFade> createState() => _ShellBranchFadeState();
+}
+
+class _ShellBranchFadeState extends State<_ShellBranchFade>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _opacity;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 150),
+      value: 1.0,
+    );
+    _opacity = Tween<double>(begin: 0.78, end: 1.0).animate(_controller);
+  }
+
+  @override
+  void didUpdateWidget(covariant _ShellBranchFade oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.branchIndex != widget.branchIndex) {
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _controller.value = 1.0;
+      } else {
+        _controller.forward(from: 0.0);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(opacity: _opacity, child: widget.child);
   }
 }

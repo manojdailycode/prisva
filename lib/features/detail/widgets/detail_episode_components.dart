@@ -60,7 +60,7 @@ class _SegmentTab extends StatelessWidget {
             PrisvaMotion.stateShift,
           ),
           curve: PrisvaMotion.standardCurve,
-          constraints: const BoxConstraints(minHeight: 36),
+          constraints: const BoxConstraints(minHeight: 44),
           alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
           decoration: BoxDecoration(

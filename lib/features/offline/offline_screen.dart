@@ -290,7 +290,7 @@ class _OfflineScreenState extends ConsumerState<OfflineScreen> {
             PrisvaMotion.stateShift,
           ),
           curve: PrisvaMotion.standardCurve,
-          constraints: const BoxConstraints(minHeight: 38),
+          constraints: const BoxConstraints(minHeight: 44),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: active ? tokens.accentPrimary : Colors.transparent,

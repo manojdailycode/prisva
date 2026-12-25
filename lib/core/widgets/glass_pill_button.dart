@@ -7,7 +7,8 @@ import 'package:prisva_app/core/theme/prisva_motion.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/widgets/glass_surface.dart';
 
-/// Tactile Liquid Glass pill CTA with >= 48dp touch target and 110ms spring press.
+/// Tactile Liquid Glass pill CTA with >= 48dp touch target, 110ms spring press,
+/// keyboard/D-pad focus ring, disabled feedback, and duplicate-tap protection.
 class GlassPillButton extends StatefulWidget {
   const GlassPillButton({
     super.key,
@@ -15,6 +16,8 @@ class GlassPillButton extends StatefulWidget {
     required this.onTap,
     this.icon,
     this.isPrimary = false,
+    this.enabled = true,
+    this.isLoading = false,
     this.minHeight = 48.0,
     this.horizontalPadding = 20.0,
     this.semanticsLabel,
@@ -25,6 +28,8 @@ class GlassPillButton extends StatefulWidget {
   final VoidCallback onTap;
   final IconData? icon;
   final bool isPrimary;
+  final bool enabled;
+  final bool isLoading;
   final double minHeight;
   final double horizontalPadding;
   final String? semanticsLabel;
@@ -36,8 +41,12 @@ class GlassPillButton extends StatefulWidget {
 
 class _GlassPillButtonState extends State<GlassPillButton> {
   bool _pressed = false;
+  bool _focused = false;
+
+  bool get _interactive => widget.enabled && !widget.isLoading;
 
   void _handleTap() {
+    if (!_interactive) return;
     HapticFeedback.lightImpact();
     widget.onTap();
   }
@@ -51,85 +60,112 @@ class _GlassPillButtonState extends State<GlassPillButton> {
 
     return Semantics(
       button: true,
+      enabled: _interactive,
       label: widget.semanticsLabel ?? widget.label,
       excludeSemantics: widget.semanticsLabel != null,
-      child: GestureDetector(
-        onTapDown: (_) => setState(() => _pressed = true),
-        onTapUp: (_) => setState(() => _pressed = false),
-        onTapCancel: () => setState(() => _pressed = false),
-        onTap: _handleTap,
-        child: AnimatedScale(
-          scale: _pressed && !MediaQuery.disableAnimationsOf(context)
-              ? 0.95
-              : 1.0,
-          duration: PrisvaMotion.resolveDuration(
-            context,
-            PrisvaMotion.tapFeedback,
-          ),
-          curve: PrisvaMotion.standardCurve,
-          child: widget.isPrimary
-              ? Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Color.lerp(
-                          tokens.accentPrimary,
-                          Colors.white,
-                          tokens.isDark ? 0.14 : 0.18,
-                        )!,
-                        tokens.accentPrimary,
-                        Color.lerp(
-                          tokens.accentPrimary,
-                          Colors.black,
-                          tokens.isDark ? 0.12 : 0.08,
-                        )!,
-                      ],
-                    ),
-                    borderRadius: BorderRadius.circular(tokens.radiusPill),
-                    border: Border.all(
-                      color: Colors.white.withValues(
-                        alpha: tokens.isDark ? 0.22 : 0.34,
-                      ),
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: tokens.accentPrimary.withValues(
-                          alpha: tokens.isDark ? 0.32 : 0.24,
+      child: Focus(
+        onFocusChange: (focused) {
+          if (_focused != focused) setState(() => _focused = focused);
+        },
+        child: GestureDetector(
+          onTapDown: _interactive
+              ? (_) => setState(() => _pressed = true)
+              : null,
+          onTapUp: _interactive
+              ? (_) => setState(() => _pressed = false)
+              : null,
+          onTapCancel: _interactive
+              ? () => setState(() => _pressed = false)
+              : null,
+          onTap: _interactive ? _handleTap : null,
+          child: AnimatedOpacity(
+            opacity: _interactive ? 1.0 : 0.56,
+            duration: PrisvaMotion.resolveDuration(
+              context,
+              PrisvaMotion.tapFeedback,
+            ),
+            child: AnimatedScale(
+              scale:
+                  _pressed &&
+                      _interactive &&
+                      !MediaQuery.disableAnimationsOf(context)
+                  ? 0.95
+                  : 1.0,
+              duration: PrisvaMotion.resolveDuration(
+                context,
+                PrisvaMotion.tapFeedback,
+              ),
+              curve: PrisvaMotion.standardCurve,
+              child: widget.isPrimary
+                  ? Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Color.lerp(
+                              tokens.accentPrimary,
+                              Colors.white,
+                              tokens.isDark ? 0.14 : 0.18,
+                            )!,
+                            tokens.accentPrimary,
+                            Color.lerp(
+                              tokens.accentPrimary,
+                              Colors.black,
+                              tokens.isDark ? 0.12 : 0.08,
+                            )!,
+                          ],
                         ),
-                        blurRadius: 14,
-                        offset: const Offset(0, 5),
+                        borderRadius: BorderRadius.circular(tokens.radiusPill),
+                        border: Border.all(
+                          width: _focused ? 2.0 : 1.0,
+                          color: _focused
+                              ? tokens.heroTextPrimary
+                              : Colors.white.withValues(
+                                  alpha: tokens.isDark ? 0.22 : 0.34,
+                                ),
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: tokens.accentPrimary.withValues(
+                              alpha: tokens.isDark ? 0.32 : 0.24,
+                            ),
+                            blurRadius: 14,
+                            offset: const Offset(0, 5),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                  padding: EdgeInsets.symmetric(
-                    horizontal: widget.horizontalPadding,
-                    vertical: 12,
-                  ),
-                  child: _PillButtonBody(
-                    label: widget.label,
-                    icon: widget.icon,
-                    fg: fg,
-                    minHeight: widget.minHeight,
-                  ),
-                )
-              : GlassSurface(
-                  style: GlassStyle.frosted,
-                  keepGlassChrome: true,
-                  onDarkMedia: widget.onDarkMedia,
-                  borderRadius: BorderRadius.circular(tokens.radiusPill),
-                  padding: EdgeInsets.symmetric(
-                    horizontal: widget.horizontalPadding,
-                    vertical: 12,
-                  ),
-                  child: _PillButtonBody(
-                    label: widget.label,
-                    icon: widget.icon,
-                    fg: fg,
-                    minHeight: widget.minHeight,
-                  ),
-                ),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: widget.horizontalPadding,
+                        vertical: 12,
+                      ),
+                      child: _PillButtonBody(
+                        label: widget.label,
+                        icon: widget.icon,
+                        fg: fg,
+                        minHeight: widget.minHeight,
+                        isLoading: widget.isLoading,
+                      ),
+                    )
+                  : GlassSurface(
+                      style: GlassStyle.frosted,
+                      keepGlassChrome: true,
+                      onDarkMedia: widget.onDarkMedia,
+                      borderRadius: BorderRadius.circular(tokens.radiusPill),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: widget.horizontalPadding,
+                        vertical: 12,
+                      ),
+                      child: _PillButtonBody(
+                        label: widget.label,
+                        icon: widget.icon,
+                        fg: fg,
+                        minHeight: widget.minHeight,
+                        isLoading: widget.isLoading,
+                      ),
+                    ),
+            ),
+          ),
         ),
       ),
     );
@@ -142,12 +178,14 @@ class _PillButtonBody extends StatelessWidget {
     required this.icon,
     required this.fg,
     required this.minHeight,
+    this.isLoading = false,
   });
 
   final String label;
   final IconData? icon;
   final Color fg;
   final double minHeight;
+  final bool isLoading;
 
   @override
   Widget build(BuildContext context) {
@@ -166,7 +204,17 @@ class _PillButtonBody extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              if (icon != null) ...[
+              if (isLoading) ...[
+                SizedBox(
+                  width: 15,
+                  height: 15,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    valueColor: AlwaysStoppedAnimation<Color>(fg),
+                  ),
+                ),
+                SizedBox(width: tokens.gutterSm),
+              ] else if (icon != null) ...[
                 Icon(icon, size: 18, color: fg),
                 SizedBox(width: tokens.gutterSm),
               ],
@@ -398,7 +446,7 @@ class _ClusterIconSlot extends StatelessWidget {
           onTap();
         },
         child: SizedBox(
-          width: 42,
+          width: 44,
           height: 44,
           child: Stack(
             alignment: Alignment.center,

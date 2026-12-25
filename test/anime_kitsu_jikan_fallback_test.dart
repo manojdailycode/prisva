@@ -17,6 +17,7 @@ class _StubResilientDioClient extends ResilientDioClient {
     Uri url, {
     required Map<String, dynamic> body,
     Map<String, String>? headers,
+    int maxRetries = 2,
     bool allowLocalNetwork = false,
     CancelToken? cancelToken,
   }) async {

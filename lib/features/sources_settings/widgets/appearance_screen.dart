@@ -251,7 +251,9 @@ class _AppearanceScreenState extends ConsumerState<AppearanceScreen> {
                         ),
                         Text(
                           '${(themeState.glassBlurSigma ?? tokens.glassBlurSigma).round()}px',
-                          style: tokens.metaLabel,
+                          style: tokens.metaLabel.copyWith(
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
                       ],
                     ),
@@ -281,7 +283,9 @@ class _AppearanceScreenState extends ConsumerState<AppearanceScreen> {
                         ),
                         Text(
                           '${((themeState.glassOpacity ?? tokens.glassOpacity) * 100).round()}%',
-                          style: tokens.metaLabel,
+                          style: tokens.metaLabel.copyWith(
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
                       ],
                     ),
@@ -658,7 +662,9 @@ class _StudioAccordionCard extends StatelessWidget {
                   ),
                   AnimatedRotation(
                     turns: expanded ? 0.5 : 0.0,
-                    duration: const Duration(milliseconds: 200),
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 200),
                     child: Icon(
                       Icons.expand_more_rounded,
                       color: tokens.textSecondary,

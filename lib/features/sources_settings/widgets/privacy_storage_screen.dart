@@ -1,7 +1,15 @@
 part of '../settings_subscreens.dart';
 
-class PrivacyStorageScreen extends ConsumerWidget {
+class PrivacyStorageScreen extends ConsumerStatefulWidget {
   const PrivacyStorageScreen({super.key});
+
+  @override
+  ConsumerState<PrivacyStorageScreen> createState() =>
+      _PrivacyStorageScreenState();
+}
+
+class _PrivacyStorageScreenState extends ConsumerState<PrivacyStorageScreen> {
+  bool _backupBusy = false;
 
   String _accessLabel(PrisvaPermissionAccess? access) {
     switch (access) {
@@ -18,7 +26,7 @@ class PrivacyStorageScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final tokens = context.tokens;
     final flags = ref.watch(featureFlagsProvider);
     final flagController = ref.read(featureFlagsProvider.notifier);
@@ -186,13 +194,38 @@ class PrivacyStorageScreen extends ConsumerWidget {
                     'Clear Watch History',
                     style: tokens.titleCard.copyWith(color: tokens.danger),
                   ),
-                  onTap: () {
-                    ref.read(libraryControllerProvider.notifier).clearHistory();
-                    PrisvaToast.show(
-                      context,
-                      'Watch history cleared',
-                      icon: Icons.delete_sweep_outlined,
+                  onTap: () async {
+                    final confirmed = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text('Clear Watch History?'),
+                        content: const Text(
+                          'This will remove all chronological watch progress from this device.',
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.of(ctx).pop(false),
+                            child: const Text('Cancel'),
+                          ),
+                          TextButton(
+                            onPressed: () => Navigator.of(ctx).pop(true),
+                            child: Text(
+                              'Clear',
+                              style: TextStyle(color: tokens.danger),
+                            ),
+                          ),
+                        ],
+                      ),
                     );
+                    if (confirmed != true || !context.mounted) return;
+                    ref.read(libraryControllerProvider.notifier).clearHistory();
+                    if (context.mounted) {
+                      PrisvaToast.show(
+                        context,
+                        'Watch history cleared',
+                        icon: Icons.delete_sweep_outlined,
+                      );
+                    }
                   },
                 ),
               ],
@@ -330,6 +363,8 @@ class PrivacyStorageScreen extends ConsumerWidget {
                       ),
                       trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: () async {
+                        if (_backupBusy) return;
+                        setState(() => _backupBusy = true);
                         final now = DateTime.now();
                         final stamp =
                             '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}_${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}';
@@ -370,6 +405,8 @@ class PrivacyStorageScreen extends ConsumerWidget {
                             icon: Icons.error_outline_rounded,
                             isError: true,
                           );
+                        } finally {
+                          if (mounted) setState(() => _backupBusy = false);
                         }
                       },
                     ),
@@ -389,14 +426,16 @@ class PrivacyStorageScreen extends ConsumerWidget {
                       ),
                       trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: () async {
-                        final allowed = await ref
-                            .read(prisvaPermissionServiceProvider)
-                            .ensurePermission(
-                              context,
-                              PrisvaPermissionScope.mediaStorage,
-                            );
-                        if (!allowed || !context.mounted) return;
+                        if (_backupBusy) return;
+                        setState(() => _backupBusy = true);
                         try {
+                          final allowed = await ref
+                              .read(prisvaPermissionServiceProvider)
+                              .ensurePermission(
+                                context,
+                                PrisvaPermissionScope.mediaStorage,
+                              );
+                          if (!allowed || !context.mounted) return;
                           final picked = await FilePicker.pickFile(
                             type: FileType.custom,
                             allowedExtensions: ['json'],
@@ -425,7 +464,10 @@ class PrivacyStorageScreen extends ConsumerWidget {
                               isError: !result.ok,
                             );
                           }
-                        } catch (_) {}
+                        } catch (_) {
+                        } finally {
+                          if (mounted) setState(() => _backupBusy = false);
+                        }
                       },
                     ),
                   ],

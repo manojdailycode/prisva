@@ -70,6 +70,10 @@ class MainActivity : FlutterActivity() {
         return try {
             val uri = Uri.parse(rawUri.trim())
             if (!uri.scheme.equals("content", ignoreCase = true)) return null
+            if (openContentFds.size >= 16) {
+                val oldestKey = openContentFds.keys.firstOrNull()
+                if (oldestKey != null) closeContentFd(oldestKey)
+            }
             val pfd = contentResolver.openFileDescriptor(uri, "r") ?: return null
             val fd = pfd.fd
             openContentFds[fd] = pfd
@@ -102,14 +106,32 @@ class MainActivity : FlutterActivity() {
         return filePath.startsWith("$rootPath${File.separator}")
     }
 
+    private fun isSafeExternalMediaUri(uri: Uri): Boolean {
+        val scheme = uri.scheme?.lowercase() ?: return false
+        val host = uri.host?.lowercase() ?: ""
+        if (host.isEmpty() || !uri.userInfo.isNullOrEmpty()) return false
+        if (host == "169.254.169.254" || host == "0.0.0.0") return false
+        if (scheme == "https") return true
+        if (scheme == "http") {
+            return host == "127.0.0.1" ||
+                host == "localhost" ||
+                host.endsWith(".local") ||
+                host.startsWith("10.") ||
+                host.startsWith("192.168.") ||
+                Regex("^172\\.(1[6-9]|2\\d|3[01])\\.").containsMatchIn(host)
+        }
+        return false
+    }
+
     private fun launchExternalVideo(rawUri: String, title: String): Boolean {
         if (rawUri.isBlank()) return false
         return try {
             val lower = rawUri.trim().lowercase()
-            val targetUri: Uri = if (lower.startsWith("http://") ||
-                lower.startsWith("https://") ||
-                lower.startsWith("content://")
-            ) {
+            val targetUri: Uri = if (lower.startsWith("http://") || lower.startsWith("https://")) {
+                val parsed = Uri.parse(rawUri.trim())
+                if (!isSafeExternalMediaUri(parsed)) return false
+                parsed
+            } else if (lower.startsWith("content://")) {
                 Uri.parse(rawUri.trim())
             } else {
                 val parsed = Uri.parse(rawUri.trim())

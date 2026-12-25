@@ -126,7 +126,7 @@ class BackgroundDownloaderEngine implements PrisvaDownloadEngine {
       bd.TaskStatus.complete => DownloadStatus.completed,
       bd.TaskStatus.paused => DownloadStatus.paused,
       bd.TaskStatus.failed || bd.TaskStatus.notFound => DownloadStatus.failed,
-      bd.TaskStatus.canceled => DownloadStatus.paused,
+      bd.TaskStatus.canceled => DownloadStatus.failed,
     };
     String? filePath;
     if (mapped == DownloadStatus.completed) {

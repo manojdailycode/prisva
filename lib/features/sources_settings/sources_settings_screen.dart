@@ -8,6 +8,7 @@ import 'package:prisva_app/core/config/app_release_config.dart';
 import 'package:prisva_app/core/config/feature_flags.dart';
 import 'package:prisva_app/core/layout/prisva_layout.dart';
 import 'package:prisva_app/core/permissions/prisva_permission_service.dart';
+import 'package:prisva_app/core/theme/prisva_motion.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/theme/theme_controller.dart';
 import 'package:prisva_app/core/widgets/glass_container.dart';
@@ -102,8 +103,11 @@ class _AddSourceSheetState extends ConsumerState<_AddSourceSheet> {
                           setState(() => _kind = k);
                         },
                         child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
-                          constraints: const BoxConstraints(minHeight: 38),
+                          duration: PrisvaMotion.resolveDuration(
+                            context,
+                            PrisvaMotion.stateShift,
+                          ),
+                          constraints: const BoxConstraints(minHeight: 44),
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
                             color: active
@@ -173,6 +177,7 @@ class _AddSourceSheetState extends ConsumerState<_AddSourceSheet> {
                       ? 'Validating…'
                       : 'Validate & Add Source',
                   isPrimary: true,
+                  isLoading: _isSubmitting,
                   onTap: () async {
                     if (_isSubmitting) return;
                     setState(() {
@@ -804,8 +809,11 @@ class SourcesSettingsScreen extends ConsumerWidget {
                                   .setThemeMode(mode.$1);
                             },
                             child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 180),
-                              constraints: const BoxConstraints(minHeight: 38),
+                              duration: PrisvaMotion.resolveDuration(
+                                context,
+                                PrisvaMotion.stateShift,
+                              ),
+                              constraints: const BoxConstraints(minHeight: 44),
                               decoration: BoxDecoration(
                                 color: themeState.themeMode == mode.$1
                                     ? tokens.accentPrimary

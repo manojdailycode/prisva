@@ -751,6 +751,7 @@ class DownloadTask {
     this.posterUrl,
     this.streamUrl,
     this.format = 'mp4',
+    this.filename,
     this.localFilePath,
     this.directoryRelative,
     this.year,
@@ -771,6 +772,7 @@ class DownloadTask {
   final String? posterUrl;
   final String? streamUrl;
   final String format;
+  final String? filename;
   final String? localFilePath;
   final String? directoryRelative;
   final int? year;
@@ -781,6 +783,7 @@ class DownloadTask {
     double? progress,
     String? speedLabel,
     String? sizeLabel,
+    String? filename,
     String? localFilePath,
     String? directoryRelative,
   }) {
@@ -799,6 +802,7 @@ class DownloadTask {
       posterUrl: posterUrl,
       streamUrl: streamUrl,
       format: format,
+      filename: filename ?? this.filename,
       localFilePath: localFilePath ?? this.localFilePath,
       directoryRelative: directoryRelative ?? this.directoryRelative,
       year: year,

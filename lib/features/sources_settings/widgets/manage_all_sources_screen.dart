@@ -376,18 +376,3 @@ class _ManageAllSourcesScreenState
     );
   }
 }
-
-@immutable
-class _ApiProbeResult {
-  const _ApiProbeResult({
-    required this.name,
-    required this.ok,
-    required this.detail,
-    this.latencyMs,
-  });
-
-  final String name;
-  final bool ok;
-  final String detail;
-  final int? latencyMs;
-}

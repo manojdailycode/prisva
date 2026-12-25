@@ -190,7 +190,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                                     ),
                                     curve: PrisvaMotion.standardCurve,
                                     constraints: const BoxConstraints(
-                                      minHeight: 36,
+                                      minHeight: 44,
                                     ),
                                     alignment: Alignment.center,
                                     padding: const EdgeInsets.symmetric(
@@ -344,9 +344,39 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                         if (index == historyList.length) {
                           return Center(
                             child: TextButton(
-                              onPressed: ref
-                                  .read(libraryControllerProvider.notifier)
-                                  .clearHistory,
+                              onPressed: () async {
+                                final confirmed = await showDialog<bool>(
+                                  context: context,
+                                  builder: (ctx) => AlertDialog(
+                                    title: const Text('Clear Watch History?'),
+                                    content: const Text(
+                                      'This will remove all chronological watch progress from this device.',
+                                    ),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () =>
+                                            Navigator.of(ctx).pop(false),
+                                        child: const Text('Cancel'),
+                                      ),
+                                      TextButton(
+                                        onPressed: () =>
+                                            Navigator.of(ctx).pop(true),
+                                        child: Text(
+                                          'Clear',
+                                          style: TextStyle(
+                                            color: tokens.danger,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                                if (confirmed == true && context.mounted) {
+                                  ref
+                                      .read(libraryControllerProvider.notifier)
+                                      .clearHistory();
+                                }
+                              },
                               child: Text(
                                 'Clear Watch History',
                                 style: tokens.metaLabel.copyWith(

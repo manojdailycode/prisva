@@ -194,8 +194,33 @@ extension _OfflineSlivers on _OfflineScreenState {
                           color: tokens.textSecondary,
                         ),
                         tooltip: 'Delete download',
-                        onPressed: () =>
-                            controller.cancelOrDeleteDownload(task.id),
+                        onPressed: () async {
+                          final confirmed = await showDialog<bool>(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              title: const Text('Delete Offline Download?'),
+                              content: Text(
+                                'Remove "${task.title}" from offline storage on this device?',
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.of(ctx).pop(false),
+                                  child: const Text('Cancel'),
+                                ),
+                                TextButton(
+                                  onPressed: () => Navigator.of(ctx).pop(true),
+                                  child: Text(
+                                    'Delete',
+                                    style: TextStyle(color: tokens.danger),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (confirmed == true) {
+                            await controller.cancelOrDeleteDownload(task.id);
+                          }
+                        },
                       ),
                     ],
                   ),

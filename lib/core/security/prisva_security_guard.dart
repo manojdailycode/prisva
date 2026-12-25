@@ -18,7 +18,7 @@ class PrisvaSecurityGuard {
     caseSensitive: false,
   );
   static final RegExp _headerSecretRegex = RegExp(
-    r'\b(Authorization|Proxy-Authorization|X-Api-Key|Cookie|Set-Cookie)\s*:\s*([^\r\n,;]+)',
+    r'\b(Authorization|Proxy-Authorization|X-Api-Key|X-Emby-Token|X-Plex-Token|Cookie|Set-Cookie)\s*:\s*([^\r\n,;]+)',
     caseSensitive: false,
   );
   static final RegExp _bearerRegex = RegExp(

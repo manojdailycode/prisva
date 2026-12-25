@@ -57,6 +57,7 @@ class _MediaDetailScreenState extends ConsumerState<MediaDetailScreen> {
   bool _hideFiller = false;
   bool _gridEpisodes = false;
   String _watchOrderFilter = 'All';
+  bool _isLaunchingPlayer = false;
   final Set<String> _notifiedEpisodes = <String>{};
 
   void _mutate(VoidCallback fn) {

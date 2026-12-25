@@ -311,11 +311,9 @@ class PrisvaFirebaseService {
             .collection(sub)
             .get();
         if (snap.docs.isNotEmpty) {
-          final batch = db.batch();
-          for (final doc in snap.docs) {
-            batch.delete(doc.reference);
-          }
-          await batch.commit();
+          await _commitInChunks(db, [
+            for (final doc in snap.docs) (batch) => batch.delete(doc.reference),
+          ]);
         }
       }
       await db.collection('users').doc(uid).delete();
@@ -361,6 +359,21 @@ class PrisvaFirebaseService {
     await ref.set(payload, SetOptions(merge: true));
   }
 
+  Future<void> _commitInChunks(
+    FirebaseFirestore db,
+    List<void Function(WriteBatch batch)> ops,
+  ) async {
+    const maxBatchOps = 450;
+    for (var i = 0; i < ops.length; i += maxBatchOps) {
+      final batch = db.batch();
+      final end = (i + maxBatchOps) > ops.length ? ops.length : i + maxBatchOps;
+      for (var j = i; j < end; j++) {
+        ops[j](batch);
+      }
+      await batch.commit();
+    }
+  }
+
   /// Two-way sync between local app state and Cloud Firestore for `currentUser`.
   Future<PrisvaCloudSnapshot?> syncAll({
     required UserAccountSession session,
@@ -368,6 +381,7 @@ class PrisvaFirebaseService {
     required List<WatchHistoryEntry> localHistory,
     required List<SourcePluginConfig> localSources,
     required List<PrisvaNotificationItem> localAlerts,
+    Map<String, int> localTombstonesMs = const {},
   }) async {
     final db = _db;
     final user = currentUser;
@@ -410,17 +424,19 @@ class PrisvaFirebaseService {
         remoteById: remoteById,
         idOf: (e) => e.mediaId,
         updatedAtOf: (e) => e.updatedAtMs,
+        localTombstonesMs: localTombstonesMs,
       );
-      if (res.toPush.isNotEmpty) {
-        final batch = db.batch();
-        for (final entry in res.toPush) {
-          batch.set(
-            libCol.doc(_safeDocId(entry.mediaId)),
-            _libraryToMap(entry),
-            SetOptions(merge: true),
-          );
-        }
-        await batch.commit();
+      if (res.toPush.isNotEmpty || res.toDeleteIds.isNotEmpty) {
+        await _commitInChunks(db, [
+          for (final entry in res.toPush)
+            (batch) => batch.set(
+              libCol.doc(_safeDocId(entry.mediaId)),
+              _libraryToMap(entry),
+              SetOptions(merge: true),
+            ),
+          for (final delId in res.toDeleteIds)
+            (batch) => batch.delete(libCol.doc(_safeDocId(delId))),
+        ]);
       }
       mergedLibrary = res.merged
         ..sort((a, b) => b.updatedAtMs.compareTo(a.updatedAtMs));
@@ -443,17 +459,19 @@ class PrisvaFirebaseService {
         remoteById: remoteByMediaId,
         idOf: (h) => h.mediaId,
         updatedAtOf: (h) => h.updatedAtMs,
+        localTombstonesMs: localTombstonesMs,
       );
-      if (res.toPush.isNotEmpty) {
-        final batch = db.batch();
-        for (final h in res.toPush) {
-          batch.set(
-            histCol.doc(_safeDocId(h.mediaId)),
-            _historyToMap(h),
-            SetOptions(merge: true),
-          );
-        }
-        await batch.commit();
+      if (res.toPush.isNotEmpty || res.toDeleteIds.isNotEmpty) {
+        await _commitInChunks(db, [
+          for (final h in res.toPush)
+            (batch) => batch.set(
+              histCol.doc(_safeDocId(h.mediaId)),
+              _historyToMap(h),
+              SetOptions(merge: true),
+            ),
+          for (final delId in res.toDeleteIds)
+            (batch) => batch.delete(histCol.doc(_safeDocId(delId))),
+        ]);
       }
       mergedHistory = res.merged
         ..sort((a, b) => b.updatedAtMs.compareTo(a.updatedAtMs));
@@ -478,15 +496,14 @@ class PrisvaFirebaseService {
         updatedAtOf: (s) => s.updatedAtMs,
       );
       if (res.toPush.isNotEmpty) {
-        final batch = db.batch();
-        for (final s in res.toPush) {
-          batch.set(
-            srcCol.doc(_safeDocId(s.id)),
-            _sourceToMap(s),
-            SetOptions(merge: true),
-          );
-        }
-        await batch.commit();
+        await _commitInChunks(db, [
+          for (final s in res.toPush)
+            (batch) => batch.set(
+              srcCol.doc(_safeDocId(s.id)),
+              _sourceToMap(s),
+              SetOptions(merge: true),
+            ),
+        ]);
       }
       mergedSources = res.merged;
     }
@@ -511,15 +528,14 @@ class PrisvaFirebaseService {
       updatedAtOf: (a) => a.updatedAtMs,
     );
     if (alertMerge.toPush.isNotEmpty) {
-      final alertBatch = db.batch();
-      for (final a in alertMerge.toPush) {
-        alertBatch.set(
-          alertCol.doc(_safeDocId(a.id)),
-          _alertToMap(a),
-          SetOptions(merge: true),
-        );
-      }
-      await alertBatch.commit();
+      await _commitInChunks(db, [
+        for (final a in alertMerge.toPush)
+          (batch) => batch.set(
+            alertCol.doc(_safeDocId(a.id)),
+            _alertToMap(a),
+            SetOptions(merge: true),
+          ),
+      ]);
     }
     final combinedAlerts = <PrisvaNotificationItem>[
       ...alertMerge.merged,
@@ -546,24 +562,32 @@ class PrisvaFirebaseService {
 
   /// Last-write-wins bidirectional merge helper used for Library, History, Sources, and Alerts.
   @visibleForTesting
-  static ({List<T> merged, List<T> toPush}) mergeByTimestamp<T>({
+  static ({List<T> merged, List<T> toPush, List<String> toDeleteIds})
+  mergeByTimestamp<T>({
     required List<T> local,
     required Map<String, T> remoteById,
     required String Function(T) idOf,
     required int Function(T) updatedAtOf,
+    Map<String, int> localTombstonesMs = const {},
   }) {
     final localById = {for (final item in local) idOf(item): item};
     final allKeys = <String>{...localById.keys, ...remoteById.keys};
     final merged = <T>[];
     final toPush = <T>[];
+    final toDeleteIds = <String>[];
     for (final key in allKeys) {
       final loc = localById[key];
       final rem = remoteById[key];
+      final tombstoneMs = localTombstonesMs[key] ?? 0;
       if (loc != null && rem == null) {
         merged.add(loc);
         toPush.add(loc);
       } else if (loc == null && rem != null) {
-        merged.add(rem);
+        if (tombstoneMs > updatedAtOf(rem)) {
+          toDeleteIds.add(key);
+        } else {
+          merged.add(rem);
+        }
       } else if (loc != null && rem != null) {
         if (updatedAtOf(loc) > updatedAtOf(rem)) {
           merged.add(loc);
@@ -573,7 +597,7 @@ class PrisvaFirebaseService {
         }
       }
     }
-    return (merged: merged, toPush: toPush);
+    return (merged: merged, toPush: toPush, toDeleteIds: toDeleteIds);
   }
 
   Future<void> upsertLibraryEntry(LibraryEntry entry) async {
@@ -662,11 +686,9 @@ class PrisvaFirebaseService {
           .collection('history')
           .get();
       if (snap.docs.isEmpty) return;
-      final batch = db.batch();
-      for (final doc in snap.docs) {
-        batch.delete(doc.reference);
-      }
-      await batch.commit();
+      await _commitInChunks(db, [
+        for (final doc in snap.docs) (batch) => batch.delete(doc.reference),
+      ]);
     } catch (e) {
       PrisvaLogger.error('Firebase', 'clearAllHistory failed', e);
     }

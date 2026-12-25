@@ -43,9 +43,22 @@ class LibraryState {
 class LibraryController extends Notifier<LibraryState> {
   static const _entriesKey = 'prisva_library_entries_v1';
   static const _historyKey = 'prisva_watch_history_v1';
+  static const _tombstonesKey = 'prisva_deleted_tombstones_v1';
+
+  final Map<String, Timer> _anilistPushTimers = {};
+  Map<String, int> _tombstonesMs = {};
+
+  Map<String, int> get deletedTombstonesMs =>
+      Map<String, int>.unmodifiable(_tombstonesMs);
 
   @override
   LibraryState build() {
+    ref.onDispose(() {
+      for (final t in _anilistPushTimers.values) {
+        t.cancel();
+      }
+      _anilistPushTimers.clear();
+    });
     final useDemoSeed = ref.watch(useDemoCatalogSeedProvider);
     if (useDemoSeed) {
       final repo = ref.watch(mockCatalogRepositoryProvider);
@@ -56,6 +69,7 @@ class LibraryController extends Notifier<LibraryState> {
     }
 
     final prefs = ref.watch(sharedPreferencesProvider);
+    _tombstonesMs = _decodeTombstones(prefs.getString(_tombstonesKey));
     return LibraryState(
       entries: _decodeEntries(prefs.getString(_entriesKey)),
       history: _decodeHistory(prefs.getString(_historyKey)),
@@ -99,7 +113,47 @@ class LibraryController extends Notifier<LibraryState> {
     return items;
   }
 
+  void _recordTombstone(String mediaId) {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    _tombstonesMs[mediaId] = nowMs;
+    if (_tombstonesMs.length > 200) {
+      final sorted = _tombstonesMs.entries.toList()
+        ..sort((a, b) => b.value.compareTo(a.value));
+      _tombstonesMs = {for (final e in sorted.take(200)) e.key: e.value};
+    }
+    if (!ref.read(useDemoCatalogSeedProvider)) {
+      ref
+          .read(sharedPreferencesProvider)
+          .setString(_tombstonesKey, jsonEncode(_tombstonesMs));
+    }
+  }
+
+  void _clearTombstone(String mediaId) {
+    if (_tombstonesMs.remove(mediaId) != null &&
+        !ref.read(useDemoCatalogSeedProvider)) {
+      ref
+          .read(sharedPreferencesProvider)
+          .setString(_tombstonesKey, jsonEncode(_tombstonesMs));
+    }
+  }
+
+  void _scheduleAniListPush(LibraryEntry entry) {
+    _anilistPushTimers[entry.mediaId]?.cancel();
+    _anilistPushTimers[entry.mediaId] = Timer(
+      const Duration(milliseconds: 600),
+      () {
+        _anilistPushTimers.remove(entry.mediaId);
+        unawaited(
+          ref
+              .read(anilistAccountControllerProvider.notifier)
+              .pushEntryUpdateIfConnected(entry),
+        );
+      },
+    );
+  }
+
   void setStatus(MediaItem item, LibraryStatus status, {int? score}) {
+    _clearTombstone(item.id);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final existingIndex = state.entries.indexWhere((e) => e.mediaId == item.id);
     final updated = List<LibraryEntry>.from(state.entries);
@@ -164,6 +218,7 @@ class LibraryController extends Notifier<LibraryState> {
     final updated = state.entries.where((e) => e.mediaId != mediaId).toList();
     state = state.copyWith(entries: updated);
     _persistEntries(updated);
+    _recordTombstone(mediaId);
     if (_shouldSyncWatchlist()) {
       unawaited(
         ref.read(firebaseSyncServiceProvider).deleteLibraryEntry(mediaId),
@@ -204,11 +259,7 @@ class LibraryController extends Notifier<LibraryState> {
       );
     }
     if (list[idx].item.type == MediaType.anime) {
-      unawaited(
-        ref
-            .read(anilistAccountControllerProvider.notifier)
-            .pushEntryUpdateIfConnected(list[idx]),
-      );
+      _scheduleAniListPush(list[idx]);
     }
   }
 
@@ -322,22 +373,43 @@ class LibraryController extends Notifier<LibraryState> {
     final next = state.history.where((h) => h.id != id).toList();
     state = state.copyWith(history: next);
     _persistHistory(next);
-    if (removed != null && _shouldSyncHistory()) {
-      unawaited(
-        ref
-            .read(firebaseSyncServiceProvider)
-            .deleteHistoryByMediaId(removed.mediaId),
-      );
+    if (removed != null) {
+      _recordTombstone(removed.mediaId);
+      if (_shouldSyncHistory()) {
+        unawaited(
+          ref
+              .read(firebaseSyncServiceProvider)
+              .deleteHistoryByMediaId(removed.mediaId),
+        );
+      }
     }
   }
 
   void clearHistory() {
+    for (final h in state.history) {
+      _recordTombstone(h.mediaId);
+    }
     state = state.copyWith(history: const []);
     _persistHistory(const []);
     if (_shouldSyncHistory()) {
       unawaited(ref.read(firebaseSyncServiceProvider).clearAllHistory());
     }
     PrisvaLogger.log('History', 'Cleared watch history');
+  }
+
+  Future<void> clearAllLocalUserData() async {
+    for (final t in _anilistPushTimers.values) {
+      t.cancel();
+    }
+    _anilistPushTimers.clear();
+    _tombstonesMs.clear();
+    state = const LibraryState(entries: [], history: []);
+    if (!ref.read(useDemoCatalogSeedProvider)) {
+      final prefs = ref.read(sharedPreferencesProvider);
+      await prefs.remove(_entriesKey);
+      await prefs.remove(_historyKey);
+      await prefs.remove(_tombstonesKey);
+    }
   }
 
   /// Merges entries fetched from external trackers (like AniList) without
@@ -558,24 +630,40 @@ class LibraryController extends Notifier<LibraryState> {
       final rawAlerts = decoded['alerts'];
       if (rawAlerts is List) {
         for (final raw in rawAlerts.whereType<Map<String, dynamic>>()) {
-          final id = (raw['id'] ?? '').toString();
-          final mediaId = (raw['mediaId'] ?? id).toString();
+          final id = PrisvaSecurityGuard.sanitizeText(
+            (raw['id'] ?? '').toString(),
+            maxLength: 80,
+          );
+          final mediaId = PrisvaSecurityGuard.sanitizeText(
+            (raw['mediaId'] ?? id).toString(),
+            maxLength: 80,
+          );
           if (id.isEmpty || mediaId.isEmpty) continue;
+          final rawPoster = raw['posterUrl']?.toString().trim();
+          final safePoster = rawPoster != null && rawPoster.isNotEmpty
+              ? PrisvaSecurityGuard.validateMediaUri(rawPoster)?.toString()
+              : null;
           parsedAlerts.add(
             PrisvaNotificationItem(
               id: id,
               mediaId: mediaId,
-              title: (raw['title'] ?? '').toString(),
-              subtitle: (raw['subtitle'] ?? '').toString(),
-              timeLabel: (raw['timeLabel'] ?? 'Upcoming').toString(),
+              title: PrisvaSecurityGuard.sanitizeText(
+                (raw['title'] ?? '').toString(),
+                maxLength: 140,
+              ),
+              subtitle: PrisvaSecurityGuard.sanitizeText(
+                (raw['subtitle'] ?? '').toString(),
+                maxLength: 180,
+              ),
+              timeLabel: PrisvaSecurityGuard.sanitizeText(
+                (raw['timeLabel'] ?? 'Upcoming').toString(),
+                maxLength: 40,
+              ),
               isUnread: false,
               isReleasedNow: false,
               category: NotificationCategory.upcoming,
               actionLabel: 'Reminder',
-              posterUrl:
-                  (raw['posterUrl']?.toString().trim().isNotEmpty == true)
-                  ? raw['posterUrl'].toString().trim()
-                  : null,
+              posterUrl: safePoster,
               isReminderActive: (raw['isReminderActive'] as bool?) ?? true,
               updatedAtMs: (raw['updatedAtMs'] as num?)?.toInt() ?? nowMs,
             ),
@@ -723,9 +811,36 @@ class LibraryController extends Notifier<LibraryState> {
     'updatedAtMs': e.updatedAtMs,
   };
 
+  static String? _safeValidatedImage(dynamic v) {
+    final s = _asOptString(v);
+    if (s == null) return null;
+    return PrisvaSecurityGuard.validateMediaUri(s)?.toString();
+  }
+
+  static Map<String, int> _decodeTombstones(String? raw) {
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return {};
+      final out = <String, int>{};
+      for (final e in decoded.entries) {
+        final ms = _asInt(e.value);
+        if (e.key != null && ms != null && ms > 0) {
+          out[e.key.toString()] = ms;
+        }
+      }
+      return out;
+    } catch (_) {
+      return {};
+    }
+  }
+
   static LibraryEntry? _entryFromMap(Map<String, dynamic> raw) {
-    final mediaId = raw['mediaId']?.toString();
-    if (mediaId == null || mediaId.isEmpty) return null;
+    final mediaId = PrisvaSecurityGuard.sanitizeText(
+      (raw['mediaId'] ?? '').toString(),
+      maxLength: 80,
+    );
+    if (mediaId.isEmpty) return null;
     final statusName = raw['status']?.toString() ?? 'planning';
     final status = LibraryStatus.values.firstWhere(
       (s) => s.name == statusName,
@@ -737,26 +852,44 @@ class LibraryController extends Notifier<LibraryState> {
     );
     final rawGenres = raw['genres'];
     final genres = rawGenres is List
-        ? rawGenres.map((g) => g.toString()).where((s) => s.isNotEmpty).toList()
+        ? rawGenres
+              .map(
+                (g) => PrisvaSecurityGuard.sanitizeText(
+                  g.toString(),
+                  maxLength: 32,
+                ),
+              )
+              .where((s) => s.isNotEmpty)
+              .take(8)
+              .toList()
         : const ['Saved'];
     return LibraryEntry(
       mediaId: mediaId,
       item: MediaItem(
         id: mediaId,
-        title: (raw['title'] ?? mediaId).toString(),
+        title: PrisvaSecurityGuard.sanitizeText(
+          (raw['title'] ?? mediaId).toString(),
+          maxLength: 160,
+        ),
         type: type,
-        year: _asInt(raw['year']) ?? 2025,
-        rating: _asDouble(raw['rating']) ?? 0.0,
+        year: (_asInt(raw['year']) ?? 2025).clamp(1880, 2100),
+        rating: (_asDouble(raw['rating']) ?? 0.0).clamp(0.0, 10.0),
         genres: genres.isEmpty ? const ['Saved'] : genres,
-        qualityBadge: (raw['qualityBadge'] ?? 'HD').toString(),
+        qualityBadge: PrisvaSecurityGuard.sanitizeText(
+          (raw['qualityBadge'] ?? 'HD').toString(),
+          maxLength: 24,
+        ),
         durationLabel: _asOptString(raw['durationLabel']),
         releaseDate: DateTime.tryParse(raw['releaseDate']?.toString() ?? ''),
-        posterUrl: _asOptString(raw['posterUrl']),
-        backdropUrl: _asOptString(raw['backdropUrl']),
+        posterUrl: _safeValidatedImage(raw['posterUrl']),
+        backdropUrl: _safeValidatedImage(raw['backdropUrl']),
         tmdbId: _asInt(raw['tmdbId']),
         anilistId: _asInt(raw['anilistId']),
         studioOrNetwork: _asOptString(raw['studioOrNetwork']),
-        synopsis: (raw['synopsis'] ?? '').toString(),
+        synopsis: PrisvaSecurityGuard.sanitizeText(
+          (raw['synopsis'] ?? '').toString(),
+          maxLength: 1500,
+        ),
         accentColors: const [Color(0xFF282B36), Color(0xFF101218)],
       ),
       status: status,
@@ -789,25 +922,43 @@ class LibraryController extends Notifier<LibraryState> {
   };
 
   static WatchHistoryEntry? _historyFromMap(Map<String, dynamic> raw) {
-    final mediaId = raw['mediaId']?.toString();
-    if (mediaId == null || mediaId.isEmpty) return null;
+    final mediaId = PrisvaSecurityGuard.sanitizeText(
+      (raw['mediaId'] ?? '').toString(),
+      maxLength: 80,
+    );
+    if (mediaId.isEmpty) return null;
     return WatchHistoryEntry(
-      id: (raw['id'] ?? 'hist-$mediaId').toString(),
+      id: PrisvaSecurityGuard.sanitizeText(
+        (raw['id'] ?? 'hist-$mediaId').toString(),
+        maxLength: 120,
+      ),
       mediaId: mediaId,
-      title: (raw['title'] ?? '').toString(),
+      title: PrisvaSecurityGuard.sanitizeText(
+        (raw['title'] ?? '').toString(),
+        maxLength: 160,
+      ),
       type: MediaType.values.firstWhere(
         (t) => t.name == raw['type']?.toString(),
         orElse: () => MediaType.movie,
       ),
-      episodeLabel: (raw['episodeLabel'] ?? 'Played').toString(),
-      stoppedLabel: (raw['stoppedLabel'] ?? '').toString(),
-      dayGroup: (raw['dayGroup'] ?? 'Today').toString(),
+      episodeLabel: PrisvaSecurityGuard.sanitizeText(
+        (raw['episodeLabel'] ?? 'Played').toString(),
+        maxLength: 60,
+      ),
+      stoppedLabel: PrisvaSecurityGuard.sanitizeText(
+        (raw['stoppedLabel'] ?? '').toString(),
+        maxLength: 80,
+      ),
+      dayGroup: PrisvaSecurityGuard.sanitizeText(
+        (raw['dayGroup'] ?? 'Today').toString(),
+        maxLength: 40,
+      ),
       progressFraction: (_asDouble(raw['progressFraction']) ?? 0.1).clamp(
         0.0,
         1.0,
       ),
       accentColors: const [Color(0xFF282B36), Color(0xFF101218)],
-      posterUrl: _asOptString(raw['posterUrl']),
+      posterUrl: _safeValidatedImage(raw['posterUrl']),
       updatedAtMs: _asInt(raw['updatedAtMs']) ?? 0,
       positionMs: _asInt(raw['positionMs']) ?? 0,
       durationMs: _asInt(raw['durationMs']) ?? 0,

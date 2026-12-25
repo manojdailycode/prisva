@@ -313,13 +313,20 @@ extension _DetailAnimeEpisodesSection on _MediaDetailScreenState {
                                     vertical: 2,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xBA141418),
-                                    borderRadius: BorderRadius.circular(6),
+                                    color: tokens.scrimTop.withValues(
+                                      alpha: 0.78,
+                                    ),
+                                    borderRadius: BorderRadius.circular(
+                                      tokens.radiusSm,
+                                    ),
                                   ),
                                   child: Text(
                                     epCode,
                                     style: tokens.badgeMicro.copyWith(
-                                      color: Colors.white,
+                                      color: tokens.heroTextPrimary,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
                                     ),
                                   ),
                                 ),
