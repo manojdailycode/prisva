@@ -54,4 +54,4 @@
 2. Never place `BackdropFilter` inside scrolling `ListView` / `GridView` items — keep glass strictly on `GlassSurface` floating chrome (`blurSigma <= 24.0`).
 3. Every release date and episode air date must be checked against `DateTime.now()` (`MediaItem.isUpcoming()` hides `Play` and `Download`).
 4. Keep network diagnostic/fetch logic in controllers/repositories (never direct HTTP calls inside UI widgets), and guard async navigations/backups against double-taps (`_isLaunchingPlayer`, `_backupBusy`).
-5. Run `dart format --output=none --set-exit-if-changed lib test`, `flutter analyze`, and `flutter test` (`181` tests with `leak_tracker`) after every change.
+5. Run `dart format --output=none --set-exit-if-changed lib test`, `flutter analyze`, and `flutter test` (`183` tests with `leak_tracker`) after every change.

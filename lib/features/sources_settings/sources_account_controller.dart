@@ -498,6 +498,92 @@ class SourcesController extends Notifier<List<SourcePluginConfig>> {
     });
   }
 
+  SourcePluginConfig _applyManifestSync(
+    SourcePluginConfig src,
+    SourcePingResult ping, {
+    required bool isNewSource,
+    String? overrideName,
+  }) {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (!ping.isOnline && !isNewSource) {
+      return src.copyWith(
+        name: overrideName ?? ping.discoveredName ?? src.name,
+        isOnline: false,
+        latencyMs: ping.latencyMs,
+        updatedAtMs: nowMs,
+      );
+    }
+
+    final oldTypes = src.types.map((e) => e.toLowerCase()).toSet();
+    final nextTypes = ping.supportedTypes;
+    final List<String> nextEnabledTypes;
+    if (isNewSource) {
+      nextEnabledTypes = nextTypes;
+    } else if (nextTypes.isEmpty) {
+      nextEnabledTypes = src.enabledTypes;
+    } else {
+      final enabledSet = src.enabledTypes.map((e) => e.toLowerCase()).toSet();
+      nextEnabledTypes = [
+        for (final t in nextTypes)
+          if (enabledSet.contains(t.toLowerCase()) ||
+              !oldTypes.contains(t.toLowerCase()))
+            t,
+      ];
+    }
+
+    final newCatalog = ping.discoveredCatalog;
+    final oldCatalog = src.discoveredCatalog;
+    var nextEnableStreaming = src.enableStreaming;
+    var nextEnableDirectDownload = src.enableDirectDownload;
+    var nextEnableTorrents = src.enableTorrents;
+
+    if (newCatalog != null && !newCatalog.isEmpty) {
+      final hasStreaming = newCatalog.streaming.isNotEmpty;
+      final hasDirectDownload = newCatalog.directDownload.isNotEmpty;
+      final hasTorrents = newCatalog.torrent.isNotEmpty;
+
+      if (isNewSource || oldCatalog == null || oldCatalog.isEmpty) {
+        nextEnableStreaming = isNewSource
+            ? hasStreaming
+            : (hasStreaming ? src.enableStreaming : false);
+        nextEnableDirectDownload = isNewSource
+            ? hasDirectDownload
+            : (hasDirectDownload ? src.enableDirectDownload : false);
+        nextEnableTorrents = isNewSource
+            ? hasTorrents
+            : (hasTorrents ? src.enableTorrents : false);
+      } else {
+        nextEnableStreaming = !hasStreaming
+            ? false
+            : (!oldCatalog.streaming.isNotEmpty ? true : src.enableStreaming);
+        nextEnableDirectDownload = !hasDirectDownload
+            ? false
+            : (!oldCatalog.directDownload.isNotEmpty
+                  ? true
+                  : src.enableDirectDownload);
+        nextEnableTorrents = !hasTorrents
+            ? false
+            : (!oldCatalog.torrent.isNotEmpty ? true : src.enableTorrents);
+      }
+    }
+
+    return src.copyWith(
+      name: overrideName ?? ping.discoveredName ?? src.name,
+      isOnline: ping.isOnline,
+      latencyMs: ping.latencyMs,
+      types: nextTypes,
+      enabledTypes: nextEnabledTypes,
+      discoveredCatalog: newCatalog ?? oldCatalog,
+      enableStreaming: nextEnableStreaming,
+      enableDirectDownload: nextEnableDirectDownload,
+      enableTorrents: nextEnableTorrents,
+      disabledProviders: isNewSource
+          ? _seedDefaultDisabledProviders(newCatalog)
+          : src.disabledProviders,
+      updatedAtMs: nowMs,
+    );
+  }
+
   Future<void> retrySource(String sourceId) async {
     final resolver = ref.read(externalSourceResolverProvider);
     resolver.resetCooldown(sourceId);
@@ -506,14 +592,7 @@ class SourcesController extends Notifier<List<SourcePluginConfig>> {
     final src = state[idx];
     final ping = await resolver.pingSource(src);
     final updated = List<SourcePluginConfig>.from(state);
-    updated[idx] = src.copyWith(
-      name: ping.discoveredName ?? src.name,
-      isOnline: ping.isOnline,
-      latencyMs: ping.latencyMs,
-      types: ping.supportedTypes,
-      discoveredCatalog: ping.discoveredCatalog ?? src.discoveredCatalog,
-      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
-    );
+    updated[idx] = _applyManifestSync(src, ping, isNewSource: false);
     state = updated;
     _persist(updated);
   }
@@ -568,14 +647,11 @@ class SourcesController extends Notifier<List<SourcePluginConfig>> {
       return 'Enter a valid source name.';
     }
 
-    final addedSource = probeDraft.copyWith(
-      name: resolvedName,
-      isOnline: ping.isOnline,
-      latencyMs: ping.latencyMs,
-      types: ping.supportedTypes,
-      enabledTypes: ping.supportedTypes,
-      discoveredCatalog: ping.discoveredCatalog,
-      disabledProviders: _seedDefaultDisabledProviders(ping.discoveredCatalog),
+    final addedSource = _applyManifestSync(
+      probeDraft,
+      ping,
+      isNewSource: true,
+      overrideName: resolvedName,
     );
     final next = [addedSource, ...state];
     state = next;
@@ -602,14 +678,10 @@ class SourcesController extends Notifier<List<SourcePluginConfig>> {
       await Future.wait([
         for (var i = start; i < end; i++)
           resolver.pingSource(snapshot[i]).then((ping) {
-            final src = snapshot[i];
-            updated[i] = src.copyWith(
-              name: ping.discoveredName ?? src.name,
-              isOnline: ping.isOnline,
-              latencyMs: ping.latencyMs,
-              types: ping.supportedTypes,
-              discoveredCatalog:
-                  ping.discoveredCatalog ?? src.discoveredCatalog,
+            updated[i] = _applyManifestSync(
+              snapshot[i],
+              ping,
+              isNewSource: false,
             );
           }),
       ]);

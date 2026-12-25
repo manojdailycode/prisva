@@ -261,9 +261,23 @@ class _BackendTemplateSheetState extends State<_BackendTemplateSheet> {
   _BackendTemplateTab _tab = _BackendTemplateTab.prisvaJson;
   bool _copied = false;
 
-  static const String _prisvaJsonTemplate =
-      '''// Prisva Manifest v2.1 + Streams Response Contract
-// GET /manifest.json
+  static const String _prisvaJsonTemplate = '''// PRISVA BACKEND CONTRACT (Copy-Paste Spec for Any AI or Custom Server)
+//
+// SUPPORTED & AUTO-SYNCED FEATURES:
+// 1. Order: App pings GET /manifest.json first, syncs types + capabilities automatically,
+//    then queries GET /streams/{movie|series|anime}/{id}.json only for enabled types.
+// 2. WebView Embeds: format="embed", canDownload=false, behaviorHints.sandbox=true.
+// 3. Direct Play / Offline DL: format="m3u8"|"mp4"|"mkv", canDownload=true, headers, subtitles.
+// 4. Torrents: format="magnet"|"torrent", canDownload=false (opens external torrent/debrid app).
+//
+// NOT SUPPORTED (SECURITY & MOBILE LIMITS):
+// - No built-in BitTorrent P2P daemon inside Prisva; magnets hand off via intent.
+// - Never mark "embed" or "magnet" as canDownload=true (filtered out by app).
+// - Production URLs must be HTTPS (HTTP blocked unless user enables Allow Local LAN).
+// - Localhost/private/cloud-metadata IPs are blocked by SSRF validation.
+//
+// ---------------------------------------------------------------------------
+// STEP 1: GET /manifest.json
 {
   "id": "my-prisva-gateway",
   "name": "My Private Media Gateway",
@@ -282,7 +296,7 @@ class _BackendTemplateSheetState extends State<_BackendTemplateSheet> {
   }
 }
 
-// GET /streams/{movie|series|anime}/{id}.json?tmdbId=...&imdbId=...&season=1&episode=1&purpose=...
+// STEP 2: GET /streams/{movie|series|anime}/{id}.json?tmdbId=...&imdbId=...&season=1&episode=1&purpose=...
 {
   "streams": [
     {
@@ -304,6 +318,8 @@ class _BackendTemplateSheetState extends State<_BackendTemplateSheet> {
 }''';
 
   static const String _workerJsTemplate = '''// Dynamic Env-Driven Cloudflare Worker (Add unlimited links in Wrangler/Dashboard ENV — zero code edits)
+// Folder layout in prisva_external_backend: src/{env_config,security,normalize,router}.mjs + src/sources/*
+// Supports dynamic types: declare per-source types or movieUrl/seriesUrl/animeUrl so /manifest.json scopes automatically.
 export default {
   async fetch(request, env) {
     const auth = request.headers.get("authorization") || "";
@@ -348,11 +364,17 @@ export default {
 
   static const String _nodeEnvTemplate =
       '''# prisva_external_backend .env (Zero code edits needed per source!)
+# Architecture:
+#   src/env_config.mjs      -> parses WEBVIEW_SOURCES, STREAM_SOURCES, TORRENT_INDEXERS_JSON
+#   src/sources/webview.mjs -> embed mirrors (movieUrl/seriesUrl/animeUrl auto-scope types!)
+#   src/sources/streams.mjs -> direct HLS/MP4/MKV CDN streams (Download + /playlist.m3u8)
+#   src/sources/torrents.mjs-> Stremio/Torrentio, custom JSON indexers & direct torrent fallback
+#   src/sources/jellyfin.mjs-> private Jellyfin proxy via HMAC-signed URLs
 PORT=8787
 SOURCE_NAME=My Private Multi-Source Hub
 GATEWAY_SECRET=replace-with-strong-secret-token
 
-# Add unlimited WebView mirrors using comma-separated URLs OR JSON templates:
+# Add unlimited WebView mirrors (movie-only omits seriesUrl/animeUrl -> manifest auto-scopes to ["movie"]):
 WEBVIEW_SOURCES=[{"id":"wv-1","name":"Mirror 1","movieUrl":"https://embed.example/m/{tmdbId}","seriesUrl":"https://embed.example/tv/{tmdbId}/{season}/{episode}"}]
 
 # Add unlimited Direct HLS / MP4 / MKV streams (auto-feeds Download & /playlist.m3u8):
@@ -369,7 +391,8 @@ JELLYFIN_API_KEY=''';
 
   static const String _stremioJsTemplate =
       '''// Option A: Standard Stremio Addon (/manifest.json)
-// Prisva queries /stream/movie/{imdbId}.json & /stream/series/{imdbId}:{season}:{episode}.json
+// Prisva queries ONLY categories declared in manifest.types (e.g. ["movie"] skips series/anime).
+// Queries /stream/movie/{imdbId}.json & /stream/series/{imdbId}:{season}:{episode}.json
 {
   "id": "org.example.addon",
   "name": "Stremio Addon",
@@ -383,7 +406,7 @@ const manifest = { id: "custom-js", name: "JS Extension", version: "2.0.0", type
 function getStreams(ctx) {
   if (!ctx.tmdbId) return [];
   const path = ctx.type === "series" ? "/tv/" + ctx.tmdbId + "/" + ctx.season + "/" + ctx.episode : "/movie/" + ctx.tmdbId;
-  return [{ id: "js-1", label: "Auto Mirror", url: "https://cdn.example.com" + path, quality: "1080p", format: "embed" }];
+  return [{ id: "js-1", label: "Auto Mirror", url: "https://cdn.example.com" + path, quality: "1080p", format: "embed", canDownload: false }];
 }''';
 
   String get _activeCode => switch (_tab) {

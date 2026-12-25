@@ -121,7 +121,7 @@ flowchart TD
 dart format --output=none --set-exit-if-changed lib test
 flutter analyze
 
-# 2. Automated Test Suite with Global Leak Tracking (181/181 passing)
+# 2. Automated Test Suite with Global Leak Tracking (183/183 passing)
 flutter test
 
 # 3. Build Cleanly Named Obfuscated + R8-Shrunk Release APK

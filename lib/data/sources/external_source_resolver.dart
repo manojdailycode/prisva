@@ -59,9 +59,16 @@ class StreamResolutionQuery {
   );
 }
 
-/// Resolves user-configured external JSON backends, JS extensions, and M3U playlists
-/// into normalized, priority-ranked [StreamCandidate] objects with bounded concurrency
-/// and per-source circuit-breaker protection.
+/// Layer 4/5 Source Resolution Repository bridging user-added external backends
+/// (`/manifest.json`, `/streams/...`, Stremio addons, `/extension.js`, `/playlist.m3u8`)
+/// with Layer 2 controllers (`SourcesController`) and Layer 1 players/downloaders.
+///
+/// Security & Resilience Contract:
+///  - All external endpoints are validated via [PrisvaSecurityGuard.validateExternalUrl].
+///  - Optional Bearer tokens (`GATEWAY_SECRET`) are read from encrypted [SecureVault]
+///    (`prisva_source_auth_<id>`) and attached only on the exact origin hop.
+///  - Fan-out executes in bounded pools (`maxConcurrentRequests = 4`) with Wave 1 latency
+///    budget (`2.5s`) and a per-source circuit breaker (`3` errors -> `10m` cooldown).
 class ExternalSourceResolver {
   ExternalSourceResolver(this._client, {this.authTokenReader});
 
@@ -691,15 +698,27 @@ class ExternalSourceResolver {
 
     final String stremioType;
     final String idSegment;
+    final hasDeclaredTypes = meta.types.isNotEmpty;
     if (query.item.type == MediaType.anime) {
+      if (hasDeclaredTypes &&
+          !meta.types.contains('anime') &&
+          !meta.types.contains('series')) {
+        return null;
+      }
       stremioType = meta.types.contains('anime') ? 'anime' : 'series';
       idSegment = rawId.startsWith('kitsu:')
           ? '$rawId:${query.episode}'
           : '$rawId:${query.season}:${query.episode}';
     } else if (query.item.type == MediaType.series) {
+      if (hasDeclaredTypes && !meta.types.contains('series')) {
+        return null;
+      }
       stremioType = 'series';
       idSegment = '$rawId:${query.season}:${query.episode}';
     } else {
+      if (hasDeclaredTypes && !meta.types.contains('movie')) {
+        return null;
+      }
       stremioType = 'movie';
       idSegment = rawId;
     }

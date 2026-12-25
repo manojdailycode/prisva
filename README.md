@@ -11,7 +11,7 @@
   <img alt="Flutter" src="https://img.shields.io/badge/Flutter-3.x_%2F_Dart_%5E3.14-2C2C2E?style=for-the-badge&logo=flutter&logoColor=white" />
   <img alt="State" src="https://img.shields.io/badge/State-Riverpod_%2B_GoRouter-7C5515?style=for-the-badge" />
   <img alt="Playback" src="https://img.shields.io/badge/Engine-media__kit_(libmpv)-047857?style=for-the-badge" />
-  <img alt="Tests" src="https://img.shields.io/badge/Tests-181_Passing-C81E45?style=for-the-badge" />
+  <img alt="Tests" src="https://img.shields.io/badge/Tests-183_Passing-C81E45?style=for-the-badge" />
 </p>
 
 <br/>
@@ -112,7 +112,7 @@ prisva_app/
 │       ├── offline/                       # Local Device Cinema (.mkv/.mp4 picker, sidecar subs) & Offline Queue
 │       ├── player/                        # Dark-Locked AdaptivePlayerScreen (media_kit + WebView + Device Bridge) + PS1-PS8
 │       └── sources_settings/              # Sources Hub (swipe-delete, reorder), Auth Sync & Live Diagnostics
-├── test/                                  # 25 Dart test suites (flutter_test_config + 181 tests passing)
+├── test/                                  # 25 Dart test suites (flutter_test_config + 183 tests passing)
 ├── assets/
 │   ├── icon/                              # App launcher foreground, background, iOS & monochrome icons
 │   └── media/                             # README & documentation showcase PNGs
@@ -138,7 +138,7 @@ prisva_app/
 # 1. Install dependencies
 flutter pub get
 
-# 2. Static analysis & full test suite (0 issues, 181/181 tests passing)
+# 2. Static analysis & full test suite (0 issues, 183/183 tests passing)
 dart format --output=none --set-exit-if-changed lib test
 flutter analyze
 flutter test

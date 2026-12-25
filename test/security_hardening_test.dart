@@ -1187,5 +1187,394 @@ https://cdn.example.invalid/seg2.ts
         await tester.pumpAndSettle();
       },
     );
+
+    test('evaluateDeclarativeJsExtension resolves dynamic env-driven embeds and directStreams templates', () {
+      const dynamicJs = '''// Prisva Dynamic External JS Extension
+const manifest = { id: "env-gw", name: "Env Gateway", version: "2.0.0", types: ["movie","series","anime"] };
+function renderTpl(raw, vars, defaultPath) { return raw; }
+function getStreams(ctx) {
+  const embeds = [{"id":"wv-1","name":"Mirror 1","url":"","movieUrl":"https://embed.example.invalid/m/{tmdbId}","seriesUrl":"https://embed.example.invalid/tv/{tmdbId}/{season2}/{episode2}","animeUrl":"","query":"autoplay=1"}];
+  const directStreams = [{"id":"cdn-1","name":"R2 CDN","url":"https://cdn.example.invalid/{tmdbId}/master.m3u8","format":"m3u8","quality":"4K","canDownload":true}];
+  return [];
+}''';
+      const src = SourcePluginConfig(
+        id: 'js-env',
+        name: 'Env JS',
+        url: 'https://gw.example.invalid/extension.js',
+        kind: SourceKind.js,
+      );
+      final out = ExternalSourceResolver.evaluateDeclarativeJsExtension(
+        scriptText: dynamicJs,
+        source: src,
+        query: const StreamResolutionQuery(
+          item: MediaItem(
+            id: 'tmdb-tv-95396',
+            title: 'Severance',
+            type: MediaType.series,
+            year: 2022,
+            rating: 8.9,
+            genres: ['Sci-Fi'],
+            qualityBadge: '4K',
+            accentColors: MediaItem.defaultArtworkColors,
+            tmdbId: 95396,
+          ),
+          season: 2,
+          episode: 4,
+        ),
+        latencyMs: 18,
+      );
+      expect(out.length, 2);
+      expect(
+        out.first.url,
+        'https://embed.example.invalid/tv/95396/02/04?autoplay=1',
+      );
+      expect(out.first.canDownload, isFalse);
+      expect(out.last.url, 'https://cdn.example.invalid/95396/master.m3u8');
+      expect(out.last.canDownload, isTrue);
+      expect(out.last.quality, '4K');
+    });
+
+    test('evaluateDeclarativeJsExtension resolves dynamic env-driven embeds and directStreams templates', () {
+      const dynamicJs = '''// Prisva Dynamic External JS Extension
+const manifest = { id: "env-gw", name: "Env Gateway", version: "2.0.0", types: ["movie","series","anime"] };
+function renderTpl(raw, vars, defaultPath) { return raw; }
+function getStreams(ctx) {
+  const embeds = [{"id":"wv-1","name":"Mirror 1","url":"","movieUrl":"https://embed.example.invalid/m/{tmdbId}","seriesUrl":"https://embed.example.invalid/tv/{tmdbId}/{season2}/{episode2}","animeUrl":"","query":"autoplay=1"}];
+  const directStreams = [{"id":"cdn-1","name":"R2 CDN","url":"https://cdn.example.invalid/{tmdbId}/master.m3u8","format":"m3u8","quality":"4K","canDownload":true}];
+  return [];
+}''';
+      const src = SourcePluginConfig(
+        id: 'js-env',
+        name: 'Env JS',
+        url: 'https://gw.example.invalid/extension.js',
+        kind: SourceKind.js,
+      );
+      final out = ExternalSourceResolver.evaluateDeclarativeJsExtension(
+        scriptText: dynamicJs,
+        source: src,
+        query: const StreamResolutionQuery(
+          item: MediaItem(
+            id: 'tmdb-tv-95396',
+            title: 'Severance',
+            type: MediaType.series,
+            year: 2022,
+            rating: 8.9,
+            genres: ['Sci-Fi'],
+            qualityBadge: '4K',
+            accentColors: MediaItem.defaultArtworkColors,
+            tmdbId: 95396,
+          ),
+          season: 2,
+          episode: 4,
+        ),
+        latencyMs: 18,
+      );
+      expect(out.length, 2);
+      expect(
+        out.first.url,
+        'https://embed.example.invalid/tv/95396/02/04?autoplay=1',
+      );
+      expect(out.first.canDownload, isFalse);
+      expect(out.last.url, 'https://cdn.example.invalid/95396/master.m3u8');
+      expect(out.last.canDownload, isTrue);
+      expect(out.last.quality, '4K');
+    });
+
+    test('SourcesController auto-scopes Movie-only/WebView-only & Torrent-only sources and syncs manifest updates', () async {
+      SharedPreferences.setMockInitialValues(const {});
+      final prefs = await SharedPreferences.getInstance();
+      final requestedPaths = <String>[];
+      var movieOnlyManifest = jsonEncode({
+        'id': 'wv-movie-only',
+        'name': 'Movies WebView Hub',
+        'version': '2.0.0',
+        'schemaVersion': '2.1',
+        'types': ['movie'],
+        'sources': {
+          'streaming': [
+            {
+              'id': 'wv-1',
+              'name': 'WebView Mirror',
+              'format': 'embed',
+              'types': ['movie'],
+            },
+          ],
+          'directDownload': <dynamic>[],
+          'torrent': <dynamic>[],
+        },
+      });
+      var torrentOnlyManifest = jsonEncode({
+        'id': 'torrent-only',
+        'name': 'Torrent Vault',
+        'version': '2.0.0',
+        'schemaVersion': '2.1',
+        'types': ['movie', 'series'],
+        'sources': {
+          'streaming': <dynamic>[],
+          'directDownload': <dynamic>[],
+          'torrent': [
+            {
+              'id': 'idx-1',
+              'name': 'EnvIndex',
+              'providersByType': {
+                'movie': [
+                  {'id': 'yts', 'name': 'YTS', 'defaultEnabled': true},
+                ],
+              },
+            },
+          ],
+        },
+      });
+
+      final dio = Dio();
+      dio.httpClientAdapter = _StreamMockAdapter((options) {
+        requestedPaths.add('${options.uri.host}${options.uri.path}');
+        if (options.uri.host == 'wv.example.invalid') {
+          if (options.uri.path.endsWith('/manifest.json')) {
+            return ResponseBody.fromString(movieOnlyManifest, 200);
+          }
+          return ResponseBody.fromString(
+            jsonEncode({
+              'streams': [
+                {
+                  'id': 'wv-1',
+                  'label': 'WebView Mirror',
+                  'url': 'https://embed.example.invalid/m/550',
+                  'format': 'embed',
+                  'canDownload': false,
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        return ResponseBody.fromString(torrentOnlyManifest, 200);
+      });
+
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          useDemoCatalogSeedProvider.overrideWithValue(false),
+          resilientDioClientProvider.overrideWithValue(
+            ResilientDioClient(dio: dio),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final srcCtrl = container.read(sourcesControllerProvider.notifier);
+      expect(
+        await srcCtrl.addValidatedSource(
+          name: '',
+          rawUrl: 'https://wv.example.invalid/manifest.json',
+          kind: SourceKind.json,
+        ),
+        isNull,
+      );
+      expect(
+        await srcCtrl.addValidatedSource(
+          name: '',
+          rawUrl: 'https://tor.example.invalid/manifest.json',
+          kind: SourceKind.json,
+        ),
+        isNull,
+      );
+
+      final saved = container.read(sourcesControllerProvider);
+      final torSrc = saved.firstWhere((s) => s.url.contains('tor.example'));
+      final wvSrc = saved.firstWhere((s) => s.url.contains('wv.example'));
+
+      expect(wvSrc.types, ['movie']);
+      expect(wvSrc.enabledTypes, ['movie']);
+      expect(wvSrc.enableStreaming, isTrue);
+      expect(wvSrc.enableDirectDownload, isFalse);
+      expect(wvSrc.enableTorrents, isFalse);
+
+      expect(torSrc.enableStreaming, isFalse);
+      expect(torSrc.enableDirectDownload, isFalse);
+      expect(torSrc.enableTorrents, isTrue);
+
+      requestedPaths.clear();
+      final resolver = container.read(externalSourceResolverProvider);
+      const seriesItem = MediaItem(
+        id: 'tmdb-tv-95396',
+        title: 'Severance',
+        type: MediaType.series,
+        year: 2022,
+        rating: 8.9,
+        genres: ['Sci-Fi'],
+        qualityBadge: '4K',
+        accentColors: MediaItem.defaultArtworkColors,
+        tmdbId: 95396,
+      );
+      final dlForWv = await resolver.resolveStreams(
+        sources: [wvSrc],
+        query: const StreamResolutionQuery(
+          item: seriesItem,
+          purposeFilter: StreamPurposeFilter.downloadsAndTorrents,
+        ),
+      );
+      expect(dlForWv, isEmpty);
+      expect(requestedPaths, isEmpty);
+
+      // Backend adds directDownload + anime support on Torrent Vault -> Test & Sync picks it up
+      torrentOnlyManifest = jsonEncode({
+        'id': 'torrent-only',
+        'name': 'Torrent Vault',
+        'version': '2.0.0',
+        'schemaVersion': '2.1',
+        'types': ['movie', 'anime'],
+        'sources': {
+          'streaming': <dynamic>[],
+          'directDownload': [
+            {
+              'id': 'r2-dl',
+              'name': 'R2 Direct',
+              'format': 'mp4',
+              'types': ['movie', 'anime'],
+            },
+          ],
+          'torrent': [
+            {'id': 'idx-1', 'name': 'EnvIndex'},
+          ],
+        },
+      });
+      await srcCtrl.retrySource(torSrc.id);
+      final syncedTor = container
+          .read(sourcesControllerProvider)
+          .firstWhere((s) => s.id == torSrc.id);
+      expect(syncedTor.types, ['movie', 'anime']);
+      expect(syncedTor.enabledTypes, ['movie', 'anime']);
+      expect(syncedTor.enableDirectDownload, isTrue);
+      expect(syncedTor.enableTorrents, isTrue);
+      expect(syncedTor.enableStreaming, isFalse);
+    });
+
+    test('Stremio addon skips Series HTTP stream requests when manifest declares only movie type', () async {
+      SharedPreferences.setMockInitialValues(const {});
+      final prefs = await SharedPreferences.getInstance();
+      final requestedPaths = <String>[];
+      final dio = Dio();
+      dio.httpClientAdapter = _StreamMockAdapter((options) {
+        requestedPaths.add(options.uri.path);
+        if (options.uri.path.endsWith('/manifest.json')) {
+          return ResponseBody.fromString(
+            jsonEncode({
+              'id': 'org.movieonly.stremio',
+              'name': 'Movie-Only Stremio',
+              'resources': ['stream'],
+              'types': ['movie'],
+              'idPrefixes': ['tt'],
+            }),
+            200,
+          );
+        }
+        if (options.uri.path.startsWith('/stream/')) {
+          return ResponseBody.fromString(
+            jsonEncode({
+              'streams': [
+                {
+                  'name': 'Direct 1080p',
+                  'url': 'https://cdn.example.invalid/movie.mp4',
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        return ResponseBody.fromString('{"error":"Not Found"}', 404);
+      });
+
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          useDemoCatalogSeedProvider.overrideWithValue(false),
+          resilientDioClientProvider.overrideWithValue(
+            ResilientDioClient(dio: dio),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final resolver = container.read(externalSourceResolverProvider);
+      const stremioSrc = SourcePluginConfig(
+        id: 'stremio-movie-only',
+        name: 'Movie-Only Stremio',
+        url: 'https://stremio.example.invalid/manifest.json',
+        kind: SourceKind.json,
+        types: ['movie', 'series'],
+        enabledTypes: ['movie', 'series'],
+      );
+
+      final seriesStreams = await resolver.resolveStreams(
+        sources: const [stremioSrc],
+        query: const StreamResolutionQuery(
+          item: MediaItem(
+            id: 'tmdb-tv-95396',
+            title: 'Severance',
+            type: MediaType.series,
+            year: 2022,
+            rating: 8.9,
+            genres: ['Sci-Fi'],
+            qualityBadge: '4K',
+            accentColors: MediaItem.defaultArtworkColors,
+            tmdbId: 95396,
+            imdbId: 'tt11280740',
+          ),
+          season: 1,
+          episode: 1,
+        ),
+      );
+      expect(seriesStreams, isEmpty);
+      expect(requestedPaths, contains('/manifest.json'));
+      expect(
+        requestedPaths.any((p) => p.startsWith('/stream/series/')),
+        isFalse,
+      );
+
+      // Once manifest is cached, subsequent Series queries make zero network calls
+      requestedPaths.clear();
+      final cachedSeriesSkip = await resolver.resolveStreams(
+        sources: const [stremioSrc],
+        query: const StreamResolutionQuery(
+          item: MediaItem(
+            id: 'tmdb-tv-95396',
+            title: 'Severance',
+            type: MediaType.series,
+            year: 2022,
+            rating: 8.9,
+            genres: ['Sci-Fi'],
+            qualityBadge: '4K',
+            accentColors: MediaItem.defaultArtworkColors,
+            tmdbId: 95396,
+            imdbId: 'tt11280740',
+          ),
+          season: 1,
+          episode: 1,
+        ),
+      );
+      expect(cachedSeriesSkip, isEmpty);
+      expect(requestedPaths, isEmpty);
+
+      final movieStreams = await resolver.resolveStreams(
+        sources: const [stremioSrc],
+        query: const StreamResolutionQuery(
+          item: MediaItem(
+            id: 'tmdb-550',
+            title: 'Fight Club',
+            type: MediaType.movie,
+            year: 1999,
+            rating: 8.8,
+            genres: ['Drama'],
+            qualityBadge: '4K',
+            accentColors: MediaItem.defaultArtworkColors,
+            tmdbId: 550,
+            imdbId: 'tt0137523',
+          ),
+        ),
+      );
+      expect(movieStreams.length, 1);
+      expect(requestedPaths, contains('/stream/movie/tt0137523.json'));
+    });
   });
 }

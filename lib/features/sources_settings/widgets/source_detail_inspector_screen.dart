@@ -204,6 +204,18 @@ class _SourceDetailInspectorScreenState
                       color: tokens.textSecondary,
                     ),
                   ),
+                  if (src.types.isNotEmpty ||
+                      src.discoveredCatalog != null) ...[
+                    SizedBox(height: tokens.gutterXs),
+                    Text(
+                      _formatCapabilitySummary(src),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: tokens.badgeMicro.copyWith(
+                        color: tokens.accentPrimary,
+                      ),
+                    ),
+                  ],
                   SizedBox(height: tokens.gutterMd),
                   Row(
                     children: [
@@ -282,12 +294,32 @@ class _SourceDetailInspectorScreenState
                               tokens,
                               label: cat.$2,
                               icon: cat.$3,
+                              supported:
+                                  src.types.isEmpty ||
+                                  src.types.any(
+                                    (t) => t.toLowerCase() == cat.$1,
+                                  ),
                               selected: src.supportsTypeEnabled(cat.$1),
-                              onTap: () => controller.toggleSourceCategory(
-                                src.id,
-                                cat.$1,
-                                !src.supportsTypeEnabled(cat.$1),
-                              ),
+                              onTap: () {
+                                final isSupported =
+                                    src.types.isEmpty ||
+                                    src.types.any(
+                                      (t) => t.toLowerCase() == cat.$1,
+                                    );
+                                if (!isSupported) {
+                                  PrisvaToast.show(
+                                    context,
+                                    '${cat.$2} is not declared in this manifest. Add it in backend .env and tap Test & Sync.',
+                                    icon: Icons.info_outline_rounded,
+                                  );
+                                  return;
+                                }
+                                controller.toggleSourceCategory(
+                                  src.id,
+                                  cat.$1,
+                                  !src.supportsTypeEnabled(cat.$1),
+                                );
+                              },
                             ),
                           ),
                         ),
@@ -698,6 +730,20 @@ class _SourceDetailInspectorScreenState
     );
   }
 
+  String _formatCapabilitySummary(SourcePluginConfig src) {
+    final typesLabel = src.types.isEmpty
+        ? 'All types'
+        : src.types.map((t) => t[0].toUpperCase() + t.substring(1)).join(', ');
+    final catalog = src.discoveredCatalog;
+    if (catalog == null || catalog.isEmpty) {
+      return 'Catalog: $typesLabel';
+    }
+    return 'Catalog: $typesLabel · '
+        '${catalog.streaming.length} Stream · '
+        '${catalog.directDownload.length} DL · '
+        '${catalog.torrent.length} Torrent';
+  }
+
   Widget _sectionHeader(PrisvaTokens tokens, String title) {
     return Text(
       title,
@@ -712,9 +758,14 @@ class _SourceDetailInspectorScreenState
     PrisvaTokens tokens, {
     required String label,
     required IconData icon,
+    bool supported = true,
     required bool selected,
     required VoidCallback onTap,
   }) {
+    final isActive = supported && selected;
+    final foreground = !supported
+        ? tokens.textMuted.withValues(alpha: 0.5)
+        : (isActive ? tokens.accentPrimary : tokens.textSecondary);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
@@ -725,22 +776,24 @@ class _SourceDetailInspectorScreenState
         duration: const Duration(milliseconds: 160),
         padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
         decoration: BoxDecoration(
-          color: selected
+          color: isActive
               ? tokens.accentPrimary.withValues(alpha: 0.16)
-              : tokens.surfaceElevated,
+              : tokens.surfaceElevated.withValues(
+                  alpha: supported ? 1.0 : 0.45,
+                ),
           borderRadius: BorderRadius.circular(tokens.radiusCard),
           border: Border.all(
-            color: selected ? tokens.accentPrimary : tokens.borderHairline,
+            color: isActive
+                ? tokens.accentPrimary
+                : tokens.borderHairline.withValues(
+                    alpha: supported ? 1.0 : 0.4,
+                  ),
           ),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(
-              icon,
-              size: 15,
-              color: selected ? tokens.accentPrimary : tokens.textSecondary,
-            ),
+            Icon(icon, size: 15, color: foreground),
             const SizedBox(width: 4),
             Flexible(
               child: Text(

@@ -1,7 +1,13 @@
 part of 'external_source_resolver.dart';
 
-/// Pure response parsers for Prisva JSON v2, Stremio addons, M3U playlists,
-/// and declarative JS extension descriptors.
+/// Layer 4 (Data / Mapper) pure response parsers & sanitizers for:
+///  - Prisva JSON v2 / v2.1 (`/manifest.json` + `/streams/{type}/{id}.json`)
+///  - Stremio Addon protocol (`/stremio/manifest.json` + `/stream/{type}/{id}.json`)
+///  - Dynamic operator-managed JS extensions (`/extension.js` emitting `embeds` + `directStreams`)
+///  - `#EXTM3U` / `#EXTINF` playlists (`/playlist.m3u8`)
+///
+/// Security: every parsed playback/subtitle/magnet URL passes through [PrisvaSecurityGuard]
+/// before entering Layer 3 (`StreamCandidate`), stripping cookies and blocking SSRF targets.
 List<StreamCandidate> _parseJsonStreamsPayload({
   required dynamic data,
   required SourcePluginConfig source,
@@ -342,6 +348,171 @@ List<StreamCandidate> _evaluateDeclarativeJsScript({
 }) {
   if (!scriptText.contains('getStreams')) return const [];
 
+  String renderTemplate(
+    String raw, {
+    String defaultPath = '',
+    required Map<String, String> vars,
+  }) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    final hasPlaceholders = RegExp(r'\{[a-zA-Z0-9_]+\}').hasMatch(trimmed);
+    if (!hasPlaceholders) {
+      final cleanBase = trimmed.replaceAll(RegExp(r'/+$'), '');
+      return defaultPath.isNotEmpty ? '$cleanBase$defaultPath' : cleanBase;
+    }
+    return trimmed.replaceAllMapped(RegExp(r'\{([a-zA-Z0-9_]+)\}'), (m) {
+      final val = vars[m.group(1)!] ?? '';
+      return Uri.encodeComponent(val);
+    });
+  }
+
+  final typeSeg = switch (query.item.type) {
+    MediaType.anime => 'anime',
+    MediaType.series => 'series',
+    _ => 'movie',
+  };
+  final s = query.season;
+  final e = query.episode;
+  final vars = <String, String>{
+    'tmdbId': query.item.tmdbId?.toString() ?? '',
+    'imdbId': query.item.imdbId ?? '',
+    'anilistId': query.item.anilistId?.toString() ?? '',
+    'season': '$s',
+    'season2': '$s'.padLeft(2, '0'),
+    'episode': '$e',
+    'episode2': '$e'.padLeft(2, '0'),
+    'dub': query.isDub ? '1' : '0',
+    'title': query.item.title,
+  };
+  String defaultPath = '';
+  if (typeSeg == 'anime' && query.item.anilistId != null) {
+    defaultPath = '/anilist/${query.item.anilistId}/$e';
+  } else if (typeSeg == 'series' && query.item.tmdbId != null) {
+    defaultPath = '/tv/${query.item.tmdbId}/$s/$e';
+  } else if (query.item.tmdbId != null) {
+    defaultPath = '/movie/${query.item.tmdbId}';
+  }
+
+  // 1. Dynamic env-driven `embeds` & `directStreams` arrays emitted by Prisva v2 `/extension.js`.
+  final embedsMatch = RegExp(r'''const\s+embeds\s*=\s*(\[[\s\S]*?\]);''')
+      .firstMatch(scriptText);
+  final directMatch = RegExp(r'''const\s+directStreams\s*=\s*(\[[\s\S]*?\]);''')
+      .firstMatch(scriptText);
+  if (embedsMatch != null || directMatch != null) {
+    final dynamicOut = <StreamCandidate>[];
+    if (embedsMatch != null) {
+      try {
+        final decoded = jsonDecode(embedsMatch.group(1)!);
+        if (decoded is List) {
+          for (var i = 0; i < decoded.length; i++) {
+            final item = decoded[i];
+            if (item is! Map) continue;
+            final tpl =
+                (switch (typeSeg) {
+                          'anime' => item['animeUrl'],
+                          'movie' => item['movieUrl'],
+                          _ => item['seriesUrl'],
+                        } ??
+                        item['url'] ??
+                        '')
+                    .toString()
+                    .trim();
+            if (tpl.isEmpty) continue;
+            final isTemplated = RegExp(r'\{[a-zA-Z0-9_]+\}').hasMatch(tpl);
+            if (!isTemplated && defaultPath.isEmpty) continue;
+            var full = renderTemplate(
+              tpl,
+              defaultPath: isTemplated ? '' : defaultPath,
+              vars: vars,
+            );
+            final extra = (item['query'] ?? '').toString().trim();
+            if (extra.isNotEmpty) {
+              full = full.contains('?') ? '$full&$extra' : '$full?$extra';
+            }
+            final safeUri = PrisvaSecurityGuard.validateMediaUri(
+              full,
+              allowLocalNetwork: source.allowLocalNetwork,
+            );
+            if (safeUri == null) continue;
+            final subName = PrisvaSecurityGuard.sanitizeText(
+              (item['name'] ?? 'Embed ${i + 1}').toString(),
+              maxLength: 48,
+            );
+            dynamicOut.add(
+              StreamCandidate(
+                id: '${source.id}-${item['id'] ?? 'js-$i'}',
+                sourceName: source.name,
+                label: '${source.name} · $subName',
+                providerName: subName,
+                url: safeUri.toString(),
+                quality: 'Auto',
+                format: 'embed',
+                latencyMs: latencyMs,
+                canDownload: false,
+                allowLocalNetwork: source.allowLocalNetwork,
+              ),
+            );
+          }
+        }
+      } catch (_) {}
+    }
+    if (directMatch != null) {
+      try {
+        final decoded = jsonDecode(directMatch.group(1)!);
+        if (decoded is List) {
+          for (var i = 0; i < decoded.length; i++) {
+            final item = decoded[i];
+            if (item is! Map) continue;
+            final tpl =
+                (switch (typeSeg) {
+                          'anime' => item['animeUrl'],
+                          'movie' => item['movieUrl'],
+                          _ => item['seriesUrl'],
+                        } ??
+                        item['url'] ??
+                        '')
+                    .toString()
+                    .trim();
+            if (tpl.isEmpty) continue;
+            final full = renderTemplate(tpl, vars: vars);
+            final safeUri = PrisvaSecurityGuard.validateMediaUri(
+              full,
+              allowLocalNetwork: source.allowLocalNetwork,
+            );
+            if (safeUri == null) continue;
+            final fmt = PrisvaSecurityGuard.sanitizeText(
+              (item['format'] ?? _inferFormatFromMediaUri(safeUri)).toString(),
+              maxLength: 16,
+            ).toLowerCase();
+            final subName = PrisvaSecurityGuard.sanitizeText(
+              (item['name'] ?? 'Direct ${i + 1}').toString(),
+              maxLength: 48,
+            );
+            dynamicOut.add(
+              StreamCandidate(
+                id: '${source.id}-${item['id'] ?? 'js-direct-$i'}',
+                sourceName: source.name,
+                label: '${source.name} · $subName',
+                providerName: subName,
+                url: safeUri.toString(),
+                quality: PrisvaSecurityGuard.sanitizeText(
+                  (item['quality'] ?? '1080p').toString(),
+                  maxLength: 24,
+                ),
+                format: fmt,
+                canDownload:
+                    fmt != 'embed' && (item['canDownload'] as bool? ?? true),
+                latencyMs: latencyMs,
+                allowLocalNetwork: source.allowLocalNetwork,
+              ),
+            );
+          }
+        }
+      } catch (_) {}
+    }
+    if (dynamicOut.isNotEmpty) return dynamicOut;
+  }
+
   final baseMatch = RegExp(
     r'''(?:const|let|var)\s+baseUrl\s*=\s*["']([^"']*)["']''',
   ).firstMatch(scriptText);
@@ -355,42 +526,32 @@ List<StreamCandidate> _evaluateDeclarativeJsScript({
   );
   final extraQuery = (extraMatch?.group(1) ?? '').trim();
 
-  if (baseUrl.isNotEmpty) {
-    String path = '';
-    if (query.item.type == MediaType.anime && query.item.anilistId != null) {
-      path = '/anilist/${query.item.anilistId}/${query.episode}';
-    } else if (query.item.type == MediaType.series &&
-        query.item.tmdbId != null) {
-      path = '/tv/${query.item.tmdbId}/${query.season}/${query.episode}';
-    } else if (query.item.tmdbId != null) {
-      path = '/movie/${query.item.tmdbId}';
+  if (baseUrl.isNotEmpty && defaultPath.isNotEmpty) {
+    var full = '$baseUrl$defaultPath';
+    if (extraQuery.isNotEmpty) {
+      full = '$full?$extraQuery';
     }
-    if (path.isNotEmpty) {
-      var full = '$baseUrl$path';
-      if (extraQuery.isNotEmpty) {
-        full = '$full?$extraQuery';
-      }
-      if (query.item.type == MediaType.anime && query.isDub) {
-        full = full.contains('?') ? '$full&dub=1' : '$full?dub=1';
-      }
-      final safeUri = PrisvaSecurityGuard.validateMediaUri(
-        full,
-        allowLocalNetwork: source.allowLocalNetwork,
-      );
-      if (safeUri != null) {
-        return [
-          StreamCandidate(
-            id: '${source.id}-js-embed',
-            sourceName: source.name,
-            label: '${source.name} · JS Extension',
-            url: safeUri.toString(),
-            quality: 'Auto',
-            format: 'embed',
-            latencyMs: latencyMs,
-            allowLocalNetwork: source.allowLocalNetwork,
-          ),
-        ];
-      }
+    if (query.item.type == MediaType.anime && query.isDub) {
+      full = full.contains('?') ? '$full&dub=1' : '$full?dub=1';
+    }
+    final safeUri = PrisvaSecurityGuard.validateMediaUri(
+      full,
+      allowLocalNetwork: source.allowLocalNetwork,
+    );
+    if (safeUri != null) {
+      return [
+        StreamCandidate(
+          id: '${source.id}-js-embed',
+          sourceName: source.name,
+          label: '${source.name} · JS Extension',
+          url: safeUri.toString(),
+          quality: 'Auto',
+          format: 'embed',
+          canDownload: false,
+          latencyMs: latencyMs,
+          allowLocalNetwork: source.allowLocalNetwork,
+        ),
+      ];
     }
   }
 
