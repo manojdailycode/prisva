@@ -1,6 +1,6 @@
 # Prisva (`prisva_app`) — AI Agent Architecture, Diagnostics & Testing Map
 
-> **Purpose:** Gives AI coding & QA agents an exact "X-Ray Map" of routes, state controllers, semantic test IDs, structured logger tags, and non-negotiable invariants.
+> **Purpose:** Gives AI coding & QA agents an exact "X-Ray Map" of routes (`102` `lib/` files, `25` `test/` suites), state controllers, semantic test IDs, structured logger tags, and non-negotiable invariants.
 
 ---
 
@@ -24,10 +24,12 @@
 
 ## 2. Core State Providers (Riverpod)
 - `themeControllerProvider` (`lib/core/theme/theme_controller.dart`) — ThemeMode, 8 `PrisvaMood`s, 5 `PrisvaDesignStyle`s, custom ARGB color slots, OLED black, 5 `PrisvaBottomNavStyle`s, tab order/visibility, hero/card sizes, blur/3D toggles.
+- `prisva_motion.dart` (`lib/core/theme/prisva_motion.dart`) — Centralized durations/curves with `MediaQuery.disableAnimationsOf` guard (`resolveDuration`).
+- `metadataCredentialsProvider` (`lib/data/metadata/metadata_credentials_controller.dart`) — Encrypted TMDB Keystore vault (`KeystoreSecureVault`), proxy normalization, and controller-owned `runDiagnostics` (`MetadataDiagnosticResult`).
 - `liveCatalogProvider` / `mediaDetailProvider` (`lib/data/metadata/live_catalog_repository.dart`) — Live TMDB + AniList/Jikan catalog & detail bundles (`useDemoCatalogSeedProvider` defaults `false` in prod).
 - `trailerResolverProvider` (`lib/data/metadata/trailer_resolver_service.dart`) — Lazy `/videos` + AniList/Jikan PV + `youtube_explode_dart` stream extractor.
 - `videoPlayerEngineFactoryProvider` (`lib/features/player/video_player_engine.dart`) — Injects `MediaKitVideoPlayerEngine` in prod and `FakeVideoPlayerEngine` in headless tests.
-- `libraryControllerProvider`, `offlineControllerProvider`, `sourcesControllerProvider`, `notificationsControllerProvider`, `contentPreferencesProvider`.
+- `libraryControllerProvider` (`prisva_deleted_tombstones_v1`, `clearAllLocalUserData()`), `offlineControllerProvider` (`SecureVault` per-task header vault), `sourcesControllerProvider` (pooled pings), `accountSessionProvider` (coalesced `syncNow()` & full local wipe on `signOut()`/`deleteCloudAccount()`), `universalSearchControllerProvider` (`prisva_recent_searches_v1`, incognito-aware), `notificationsControllerProvider`, `contentPreferencesProvider`.
 
 ---
 
@@ -35,7 +37,7 @@
 - Format: `[HH:mm:ss.mmm] [Prisva][INFO|ERROR][<Tag>] <redacted message>`
 - Common tags: `Main`, `Bootstrap`, `TMDB`, `AniList`, `Kitsu`, `Jikan`, `Trailer`, `Player`, `Sources`, `Library`, `Offline`, `Notify`, `Auth`, `Theme`, `Personalize`, `Permissions`, `Vault`, `Net`.
 - View/refresh/copy/clear last logs in-app: **Profile -> Metadata & API Keys -> Runtime Logs (Refresh / Copy / Clear)**.
-- All secrets (`api_key`, `token`, `Bearer`, `Cookie`) are redacted via `PrisvaSecurityGuard.redactSecrets`.
+- All secrets (`api_key`, `token`, `Bearer`, `Cookie`, `X-Emby-Token`, `X-Plex-Token`) are redacted via `PrisvaSecurityGuard.redactSecrets`.
 
 ---
 
@@ -51,4 +53,5 @@
 1. Never import `package:media_kit` directly inside UI widgets — always go through `VideoPlayerEngine`.
 2. Never place `BackdropFilter` inside scrolling `ListView` / `GridView` items — keep glass strictly on `GlassSurface` floating chrome (`blurSigma <= 24.0`).
 3. Every release date and episode air date must be checked against `DateTime.now()` (`MediaItem.isUpcoming()` hides `Play` and `Download`).
-4. Run `dart format --output=none --set-exit-if-changed lib test`, `flutter analyze`, and `flutter test` (with `leak_tracker`) after every change.
+4. Keep network diagnostic/fetch logic in controllers/repositories (never direct HTTP calls inside UI widgets), and guard async navigations/backups against double-taps (`_isLaunchingPlayer`, `_backupBusy`).
+5. Run `dart format --output=none --set-exit-if-changed lib test`, `flutter analyze`, and `flutter test` (`177` tests with `leak_tracker`) after every change.

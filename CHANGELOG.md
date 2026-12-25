@@ -6,25 +6,39 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
-## [1.1.0] - 2026-12-24
+## [1.1.0] - 2026-12-25
 
 ### Added
+- **Crystal Liquid Glass Chrome & Full-Width Drag-Switch Dock (`PrisvaGlassActionCluster` & `LiquidDock`):**
+  - Grouped Home and Discover header Notification & Profile controls inside a crystal-clear translucent `PrisvaGlassActionCluster` pill (`GlassStyle.crystal` with zero opaque white/black fill, high-contrast dark glyphs in Light Mode, and soft rim in Dark OLED).
+  - Expanded `LiquidDock` cleanly across full horizontal bar width (eliminating shrink artifacts) with smooth horizontal drag-to-switch gestures and haptic ticks across tabs.
+- **Shape-Matched Loading & Detail Skeletons (`PrisvaSkeletonBlock` & `PrisvaBrandedLoader`):**
+  - Replaced static logo/text placeholders with aspect-matched shimmer skeletons across Home rails, Browse grids, Search, Detail casts/episodes, and Person filmographies while honoring `MediaQuery.disableAnimationsOf`.
+- **Persistent Recent Searches & Offline Header Encryption:**
+  - Persisted recent searches in `UniversalSearchController` (`prisva_recent_searches_v1`) while skipping persistence when `incognitoMode` is enabled.
+  - Persisted `DownloadTask.filename` and moved sensitive download request headers into `SecureVault` (`prisva_dl_headers_<taskId>`, deleted cleanly on completion/cancel), plus throttled progress saves (`>= 0.05`).
+- **Sync Tombstones, Coalescing & Controller Diagnostics:**
+  - Added deletion tombstones (`prisva_deleted_tombstones_v1`), `mergeByTimestamp` deletion propagation (`toDeleteIds`), chunked Firestore batches (`450` ops/batch), `_inFlightSync` coalescing in `AccountSessionController.syncNow()`, and full local user-data cleanup on `signOut()` and `deleteCloudAccount()`.
+  - Moved live API diagnostic probes (`Test All APIs`) out of UI widgets into `MetadataCredentialsController.runDiagnostics()` (`MetadataDiagnosticResult`).
 - **Native Trailer Resolution & `media_kit` Playback (`TrailerResolverService` & `InAppTrailerSheet`):**
   - Lazily resolves YouTube trailer IDs for Home/Browse TMDB cards (`/movie/{id}/videos`, `/tv/{id}/videos` with `en-US` fallback) and AniList/Jikan anime PVs, plus YouTube search fallback.
-  - Extracts direct video streams via `youtube_explode_dart` for native `media_kit` playback with real seek slider, mute/unmute, single-stream fullscreen handoff, `DohResolver` protection for YouTube/`googlevideo.com` hosts, and `youtube-nocookie.com` / YouTube search fallback (replacing the static-image fallback player).
+  - Extracts direct video streams via `youtube_explode_dart` for native `media_kit` playback in a minimal cinema popup with Fit/Fill video zoom, seek slider, mute/unmute, single-stream fullscreen handoff, `DohResolver` protection for YouTube/`googlevideo.com` hosts, and `youtube-nocookie.com` / YouTube search fallback.
 - **Universal Color Engine & 5 Design Style Presets (`PrisvaTokens` v2, `ThemeController` v2, `AppearanceScreen`):**
   - Added 4 curated moods (`Cyber Cyan`, `Royal Amethyst`, `Sunset Coral`, `Electric Cobalt`) alongside the original 4 moods, plus a full **Universal Custom Color Studio** (`flex_color_picker` color wheel/hex/RGB for Primary, Secondary, Canvas, and Card Surface) with `flex_seed_scheme` / WCAG `>= 4.5:1` contrast auto-balancing, OLED Pure Black (`#000000`), and JSON theme save/export/import.
   - Added 5 selectable Design Presets (`Liquid Glass`, `OLED Cinema`, `Editorial Minimal`, `Material 3`, `Neon Depth`), blur (`0–24px`) & opacity sliders, and 4 One-Tap Studio Presets.
-- **Relocated Hero Category Bar, Prev/Next + Play Trailer Controls & Multi-Ratio Cards:**
-  - Moved `All | Movies | Series | Anime` out of the hero artwork into a clean **Top Segmented Bar** (or **Below Hero** / **Hidden** via Settings), added **Previous (`‹`) / Next (`›`)** controls, explicit **`▶ Trailer` pill CTA**, `56%–62%` responsive hero heights, tablet split-editorial hero, 3D framed carousel peek, and dynamic poster ambient color bleed (`ColorScheme.fromImageProvider`).
+- **Relocated Hero Category Bar, Play Trailer CTA & Multi-Ratio Cards:**
+  - Moved `All | Movies | Series | Anime` out of the hero artwork into a clean **Top Segmented Bar** (or **Below Hero** / **Hidden** via Settings), added explicit **`▶ Trailer` pill CTA**, `56%–62%` responsive hero heights, tablet split-editorial hero, 3D framed carousel peek, and dynamic poster ambient color bleed (`ColorScheme.fromImageProvider`).
   - Added `3:4` **`Top10RankedCard`**, `16:9` **`SpotlightWideCard`** (with 3D touch tilt & Trailer chip), user-selectable Card Size (`Compact`, `Balanced`, `Large`) & Corner Roundness, and collision-safe **`Hero`** poster-to-detail transitions.
 - **Multi-Style Bottom Navigation (`LiquidDock`):**
   - Added 5 selectable Bottom Nav styles (`Liquid Pill`, `Docked Bar`, `Floating Dots`, `Material 3`, `Minimal Pill`), customizable Search placement (`Floating`, `In Bar`, `Top Bar`), tab label modes, hidden tab toggles, and scroll behaviors (`Minimize`, `Auto-Hide`, `Pinned`).
 
-### Fixed
-- **Card Unrated `★ 0.0` Leak (`PosterCard`):** Guarded `item.rating > 0` so unrated or newly premiered titles omit `★ 0.0`.
-- **Glass Surface Performance (`GlassSurface` & `GlassContainer`):** Unified both widgets behind a single `RepaintBoundary`-isolated surface with clamped `blurSigma <= 24.0`.
-- **Search In-Flight Cancellation (`liveRemoteSearchProvider`):** Wired Dio `CancelToken` cancellation on `ref.onDispose` across TMDB and AniList/Jikan search calls.
+### Fixed & Hardened
+- **Duplicate Search Action & Unrated `★ 0.0` Card Leaks:** Hid the top-right Discover header search icon when `navSearchPlacement == detachedCircle`, and suppressed `★ 0.0` ratings in `PosterCard`.
+- **Glass Surface Performance (`GlassSurface` & `GlassContainer`):** Unified both widgets behind a single `RepaintBoundary`-isolated surface with clamped `blurSigma <= 24.0` and `Material` wrappers for `ListTile` / `SwitchListTile` ink splashes.
+- **Sync, Security & Concurrency Guards:**
+  - Added `_isLaunchingPlayer` and `_backupBusy` double-tap guards on player launch and backup export/import.
+  - Redacted `X-Emby-Token` / `X-Plex-Token` headers (`PrisvaSecurityGuard`) and stripped them on cross-origin redirects; hardened `postJson` SSRF/DNS validation, cookie stripping, `429` retry backoff, and 2MB early cap.
+  - Enabled `DohResolver` `enforceSocketIpGuard: true` & `Uri.https(...)`, tightened `EmbedWebViewPlayer` off-origin subframe & `postMessage` origin checks, added keystore read recovery in `KeystoreSecureVault`, bounded `openContentFds` (`16`) + URI checks in `MainActivity.kt`, rethrew `DioExceptionType.cancel` cleanly on search cancellation, debounced AniList sync (`600ms`), pooled `pingAllSources()` (`4`), and re-enabled Android `checkReleaseBuilds = true` (`177/177` Flutter tests passing).
 
 ---
 

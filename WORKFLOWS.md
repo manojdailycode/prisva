@@ -19,8 +19,8 @@ flowchart LR
     Welcome --> Shell
     Shell --> Search["Detached Liquid Glass Search Circle (/search)"]
     Shell --> Browse["Category Browse Grid (/browse/:category)"]
-    Shell --> Profile["Profile Sheet (Account, Content, Sources, Appearance, Privacy)"]
-    Shell --> Minimized["Scroll-aware dock (minimizes down, restores up)"]
+    Shell --> Profile["Profile Header (`PrisvaGlassActionCluster` -> Account, Appearance, Sources, Privacy)"]
+    Shell --> DragSwitch["Full-width `LiquidDock`: horizontal drag-to-switch + scroll minimize/restore"]
 ```
 
 ---
@@ -57,10 +57,10 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-    State["ThemeController (System | Light | Dark + 4 Luxury Moods)"] --> Tokens["PrisvaTokens.resolve()"]
+    State["ThemeController (System | Light | Dark + 8 Luxury Moods + 5 Design Presets)"] --> Tokens["PrisvaTokens.resolve()"]
     Tokens --> AppShell["App Shell (Home, Library, Browse, Detail, Search, Offline, Sources)"]
-    AppShell -->|Light Frost| LightRules["#F4F4F6 canvas, #1C1C1E ink over edge gradients, high-contrast frosted pills"]
-    AppShell -->|Dark OLED| DarkRules["#0B0B0C canvas, #F2F2F7 ink, obsidian glass rims"]
+    AppShell -->|Light Frost| LightRules["#F4F4F6 canvas, #1C1C1E ink, crystal clear header cluster, high-contrast frosted pills"]
+    AppShell -->|Dark OLED| DarkRules["#0B0B0C / #000000 canvas, #F2F2F7 ink, obsidian glass rims"]
     AppShell --> PlayerLaunch["Launch AdaptivePlayerScreen"]
     PlayerLaunch --> ForceDark["Theme Override: Brightness.dark Forced Always"]
     ForceDark --> PlayerHUD["Dark Obsidian Liquid Glass HUD + PS1-PS8 Side Drawers"]
@@ -73,14 +73,14 @@ flowchart LR
 
 ---
 
-## 9. Native Trailer Resolution & `media_kit` Playback Pipeline
+## 4. Native Trailer Resolution & `media_kit` Playback Pipeline
 
-* **`TrailerResolverService` (`lib/data/metadata/trailer_resolver_service.dart`):** Lazily resolves `youtubeId` via TMDB `/videos` (with `en-US` retry) or AniList/Jikan PV endpoints when Home/Browse cards lack `trailerKey`, then extracts direct playable streams via `youtube_explode_dart` for native `VideoPlayerEngine` (`media_kit`) playback with seekbar, mute/unmute, and single-stream landscape fullscreen handoff.
+* **`TrailerResolverService` (`lib/data/metadata/trailer_resolver_service.dart`):** Lazily resolves `youtubeId` via TMDB `/videos` (with `en-US` retry) or AniList/Jikan PV endpoints when Home/Browse cards lack `trailerKey`, then extracts direct playable streams via `youtube_explode_dart` for native `VideoPlayerEngine` (`media_kit`) playback with seekbar, mute/unmute, Fit/Fill video zoom toggle, and single-stream landscape fullscreen handoff.
 * **DoH & Fallback Resilience:** YouTube/Googlevideo hosts route through `DohResolver`, falling back to `youtube-nocookie.com` embed or external YouTube search if stream extraction is restricted.
 
 ---
 
-## 4. Release-Date Guard & Adaptive Format Workflow
+## 5. Release-Date Guard & Adaptive Format Workflow
 
 Every `MediaItem` and `EpisodeItem` evaluates strictly against `DateTime.now()` before exposing playback controls:
 
@@ -96,35 +96,32 @@ flowchart TD
 
 ---
 
-## 5. Persistence, User Sources & Security Boundaries
+## 6. Persistence, Cloud Sync, Sources & Security Boundaries
 
-1. **Zero Built-In Demo / Piracy Feeds:** Production builds default `useDemoCatalogSeedProvider` to `false`. Users bring their own JSON / JS / M3U8 endpoints under **Profile → Sources → Add Source** (or toggle LAN mode for `192.168.x.x` self-hosted servers).
-2. **Swipe & Manage Sources:** Swipe left/right cleanly deletes any source; **Manage Sources** supports drag reordering, switch toggling, live latency ping, and trash delete.
-3. **Home presets:** Home row visibility is persisted through `ContentPreferencesController`. Balanced, Movie Night, Binge Series, Anime Fan, My Language First, and Minimal presets map to the existing row-group toggles; Continue Watching stays enabled and first. Home is capped at eight content rows, and edits can be undone for six seconds.
-3. **Full Local Persistence:**
-   * `prisva_library_entries_v1`: Watching / Planning / Completed / On Hold / Dropped + progress & poster URLs
-   * `prisva_watch_history_v1`: Chronological timeline + Home **Up Next** rail
-   * `prisva_user_sources_v1`: Custom JSON / JS / M3U8 sources
-   * `prisva_offline_files_v1` & `prisva_notifications_v1`: Local files & release reminders
-   * `Export/Import .json`: Clipboard JSON backup export and file-picker restore
-4. **Hardened Security Guardrails (`PrisvaSecurityGuard`):**
-   * Blocks SSRF targets (`127.0.0.1`, `localhost`, `169.254.169.254`, private CIDRs unless explicit LAN opt-in)
-   * Blocks `javascript:` / embedded credentials in URLs
-   * Strips HTML tags from third-party API synopses & bios
-   * Validates YouTube IDs against `^[A-Za-z0-9_-]{11}$`
-   * Redacts `api_key`, `token`, `secret`, `Bearer` headers in logs
-   * Android manifest enforces `android:usesCleartextTraffic="false"`, `android:allowBackup="false"`, and `android:networkSecurityConfig="@xml/network_security_config"`, while both WebView players enforce `NavigationDelegate.onNavigationRequest` allowlists.
+1. **Zero Built-In Demo / Piracy Feeds:** Production builds default `useDemoCatalogSeedProvider` to `false`. Users bring their own JSON / JS / M3U8 endpoints under **Profile -> Sources -> Add Source** (or toggle LAN mode for `192.168.x.x` self-hosted servers).
+2. **Swipe & Manage Sources:** Swipe left/right cleanly deletes any source; **Manage Sources** supports drag reordering, switch toggling, pooled live latency ping (`4` concurrent workers), and trash delete.
+3. **Home Presets:** Home row visibility is persisted through `ContentPreferencesController`. Balanced, Movie Night, Binge Series, Anime Fan, My Language First, and Minimal presets map to row-group toggles; Continue Watching stays enabled and first, capped at eight content rows with `6s` undo.
+4. **Full Local Persistence, Cloud Tombstones & Sign-Out Wipe:**
+   * `prisva_library_entries_v1` + `prisva_deleted_tombstones_v1`: Watching / Planning / Completed / On Hold / Dropped + progress & deletion tombstones (`450`-op chunked Firestore sync with `_inFlightSync` coalescing).
+   * `prisva_watch_history_v1`: Chronological timeline + Home **Up Next** rail.
+   * `prisva_user_sources_v1` & `prisva_recent_searches_v1`: Custom sources and non-incognito recent search history.
+   * `prisva_offline_files_v1` & `prisva_notifications_v1`: Local files & release reminders (per-task download headers stay in encrypted `KeystoreSecureVault` under `prisva_dl_headers_<taskId>`).
+   * `Export/Import .json`: Backups validate every imported item via `PrisvaSecurityGuard` and exclude all API/Auth secrets; `signOut()` / `deleteCloudAccount()` wipe user watchlist, history, sources, search recents, and AniList session cleanly.
+5. **Hardened Security Guardrails (`PrisvaSecurityGuard` & `DohResolver`):**
+   * Blocks SSRF targets (`127.0.0.1`, `localhost`, `169.254.169.254`, private CIDRs unless explicit LAN opt-in) on `getJson`, `postJson`, streams, and socket connects (`enforceSocketIpGuard: true`).
+   * Strips sensitive headers (`Authorization`, `Cookie`, `Referer`, `X-Api-Key`, `X-Emby-Token`, `X-Plex-Token`) on cross-origin redirects and redacts them before logging.
+   * Strips HTML tags, validates YouTube IDs against `^[A-Za-z0-9_-]{11}$`, and enforces `android:usesCleartextTraffic="false"` + `checkReleaseBuilds = true`.
 
 ---
 
-## 6. Developer Verification & Release Pipeline
+## 7. Developer Verification & Release Pipeline
 
 ```powershell
 # 1. Code Formatting & Strict Static Analysis (zero issues required)
 dart format --output=none --set-exit-if-changed lib test
 flutter analyze
 
-# 2. Automated Test Suite with Global Leak Tracking
+# 2. Automated Test Suite with Global Leak Tracking (177/177 passing)
 flutter test
 
 # 3. Build Cleanly Named Obfuscated + R8-Shrunk Release APK
@@ -134,7 +131,7 @@ flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build
 
 ---
 
-## 7. Hybrid Playback, Real Device Controls & Offline `fd://` Pipeline
+## 8. Hybrid Playback, Real Device Controls & Offline `fd://` Pipeline
 
 ```mermaid
 flowchart TD
@@ -157,7 +154,7 @@ flowchart TD
 
 ---
 
-## 8. Loading, Offline & First-Play Recovery
+## 9. Loading, Offline & First-Play Recovery
 
 * **Shape-matched loading:** Home keeps the full hero geometry while the catalog is pending and uses poster-rail skeletons; Browse uses poster-grid skeletons; Detail keeps its hero and action layout with a back control. Reduced-motion preferences are respected by avoiding shimmer loops.
 * **Stale catalog recovery:** Refreshes retain the last successful catalog if a live refresh returns no titles or fails. Home keeps those titles visible and shows a retry banner; an empty initial catalog gets the full offline status and Downloads action.
