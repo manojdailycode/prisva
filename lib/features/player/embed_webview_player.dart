@@ -332,6 +332,9 @@ class _EmbedWebViewPlayerState extends State<EmbedWebViewPlayer> {
         if (window.__prisvaBridgeInstalled) return;
         window.__prisvaBridgeInstalled = true;
         window.open = function() { return null; };
+        window.alert = function() {};
+        window.confirm = function() { return false; };
+        window.prompt = function() { return null; };
         try {
           if (screen && screen.orientation && screen.orientation.lock) {
             screen.orientation.lock = function() { return Promise.resolve(); };
@@ -340,6 +343,47 @@ class _EmbedWebViewPlayerState extends State<EmbedWebViewPlayer> {
         var expectedOrigin = $jsAllowedOrigin;
         var expectedHost = $jsAllowedHost;
         var allowLan = $jsAllowLan;
+        function isTrustedHostUrl(rawUrl) {
+          try {
+            var u = new URL(rawUrl, window.location.href);
+            if (u.protocol !== 'https:' && !(allowLan && u.protocol === 'http:')) return false;
+            var h = (u.hostname || '').toLowerCase();
+            return h === expectedHost || h.endsWith('.' + expectedHost);
+          } catch (_) {
+            return false;
+          }
+        }
+        document.addEventListener('click', function(ev) {
+          try {
+            var a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
+            if (!a) return;
+            var tgt = (a.getAttribute('target') || '').toLowerCase();
+            if (tgt === '_blank' || tgt === '_new' || !isTrustedHostUrl(a.href)) {
+              ev.preventDefault();
+              ev.stopPropagation();
+            }
+          } catch (_) {}
+        }, true);
+        function stripClickjackOverlays() {
+          try {
+            var vw = window.innerWidth || 0;
+            var vh = window.innerHeight || 0;
+            if (!vw || !vh) return;
+            document.querySelectorAll('div,a').forEach(function(el) {
+              if (el.closest && el.closest('video')) return;
+              var st = window.getComputedStyle ? window.getComputedStyle(el) : null;
+              if (!st) return;
+              if ((st.position === 'fixed' || st.position === 'absolute') && Number(st.zIndex) >= 9999) {
+                var r = el.getBoundingClientRect();
+                var transparent = Number(st.opacity) === 0 || st.backgroundColor === 'rgba(0, 0, 0, 0)' || st.backgroundColor === 'transparent';
+                if (transparent && r.width >= vw * 0.75 && r.height >= vh * 0.75 && !(el.textContent || '').trim()) {
+                  el.style.pointerEvents = 'none';
+                }
+              }
+            });
+          } catch (_) {}
+        }
+        stripClickjackOverlays();
         function isTrustedOrigin(origin) {
           if (!origin || origin === 'null') return false;
           try {
@@ -396,6 +440,7 @@ class _EmbedWebViewPlayerState extends State<EmbedWebViewPlayer> {
         try {
           new MutationObserver(function(muts) {
             document.querySelectorAll('video').forEach(attachVideoHooks);
+            stripClickjackOverlays();
           }).observe(document.documentElement || document.body, { childList: true, subtree: true });
         } catch (_) {}
       })();
@@ -460,17 +505,34 @@ class _EmbedWebViewPlayerState extends State<EmbedWebViewPlayer> {
           Positioned(
             bottom: 16,
             left: 16,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.7),
-                borderRadius: BorderRadius.circular(tokens.radiusPill),
-                border: Border.all(color: tokens.borderHairline),
-              ),
-              child: Text(
-                'Blocked $_blockedRedirects popup(s)',
-                style: tokens.badgeMicro.copyWith(
-                  color: tokens.heroTextSecondary,
+            child: Semantics(
+              label: 'Blocked $_blockedRedirects popup redirects',
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.74),
+                  borderRadius: BorderRadius.circular(tokens.radiusPill),
+                  border: Border.all(color: tokens.borderHairline),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.shield_outlined,
+                      size: 14,
+                      color: tokens.success,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Blocked $_blockedRedirects popup(s)',
+                      style: tokens.badgeMicro.copyWith(
+                        color: tokens.heroTextSecondary,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),

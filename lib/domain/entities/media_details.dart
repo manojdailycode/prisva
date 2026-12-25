@@ -507,6 +507,7 @@ class SourcePingResult {
   const SourcePingResult({
     required this.isOnline,
     required this.latencyMs,
+    this.statusCode,
     this.discoveredName,
     this.supportedTypes = const ['movie', 'series', 'anime'],
     this.discoveredCatalog,
@@ -514,9 +515,12 @@ class SourcePingResult {
 
   final bool isOnline;
   final int latencyMs;
+  final int? statusCode;
   final String? discoveredName;
   final List<String> supportedTypes;
   final SourceManifestCatalog? discoveredCatalog;
+
+  bool get requiresAuth => statusCode == 401 || statusCode == 403;
 }
 
 @immutable

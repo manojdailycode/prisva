@@ -17,6 +17,40 @@ class _SourceDetailInspectorScreenState
     extends ConsumerState<SourceDetailInspectorScreen> {
   String _torrentCategory = 'movie';
   bool _refreshing = false;
+  bool _hasAuthToken = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(_loadAuthTokenStatus);
+  }
+
+  Future<void> _loadAuthTokenStatus() async {
+    final has = await ref
+        .read(sourcesControllerProvider.notifier)
+        .hasSourceAuthToken(widget.sourceId);
+    if (mounted) setState(() => _hasAuthToken = has);
+  }
+
+  Future<void> _editAuthTokenDialog(SourcePluginConfig src) async {
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (_) => const _BearerTokenDialog(),
+    );
+    if (saved == null || !mounted) return;
+    await ref
+        .read(sourcesControllerProvider.notifier)
+        .setSourceAuthToken(src.id, saved);
+    await _loadAuthTokenStatus();
+    if (!mounted) return;
+    PrisvaToast.show(
+      context,
+      saved.trim().isEmpty
+          ? 'Bearer token cleared'
+          : 'Bearer token saved & synced ✓',
+      icon: Icons.vpn_key_outlined,
+    );
+  }
 
   Future<void> _refreshManifest() async {
     if (_refreshing) return;
@@ -177,7 +211,7 @@ class _SourceDetailInspectorScreenState
                         child: GlassPillButton(
                           label: _refreshing ? 'Refreshing…' : 'Test & Sync ↻',
                           icon: Icons.network_check_rounded,
-                          minHeight: 40,
+                          minHeight: 44,
                           horizontalPadding: 12,
                           isPrimary: true,
                           onTap: _refreshManifest,
@@ -185,7 +219,16 @@ class _SourceDetailInspectorScreenState
                       ),
                       SizedBox(width: tokens.gutterSm),
                       GlassCircleButton(
-                        size: 40,
+                        size: 44,
+                        icon: _hasAuthToken
+                            ? Icons.key_rounded
+                            : Icons.key_off_outlined,
+                        semanticLabel: 'Configure Bearer Token',
+                        onTap: () => _editAuthTokenDialog(src),
+                      ),
+                      SizedBox(width: tokens.gutterSm),
+                      GlassCircleButton(
+                        size: 44,
                         icon: Icons.copy_rounded,
                         semanticLabel: 'Copy Source URL',
                         onTap: () {
@@ -713,6 +756,51 @@ class _SourceDetailInspectorScreenState
           ],
         ),
       ),
+    );
+  }
+}
+
+class _BearerTokenDialog extends StatefulWidget {
+  const _BearerTokenDialog();
+
+  @override
+  State<_BearerTokenDialog> createState() => _BearerTokenDialogState();
+}
+
+class _BearerTokenDialogState extends State<_BearerTokenDialog> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return AlertDialog(
+      backgroundColor: tokens.surfaceElevated,
+      title: Text('Bearer Token / Gateway Secret', style: tokens.titleSection),
+      content: TextField(
+        controller: _controller,
+        obscureText: true,
+        style: tokens.bodyPrimary,
+        decoration: const InputDecoration(
+          labelText: 'Bearer Token (leave blank to clear)',
+          hintText: 'Stored encrypted in Android Keystore',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: const Text('Save & Sync'),
+        ),
+      ],
     );
   }
 }

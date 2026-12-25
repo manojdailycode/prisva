@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prisva_app/core/logging/prisva_logger.dart';
 import 'package:prisva_app/core/network/resilient_dio_client.dart';
 import 'package:prisva_app/core/security/prisva_security_guard.dart';
+import 'package:prisva_app/core/security/secure_vault_service.dart';
 import 'package:prisva_app/domain/entities/media_details.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
 
@@ -62,7 +63,7 @@ class StreamResolutionQuery {
 /// into normalized, priority-ranked [StreamCandidate] objects with bounded concurrency
 /// and per-source circuit-breaker protection.
 class ExternalSourceResolver {
-  ExternalSourceResolver(this._client);
+  ExternalSourceResolver(this._client, {this.authTokenReader});
 
   static const int maxConcurrentRequests = 4;
   static const int circuitFailureThreshold = 3;
@@ -71,8 +72,21 @@ class ExternalSourceResolver {
   static const Duration perSourceTimeout = Duration(seconds: 6);
 
   final ResilientDioClient _client;
+  final Future<String?> Function(String sourceId)? authTokenReader;
   final Map<String, _SourceCircuitState> _circuits = {};
   final Map<String, _StremioManifestMeta> _stremioManifests = {};
+
+  Future<Map<String, String>?> _authHeadersFor(String sourceId) async {
+    final reader = authTokenReader;
+    if (reader == null) return null;
+    try {
+      final token = (await reader(sourceId))?.trim() ?? '';
+      if (token.isEmpty) return null;
+      return {'Authorization': 'Bearer $token'};
+    } catch (_) {
+      return null;
+    }
+  }
 
   Duration? cooldownRemaining(String sourceId, {DateTime? now}) {
     final entry = _circuits[sourceId];
@@ -132,11 +146,13 @@ class ExternalSourceResolver {
     }
 
     final sw = Stopwatch()..start();
+    final authHeaders = await _authHeadersFor(source.id);
     try {
       switch (source.kind) {
         case SourceKind.json:
           final res = await _client.getJson(
             uri,
+            headers: authHeaders,
             maxRetries: 0,
             allowLocalNetwork: source.allowLocalNetwork,
           );
@@ -145,7 +161,7 @@ class ExternalSourceResolver {
           String? name;
           var types = const ['movie', 'series', 'anime'];
           SourceManifestCatalog? catalog;
-          if (res.data is Map<String, dynamic>) {
+          if (ok && res.data is Map<String, dynamic>) {
             final map = res.data as Map<String, dynamic>;
             final rawName = map['name']?.toString();
             if (rawName != null && rawName.trim().isNotEmpty) {
@@ -172,6 +188,7 @@ class ExternalSourceResolver {
           return SourcePingResult(
             isOnline: ok,
             latencyMs: sw.elapsedMilliseconds,
+            statusCode: res.statusCode,
             discoveredName: name,
             supportedTypes: types,
             discoveredCatalog: catalog,
@@ -181,6 +198,7 @@ class ExternalSourceResolver {
         case SourceKind.m3u:
           final res = await _client.getText(
             uri,
+            headers: authHeaders,
             maxRetries: 0,
             allowLocalNetwork: source.allowLocalNetwork,
           );
@@ -193,6 +211,7 @@ class ExternalSourceResolver {
           return SourcePingResult(
             isOnline: ok,
             latencyMs: sw.elapsedMilliseconds,
+            statusCode: res.statusCode,
           );
       }
     } catch (e) {
@@ -527,6 +546,7 @@ class ExternalSourceResolver {
     };
 
     final targetUri = base.replace(pathSegments: segments, queryParameters: qp);
+    final authHeaders = await _authHeadersFor(source.id);
     Object? lastError;
     int? lastBadStatus;
     var anyReachable = false;
@@ -534,6 +554,7 @@ class ExternalSourceResolver {
     try {
       final res = await _client.getJson(
         targetUri,
+        headers: authHeaders,
         maxRetries: 1,
         allowLocalNetwork: source.allowLocalNetwork,
       );
@@ -558,10 +579,13 @@ class ExternalSourceResolver {
     }
 
     // Fallback: single-endpoint JSON backends (`{ "streams": [...] }`) or Stremio `/manifest.json`.
-    if (manifestUri != targetUri) {
+    if (manifestUri != targetUri &&
+        lastBadStatus != 401 &&
+        lastBadStatus != 403) {
       try {
         final rootRes = await _client.getJson(
           manifestUri,
+          headers: authHeaders,
           maxRetries: 0,
           allowLocalNetwork: source.allowLocalNetwork,
         );
@@ -595,7 +619,11 @@ class ExternalSourceResolver {
         lastError ??= e;
       }
     }
-    if (!anyReachable && (lastError != null || (lastBadStatus ?? 0) >= 500)) {
+    if (!anyReachable &&
+        (lastError != null ||
+            lastBadStatus == 401 ||
+            lastBadStatus == 403 ||
+            (lastBadStatus ?? 0) >= 500)) {
       if (lastError != null) throw lastError;
       throw StateError('HTTP $lastBadStatus');
     }
@@ -616,14 +644,18 @@ class ExternalSourceResolver {
     );
     if (streamUri == null) return const [];
     if (!sw.isRunning) sw.start();
+    final authHeaders = await _authHeadersFor(source.id);
     final res = await _client.getJson(
       streamUri,
+      headers: authHeaders,
       maxRetries: 1,
       allowLocalNetwork: source.allowLocalNetwork,
     );
     sw.stop();
     if (res.statusCode == null || res.statusCode! >= 400) {
-      if (res.statusCode != null && res.statusCode! >= 500) {
+      if (res.statusCode == 401 ||
+          res.statusCode == 403 ||
+          (res.statusCode != null && res.statusCode! >= 500)) {
         throw StateError('HTTP ${res.statusCode}');
       }
       return const [];
@@ -728,8 +760,10 @@ class ExternalSourceResolver {
     StreamResolutionQuery query,
     Stopwatch sw,
   ) async {
+    final authHeaders = await _authHeadersFor(source.id);
     final res = await _client.getText(
       playlistUri,
+      headers: authHeaders,
       maxRetries: 1,
       allowLocalNetwork: source.allowLocalNetwork,
     );
@@ -751,8 +785,10 @@ class ExternalSourceResolver {
     StreamResolutionQuery query,
     Stopwatch sw,
   ) async {
+    final authHeaders = await _authHeadersFor(source.id);
     final res = await _client.getText(
       scriptUri,
+      headers: authHeaders,
       maxRetries: 1,
       allowLocalNetwork: source.allowLocalNetwork,
     );
@@ -834,5 +870,9 @@ class _SourceCircuitState {
 }
 
 final externalSourceResolverProvider = Provider<ExternalSourceResolver>((ref) {
-  return ExternalSourceResolver(ref.watch(resilientDioClientProvider));
+  final vault = ref.watch(secureVaultProvider);
+  return ExternalSourceResolver(
+    ref.watch(resilientDioClientProvider),
+    authTokenReader: (sourceId) => vault.read('prisva_source_auth_$sourceId'),
+  );
 });

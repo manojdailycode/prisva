@@ -41,6 +41,7 @@ class _AddSourceSheetState extends ConsumerState<_AddSourceSheet> {
   SourceKind _kind = SourceKind.json;
   final _nameController = TextEditingController();
   final _urlController = TextEditingController();
+  final _tokenController = TextEditingController();
   bool _allowLocalLan = false;
   bool _isSubmitting = false;
   String? _errorMsg;
@@ -49,6 +50,7 @@ class _AddSourceSheetState extends ConsumerState<_AddSourceSheet> {
   void dispose() {
     _nameController.dispose();
     _urlController.dispose();
+    _tokenController.dispose();
     super.dispose();
   }
 
@@ -154,6 +156,17 @@ class _AddSourceSheetState extends ConsumerState<_AddSourceSheet> {
                             : 'https://example.com/playlist.m3u8'),
                 ),
               ),
+              SizedBox(height: tokens.gutterSm),
+              TextField(
+                controller: _tokenController,
+                obscureText: true,
+                keyboardType: TextInputType.visiblePassword,
+                style: tokens.bodyPrimary,
+                decoration: const InputDecoration(
+                  labelText: 'Bearer Token / Gateway Secret (Optional)',
+                  hintText: 'Stored encrypted in Android Keystore',
+                ),
+              ),
               SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,
                 title: Text(
@@ -191,6 +204,7 @@ class _AddSourceSheetState extends ConsumerState<_AddSourceSheet> {
                           rawUrl: _urlController.text,
                           kind: _kind,
                           allowLocalNetwork: _allowLocalLan,
+                          authToken: _tokenController.text,
                         );
                     if (!mounted || !context.mounted) return;
                     if (err != null) {
@@ -234,7 +248,7 @@ Future<void> showBackendTemplateSheet(BuildContext context) {
   );
 }
 
-enum _BackendTemplateTab { prisvaJson, workerJs, stremioAddon }
+enum _BackendTemplateTab { prisvaJson, workerJs, nodeEnv, stremioJs }
 
 class _BackendTemplateSheet extends StatefulWidget {
   const _BackendTemplateSheet();
@@ -247,11 +261,29 @@ class _BackendTemplateSheetState extends State<_BackendTemplateSheet> {
   _BackendTemplateTab _tab = _BackendTemplateTab.prisvaJson;
   bool _copied = false;
 
-  static const String _prisvaJsonTemplate = '''{
-  "id": "my-prisva-source",
-  "name": "My Private Media Server",
+  static const String _prisvaJsonTemplate =
+      '''// Prisva Manifest v2.1 + Streams Response Contract
+// GET /manifest.json
+{
+  "id": "my-prisva-gateway",
+  "name": "My Private Media Gateway",
   "version": "2.0.0",
+  "schemaVersion": "2.1",
   "types": ["movie", "series", "anime"],
+  "capabilities": ["streams", "download-v2", "streaming", "direct-download", "torrent-magnets"],
+  "sources": {
+    "streaming": [
+      { "id": "embed-1", "name": "WebView Mirror 1", "format": "embed", "types": ["movie", "series", "anime"] },
+      { "id": "r2-cdn", "name": "Direct CDN", "format": "m3u8", "types": ["movie", "series"] }
+    ],
+    "directDownload": [
+      { "id": "r2-cdn", "name": "Direct CDN", "formats": ["m3u8", "mp4"], "types": ["movie", "series"] }
+    ]
+  }
+}
+
+// GET /streams/{movie|series|anime}/{id}.json?tmdbId=...&imdbId=...&season=1&episode=1&purpose=...
+{
   "streams": [
     {
       "id": "cdn-4k",
@@ -259,6 +291,7 @@ class _BackendTemplateSheetState extends State<_BackendTemplateSheet> {
       "url": "https://cdn.example.com/movie/master.m3u8",
       "quality": "4K",
       "format": "m3u8",
+      "purpose": "download",
       "canDownload": true,
       "sizeBytes": 2450000000,
       "audioLanguages": ["en", "ja"],
@@ -270,49 +303,94 @@ class _BackendTemplateSheetState extends State<_BackendTemplateSheet> {
   ]
 }''';
 
-  static const String _workerJsTemplate = '''export default {
-  async fetch(request) {
+  static const String _workerJsTemplate = '''// Dynamic Env-Driven Cloudflare Worker (Add unlimited links in Wrangler/Dashboard ENV — zero code edits)
+export default {
+  async fetch(request, env) {
+    const auth = request.headers.get("authorization") || "";
+    if (env.GATEWAY_SECRET && auth !== "Bearer " + env.GATEWAY_SECRET) {
+      return Response.json({ error: "Unauthorized" }, { status: 401 });
+    }
     const url = new URL(request.url);
+    const embeds = JSON.parse(env.WEBVIEW_SOURCES || "[]");
+    const cdns = JSON.parse(env.STREAM_SOURCES || "[]");
+
     if (url.pathname.endsWith("/manifest.json")) {
       return Response.json({
-        id: "prisva-cf-worker",
-        name: "My Worker Source",
+        id: env.SOURCE_ID || "prisva-cf-worker",
+        name: env.SOURCE_NAME || "My Dynamic Gateway",
         version: "2.0.0",
-        types: ["movie", "series", "anime"]
+        schemaVersion: "2.1",
+        types: ["movie", "series", "anime"],
+        sources: { streaming: embeds.map(s => ({ id: s.id, name: s.name, format: "embed" })) }
       });
     }
-    // Called as /streams/{movie|series|anime}/{id}.json?tmdbId=...&imdbId=...
+
+    const tmdbId = url.searchParams.get("tmdbId") || "";
+    const s = url.searchParams.get("season") || "1";
+    const e = url.searchParams.get("episode") || "1";
+    const fill = (tpl) => tpl.replaceAll("{tmdbId}", tmdbId).replaceAll("{season}", s).replaceAll("{episode}", e);
+
     return Response.json({
-      streams: [{
-        id: "direct-1080",
-        label: "Worker CDN 1080p",
-        url: "https://your-r2-cdn.example.com/video.mp4",
-        quality: "1080p",
-        format: "mp4",
-        canDownload: true
-      }]
+      streams: [
+        ...embeds.map(w => ({
+          id: w.id, label: w.name, format: "embed", canDownload: false,
+          behaviorHints: { sandbox: true },
+          url: fill(url.pathname.includes("/series/") ? w.seriesUrl : w.movieUrl)
+        })),
+        ...cdns.map(c => ({
+          id: c.id, label: c.name, format: c.format || "m3u8",
+          quality: c.quality || "1080p", canDownload: true, url: fill(c.url)
+        }))
+      ]
     });
   }
 };''';
 
-  static const String _stremioTemplate =
-      '''// Paste any standard Stremio addon manifest.json URL:
-// https://your-addon.example.com/manifest.json
-// Prisva auto-detects Stremio manifests and queries:
-//   Movies: /stream/movie/{imdbId}.json
-//   Series: /stream/series/{imdbId}:{season}:{episode}.json
+  static const String _nodeEnvTemplate =
+      '''# prisva_external_backend .env (Zero code edits needed per source!)
+PORT=8787
+SOURCE_NAME=My Private Multi-Source Hub
+GATEWAY_SECRET=replace-with-strong-secret-token
+
+# Add unlimited WebView mirrors using comma-separated URLs OR JSON templates:
+WEBVIEW_SOURCES=[{"id":"wv-1","name":"Mirror 1","movieUrl":"https://embed.example/m/{tmdbId}","seriesUrl":"https://embed.example/tv/{tmdbId}/{season}/{episode}"}]
+
+# Add unlimited Direct HLS / MP4 / MKV streams (auto-feeds Download & /playlist.m3u8):
+STREAM_SOURCES=[{"id":"r2-1","name":"My CDN","url":"https://cdn.example/{tmdbId}.m3u8","format":"m3u8","quality":"4K","canDownload":true}]
+
+# Multi-upstream Stremio/Prisva aggregation + Custom JSON Torrent Indexers:
+PRISVA_UPSTREAMS=
+STREMIO_UPSTREAMS=
+TORRENT_INDEXERS_JSON=[]
+
+# Optional Jellyfin (API key stays server-side via HMAC-signed /proxy/jellyfin URLs):
+JELLYFIN_BASE_URL=
+JELLYFIN_API_KEY=''';
+
+  static const String _stremioJsTemplate =
+      '''// Option A: Standard Stremio Addon (/manifest.json)
+// Prisva queries /stream/movie/{imdbId}.json & /stream/series/{imdbId}:{season}:{episode}.json
 {
   "id": "org.example.addon",
   "name": "Stremio Addon",
   "resources": ["stream"],
   "types": ["movie", "series", "anime"],
   "idPrefixes": ["tt", "tmdb:"]
+}
+
+// Option B: Single-File Prisva Declarative .js Extension
+const manifest = { id: "custom-js", name: "JS Extension", version: "2.0.0", types: ["movie", "series", "anime"] };
+function getStreams(ctx) {
+  if (!ctx.tmdbId) return [];
+  const path = ctx.type === "series" ? "/tv/" + ctx.tmdbId + "/" + ctx.season + "/" + ctx.episode : "/movie/" + ctx.tmdbId;
+  return [{ id: "js-1", label: "Auto Mirror", url: "https://cdn.example.com" + path, quality: "1080p", format: "embed" }];
 }''';
 
   String get _activeCode => switch (_tab) {
     _BackendTemplateTab.prisvaJson => _prisvaJsonTemplate,
     _BackendTemplateTab.workerJs => _workerJsTemplate,
-    _BackendTemplateTab.stremioAddon => _stremioTemplate,
+    _BackendTemplateTab.nodeEnv => _nodeEnvTemplate,
+    _BackendTemplateTab.stremioJs => _stremioJsTemplate,
   };
 
   @override
@@ -357,8 +435,8 @@ class _BackendTemplateSheetState extends State<_BackendTemplateSheet> {
               Text('Backend & Addon Templates', style: tokens.titleSection),
               SizedBox(height: tokens.gutterXs),
               Text(
-                'Expose /streams/{type}/{id}.json or any Stremio /manifest.json addon. '
-                'Set canDownload: true for offline saves.',
+                'Expose /manifest.json + /streams/{type}/{id}.json, deploy the env-driven '
+                'Worker/Node gateway, or lock with a Keystore Bearer Token.',
                 style: tokens.metaLabel.copyWith(color: tokens.textSecondary),
               ),
               SizedBox(height: tokens.gutterMd),
@@ -370,7 +448,8 @@ class _BackendTemplateSheetState extends State<_BackendTemplateSheet> {
                     for (final entry in const [
                       (_BackendTemplateTab.prisvaJson, 'JSON v2'),
                       (_BackendTemplateTab.workerJs, 'Worker'),
-                      (_BackendTemplateTab.stremioAddon, 'Stremio'),
+                      (_BackendTemplateTab.nodeEnv, 'Node .env'),
+                      (_BackendTemplateTab.stremioJs, 'Stremio'),
                     ])
                       Expanded(
                         child: GestureDetector(

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prisva_app/core/firebase/prisva_firebase_service.dart';
 import 'package:prisva_app/core/logging/prisva_logger.dart';
 import 'package:prisva_app/core/security/prisva_security_guard.dart';
+import 'package:prisva_app/core/security/secure_vault_service.dart';
 import 'package:prisva_app/core/theme/theme_controller.dart';
 import 'package:prisva_app/data/metadata/anilist_account_service.dart';
 import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
@@ -132,6 +133,7 @@ final playerPreferencesProvider =
 
 class SourcesController extends Notifier<List<SourcePluginConfig>> {
   static const _storageKey = 'prisva_user_sources_v1';
+  static const _authVaultPrefix = 'prisva_source_auth_';
   static const int maxSavedSources = 50;
   static const int recommendedMaxEnabledSources = 15;
 
@@ -277,6 +279,7 @@ class SourcesController extends Notifier<List<SourcePluginConfig>> {
     final next = state.where((s) => s.id != id).toList();
     state = next;
     _persist(next);
+    unawaited(ref.read(secureVaultProvider).delete('$_authVaultPrefix$id'));
     if (_shouldCloudSyncSources()) {
       unawaited(ref.read(firebaseSyncServiceProvider).deleteSource(id));
     }
@@ -289,9 +292,36 @@ class SourcesController extends Notifier<List<SourcePluginConfig>> {
   }
 
   Future<void> clearAllUserSources() async {
+    final prevIds = state.map((s) => s.id).toList();
     state = const [];
     if (!ref.read(useDemoCatalogSeedProvider)) {
       await ref.read(sharedPreferencesProvider).remove(_storageKey);
+    }
+    final vault = ref.read(secureVaultProvider);
+    for (final id in prevIds) {
+      unawaited(vault.delete('$_authVaultPrefix$id'));
+    }
+  }
+
+  Future<void> setSourceAuthToken(String sourceId, String token) async {
+    final clean = token.trim();
+    final key = '$_authVaultPrefix$sourceId';
+    if (clean.isEmpty) {
+      await ref.read(secureVaultProvider).delete(key);
+    } else {
+      await ref.read(secureVaultProvider).write(key, clean);
+    }
+    await retrySource(sourceId);
+  }
+
+  Future<bool> hasSourceAuthToken(String sourceId) async {
+    try {
+      final token = await ref
+          .read(secureVaultProvider)
+          .read('$_authVaultPrefix$sourceId');
+      return token != null && token.trim().isNotEmpty;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -493,6 +523,7 @@ class SourcesController extends Notifier<List<SourcePluginConfig>> {
     required String rawUrl,
     required SourceKind kind,
     bool allowLocalNetwork = false,
+    String? authToken,
   }) async {
     if (state.length >= maxSavedSources) {
       return 'Source limit ($maxSavedSources) reached. Remove an unused source first.';
@@ -506,8 +537,16 @@ class SourcesController extends Notifier<List<SourcePluginConfig>> {
     }
     final cleanName = PrisvaSecurityGuard.sanitizeText(name, maxLength: 60);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final draftId = 'src-$nowMs';
+    final cleanToken = (authToken ?? '').trim();
+    if (cleanToken.isNotEmpty) {
+      await ref
+          .read(secureVaultProvider)
+          .write('$_authVaultPrefix$draftId', cleanToken);
+    }
+
     final probeDraft = SourcePluginConfig(
-      id: 'src-$nowMs',
+      id: draftId,
       name: cleanName.isNotEmpty ? cleanName : safeUri.host,
       url: safeUri.toString(),
       kind: kind,
@@ -517,10 +556,17 @@ class SourcesController extends Notifier<List<SourcePluginConfig>> {
 
     final resolver = ref.read(externalSourceResolverProvider);
     final ping = await resolver.pingSource(probeDraft);
+    if (ping.requiresAuth) {
+      await ref.read(secureVaultProvider).delete('$_authVaultPrefix$draftId');
+      return 'Authentication required (HTTP ${ping.statusCode}). Enter a valid Bearer Token / Gateway Secret.';
+    }
     final resolvedName = cleanName.isNotEmpty
         ? cleanName
         : (ping.discoveredName ?? safeUri.host);
-    if (resolvedName.isEmpty) return 'Enter a valid source name.';
+    if (resolvedName.isEmpty) {
+      await ref.read(secureVaultProvider).delete('$_authVaultPrefix$draftId');
+      return 'Enter a valid source name.';
+    }
 
     final addedSource = probeDraft.copyWith(
       name: resolvedName,

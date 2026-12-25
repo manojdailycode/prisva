@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:prisva_app/core/config/feature_flags.dart';
@@ -15,6 +16,7 @@ import 'package:prisva_app/core/network/resilient_dio_client.dart';
 import 'package:prisva_app/core/security/ip_cidr_guard.dart';
 import 'package:prisva_app/core/security/prisva_security_guard.dart';
 import 'package:prisva_app/core/security/secure_vault_service.dart';
+import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/theme/theme_controller.dart';
 import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
 import 'package:prisva_app/data/sources/external_source_resolver.dart';
@@ -27,6 +29,7 @@ import 'package:prisva_app/features/offline/offline_controller.dart';
 import 'package:prisva_app/features/player/embed_webview_player.dart';
 import 'package:prisva_app/features/search/search_controller.dart';
 import 'package:prisva_app/features/sources_settings/sources_account_controller.dart';
+import 'package:prisva_app/features/sources_settings/sources_settings_screen.dart';
 
 typedef _MockAdapterHandler = FutureOr<ResponseBody> Function(
   RequestOptions options,
@@ -902,5 +905,287 @@ https://cdn.example.invalid/seg2.ts
         isEmpty,
       );
     });
+
+    test('SourcesController encrypts Gateway Bearer token in SecureVault, blocks 401 when missing, and deletes on remove', () async {
+      SharedPreferences.setMockInitialValues(const {});
+      final prefs = await SharedPreferences.getInstance();
+      final vault = InMemorySecureVault();
+      final dio = Dio(BaseOptions(validateStatus: (s) => s != null && s < 500));
+      dio.httpClientAdapter = _StreamMockAdapter((options) {
+        final auth = options.headers['Authorization']?.toString() ?? '';
+        if (auth != 'Bearer gateway-secret-xyz') {
+          return ResponseBody.fromString('{"error":"Unauthorized"}', 401);
+        }
+        if (options.uri.path.endsWith('/manifest.json')) {
+          return ResponseBody.fromString(
+            '{"id":"locked-gw","name":"Locked Gateway","version":"2.0.0","types":["movie","series"]}',
+            200,
+          );
+        }
+        return ResponseBody.fromString(
+          '{"streams":[{"id":"s1","label":"Locked HD","url":"https://cdn.example.invalid/locked.mp4","quality":"1080p","format":"mp4","canDownload":true}]}',
+          200,
+        );
+      });
+
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          useDemoCatalogSeedProvider.overrideWithValue(false),
+          secureVaultProvider.overrideWithValue(vault),
+          resilientDioClientProvider.overrideWithValue(
+            ResilientDioClient(dio: dio),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final srcCtrl = container.read(sourcesControllerProvider.notifier);
+      final failMsg = await srcCtrl.addValidatedSource(
+        name: 'Locked GW',
+        rawUrl: 'https://gw.example.invalid/manifest.json',
+        kind: SourceKind.json,
+      );
+      expect(failMsg, contains('401'));
+      expect(container.read(sourcesControllerProvider), isEmpty);
+
+      final okErr = await srcCtrl.addValidatedSource(
+        name: '',
+        rawUrl: 'https://gw.example.invalid/manifest.json',
+        kind: SourceKind.json,
+        authToken: 'gateway-secret-xyz',
+      );
+      expect(okErr, isNull);
+
+      final added = container.read(sourcesControllerProvider).single;
+      expect(added.name, 'Locked Gateway');
+      expect(
+        await vault.read('prisva_source_auth_${added.id}'),
+        'gateway-secret-xyz',
+      );
+      expect(
+        prefs
+            .getString('prisva_user_sources_v1')
+            ?.contains('gateway-secret-xyz'),
+        isFalse,
+      );
+
+      final resolved = await container
+          .read(externalSourceResolverProvider)
+          .resolveStreams(
+            sources: [added],
+            query: const StreamResolutionQuery(
+              item: MediaItem(
+                id: 'tmdb-693134',
+                title: 'Dune',
+                type: MediaType.movie,
+                year: 2024,
+                rating: 8.6,
+                genres: ['Sci-Fi'],
+                qualityBadge: '4K',
+                accentColors: MediaItem.defaultArtworkColors,
+                tmdbId: 693134,
+              ),
+            ),
+          );
+      expect(resolved.length, 1);
+      expect(resolved.single.url, 'https://cdn.example.invalid/locked.mp4');
+
+      srcCtrl.removeSource(added.id);
+      await Future<void>.delayed(Duration.zero);
+      expect(await vault.read('prisva_source_auth_${added.id}'), isNull);
+    });
+
+    testWidgets(
+      'showBackendTemplateSheet displays env-driven JSON v2, Worker, Node .env & Stremio tabs at 320px',
+      (tester) async {
+        SharedPreferences.setMockInitialValues(const {});
+        final prefs = await SharedPreferences.getInstance();
+        await tester.binding.setSurfaceSize(const Size(320, 640));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+            child: MaterialApp(
+              theme: PrisvaTokens.resolve(
+                brightness: Brightness.dark,
+                mood: PrisvaMood.platinum,
+              ).toThemeData(),
+              home: Builder(
+                builder: (context) => Scaffold(
+                  body: Center(
+                    child: ElevatedButton(
+                      onPressed: () => showBackendTemplateSheet(context),
+                      child: const Text('Open Templates'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open Templates'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('JSON v2'), findsOneWidget);
+        expect(find.text('Worker'), findsOneWidget);
+        expect(find.text('Node .env'), findsOneWidget);
+        expect(find.text('Stremio'), findsOneWidget);
+
+        await tester.tap(find.text('Worker'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('WEBVIEW_SOURCES'), findsOneWidget);
+
+        await tester.tap(find.text('Node .env'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('TORRENT_INDEXERS_JSON'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
+
+    test('SourcesController encrypts Gateway Bearer token in SecureVault, blocks 401 when missing, and deletes on remove', () async {
+      SharedPreferences.setMockInitialValues(const {});
+      final prefs = await SharedPreferences.getInstance();
+      final vault = InMemorySecureVault();
+      final dio = Dio(BaseOptions(validateStatus: (s) => s != null && s < 500));
+      dio.httpClientAdapter = _StreamMockAdapter((options) {
+        final auth = options.headers['Authorization']?.toString() ?? '';
+        if (auth != 'Bearer gateway-secret-xyz') {
+          return ResponseBody.fromString('{"error":"Unauthorized"}', 401);
+        }
+        if (options.uri.path.endsWith('/manifest.json')) {
+          return ResponseBody.fromString(
+            '{"id":"locked-gw","name":"Locked Gateway","version":"2.0.0","types":["movie","series"]}',
+            200,
+          );
+        }
+        return ResponseBody.fromString(
+          '{"streams":[{"id":"s1","label":"Locked HD","url":"https://cdn.example.invalid/locked.mp4","quality":"1080p","format":"mp4","canDownload":true}]}',
+          200,
+        );
+      });
+
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          useDemoCatalogSeedProvider.overrideWithValue(false),
+          secureVaultProvider.overrideWithValue(vault),
+          resilientDioClientProvider.overrideWithValue(
+            ResilientDioClient(dio: dio),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final srcCtrl = container.read(sourcesControllerProvider.notifier);
+      final failMsg = await srcCtrl.addValidatedSource(
+        name: 'Locked GW',
+        rawUrl: 'https://gw.example.invalid/manifest.json',
+        kind: SourceKind.json,
+      );
+      expect(failMsg, contains('401'));
+      expect(container.read(sourcesControllerProvider), isEmpty);
+
+      final okErr = await srcCtrl.addValidatedSource(
+        name: '',
+        rawUrl: 'https://gw.example.invalid/manifest.json',
+        kind: SourceKind.json,
+        authToken: 'gateway-secret-xyz',
+      );
+      expect(okErr, isNull);
+
+      final added = container.read(sourcesControllerProvider).single;
+      expect(added.name, 'Locked Gateway');
+      expect(
+        await vault.read('prisva_source_auth_${added.id}'),
+        'gateway-secret-xyz',
+      );
+      expect(
+        prefs
+            .getString('prisva_user_sources_v1')
+            ?.contains('gateway-secret-xyz'),
+        isFalse,
+      );
+
+      final resolved = await container
+          .read(externalSourceResolverProvider)
+          .resolveStreams(
+            sources: [added],
+            query: const StreamResolutionQuery(
+              item: MediaItem(
+                id: 'tmdb-693134',
+                title: 'Dune',
+                type: MediaType.movie,
+                year: 2024,
+                rating: 8.6,
+                genres: ['Sci-Fi'],
+                qualityBadge: '4K',
+                accentColors: MediaItem.defaultArtworkColors,
+                tmdbId: 693134,
+              ),
+            ),
+          );
+      expect(resolved.length, 1);
+      expect(resolved.single.url, 'https://cdn.example.invalid/locked.mp4');
+
+      srcCtrl.removeSource(added.id);
+      await Future<void>.delayed(Duration.zero);
+      expect(await vault.read('prisva_source_auth_${added.id}'), isNull);
+    });
+
+    testWidgets(
+      'showBackendTemplateSheet displays env-driven JSON v2, Worker, Node .env & Stremio tabs at 320px',
+      (tester) async {
+        SharedPreferences.setMockInitialValues(const {});
+        final prefs = await SharedPreferences.getInstance();
+        await tester.binding.setSurfaceSize(const Size(320, 640));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+            child: MaterialApp(
+              theme: PrisvaTokens.resolve(
+                brightness: Brightness.dark,
+                mood: PrisvaMood.platinum,
+              ).toThemeData(),
+              home: Builder(
+                builder: (context) => Scaffold(
+                  body: Center(
+                    child: ElevatedButton(
+                      onPressed: () => showBackendTemplateSheet(context),
+                      child: const Text('Open Templates'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open Templates'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('JSON v2'), findsOneWidget);
+        expect(find.text('Worker'), findsOneWidget);
+        expect(find.text('Node .env'), findsOneWidget);
+        expect(find.text('Stremio'), findsOneWidget);
+
+        await tester.tap(find.text('Worker'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('WEBVIEW_SOURCES'), findsOneWidget);
+
+        await tester.tap(find.text('Node .env'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('TORRENT_INDEXERS_JSON'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
   });
 }
