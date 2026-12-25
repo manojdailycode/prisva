@@ -200,18 +200,27 @@ class LibraryController extends Notifier<LibraryState> {
     if (savedEntry != null) {
       if (_shouldSyncWatchlist()) {
         unawaited(
-          ref.read(firebaseSyncServiceProvider).upsertLibraryEntry(savedEntry),
+          _trackCloudOp(
+            ref
+                .read(firebaseSyncServiceProvider)
+                .upsertLibraryEntry(savedEntry),
+          ),
         );
       }
       if (savedEntry.item.type == MediaType.anime) {
-        unawaited(
-          ref
-              .read(anilistAccountControllerProvider.notifier)
-              .pushEntryUpdateIfConnected(savedEntry),
-        );
+        _scheduleAniListPush(savedEntry);
       }
     }
     PrisvaLogger.log('Library', 'Updated ${item.title} -> ${status.name}');
+  }
+
+  Future<void> _trackCloudOp(Future<void> op) async {
+    await op;
+    try {
+      if (ref.read(firebaseSyncServiceProvider).consecutiveWriteFailures > 0) {
+        ref.read(cloudSyncPendingRetryProvider.notifier).state = true;
+      }
+    } catch (_) {}
   }
 
   void removeEntry(String mediaId) {
@@ -221,7 +230,9 @@ class LibraryController extends Notifier<LibraryState> {
     _recordTombstone(mediaId);
     if (_shouldSyncWatchlist()) {
       unawaited(
-        ref.read(firebaseSyncServiceProvider).deleteLibraryEntry(mediaId),
+        _trackCloudOp(
+          ref.read(firebaseSyncServiceProvider).deleteLibraryEntry(mediaId),
+        ),
       );
     }
   }

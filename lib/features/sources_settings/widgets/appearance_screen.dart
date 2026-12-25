@@ -373,6 +373,7 @@ class _AppearanceScreenState extends ConsumerState<AppearanceScreen> {
             child: SizedBox(
               height: 92,
               child: ListView.separated(
+                primary: false,
                 scrollDirection: Axis.horizontal,
                 itemCount: PrisvaDesignStyle.values.length,
                 separatorBuilder: (_, _) => SizedBox(width: tokens.gutterSm),
@@ -447,6 +448,7 @@ class _AppearanceScreenState extends ConsumerState<AppearanceScreen> {
             expanded: _isOpen('moods'),
             onToggle: () => _toggleSection('moods'),
             child: GridView.count(
+              primary: false,
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               crossAxisCount: 2,

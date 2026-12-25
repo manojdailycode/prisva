@@ -392,6 +392,7 @@ class _AccountCloudSyncScreenState
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final account = ref.watch(accountSessionProvider);
+    final pendingSyncRetry = ref.watch(cloudSyncPendingRetryProvider);
     final controller = ref.read(accountSessionProvider.notifier);
     final firebaseReady = ref.watch(firebaseSyncServiceProvider).isReady;
     final libState = ref.watch(libraryControllerProvider);
@@ -457,11 +458,15 @@ class _AccountCloudSyncScreenState
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        account.lastSyncedLabel,
+                        pendingSyncRetry
+                            ? 'Sync Retry Needed'
+                            : account.lastSyncedLabel,
                         style: tokens.badgeMicro.copyWith(
-                          color: firebaseReady
-                              ? tokens.success
-                              : tokens.textSecondary,
+                          color: pendingSyncRetry
+                              ? tokens.warning
+                              : (firebaseReady
+                                    ? tokens.success
+                                    : tokens.textSecondary),
                         ),
                       ),
                     ],

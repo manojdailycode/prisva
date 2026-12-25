@@ -242,6 +242,7 @@ extension _DetailAnimeEpisodesSection on _MediaDetailScreenState {
           )
         else if (_gridEpisodes)
           GridView.builder(
+            primary: false,
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             itemCount: visibleEps.length,

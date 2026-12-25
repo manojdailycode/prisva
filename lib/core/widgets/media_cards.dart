@@ -367,10 +367,10 @@ class _Top10RankedCardState extends State<Top10RankedCard> {
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                stops: const [0.45, 1.0],
+                stops: const [0.56, 1.0],
                 colors: [
                   Colors.transparent,
-                  tokens.canvas.withValues(alpha: 0.85),
+                  tokens.scrimTop.withValues(alpha: 0.72),
                 ],
               ),
             ),
@@ -398,7 +398,7 @@ class _Top10RankedCardState extends State<Top10RankedCard> {
                     fontSize: 48,
                     height: 1.0,
                     fontWeight: FontWeight.w900,
-                    color: tokens.canvas.withValues(alpha: 0.92),
+                    color: tokens.heroTextPrimary.withValues(alpha: 0.96),
                   ),
                 ),
               ],
@@ -580,10 +580,10 @@ class _SpotlightWideCardState extends State<SpotlightWideCard> {
                             gradient: LinearGradient(
                               begin: Alignment.topCenter,
                               end: Alignment.bottomCenter,
-                              stops: const [0.3, 1.0],
+                              stops: const [0.38, 1.0],
                               colors: [
                                 Colors.transparent,
-                                tokens.scrimTop.withValues(alpha: 0.88),
+                                Colors.black.withValues(alpha: 0.78),
                               ],
                             ),
                           ),

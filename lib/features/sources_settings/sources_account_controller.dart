@@ -807,13 +807,14 @@ class AccountSessionController extends Notifier<UserAccountSession> {
     state = const UserAccountSession(isSignedIn: false);
     await ref
         .read(notificationsControllerProvider.notifier)
-        .setCloudAlertsSignedIn(false);
+        .clearAllUserAlerts();
     await ref.read(libraryControllerProvider.notifier).clearAllLocalUserData();
     await ref.read(sourcesControllerProvider.notifier).clearAllUserSources();
     await ref
         .read(universalSearchControllerProvider.notifier)
         .clearRecentsAndReset();
     await ref.read(anilistAccountControllerProvider.notifier).disconnect();
+    ref.read(cloudSyncPendingRetryProvider.notifier).state = false;
     PrisvaLogger.log('Auth', 'Signed out to Guest Local Mode');
   }
 
@@ -828,15 +829,24 @@ class AccountSessionController extends Notifier<UserAccountSession> {
     state = const UserAccountSession(isSignedIn: false);
     await ref
         .read(notificationsControllerProvider.notifier)
-        .setCloudAlertsSignedIn(false);
+        .clearAllUserAlerts();
     await ref.read(libraryControllerProvider.notifier).clearAllLocalUserData();
     await ref.read(sourcesControllerProvider.notifier).clearAllUserSources();
     await ref
         .read(universalSearchControllerProvider.notifier)
         .clearRecentsAndReset();
     await ref.read(anilistAccountControllerProvider.notifier).disconnect();
+    ref.read(cloudSyncPendingRetryProvider.notifier).state = false;
     PrisvaLogger.log('Auth', 'Deleted Firebase cloud account');
     return null;
+  }
+
+  void markSyncRetryNeeded() {
+    if (!state.isSignedIn) return;
+    ref.read(cloudSyncPendingRetryProvider.notifier).state = true;
+    if (state.lastSyncedLabel != 'Sync Retry Needed') {
+      state = state.copyWith(lastSyncedLabel: 'Sync Retry Needed');
+    }
   }
 
   Future<void> syncNow() {
@@ -924,8 +934,10 @@ class AccountSessionController extends Notifier<UserAccountSession> {
         syncSources: snapshot.syncSources ?? state.syncSources,
         lastSyncedLabel: 'Synced · Just now',
       );
+      ref.read(cloudSyncPendingRetryProvider.notifier).state = false;
     } catch (e) {
       PrisvaLogger.error('Auth', 'Cloud sync error', e);
+      ref.read(cloudSyncPendingRetryProvider.notifier).state = true;
       state = state.copyWith(lastSyncedLabel: 'Sync Retry Needed');
     }
   }

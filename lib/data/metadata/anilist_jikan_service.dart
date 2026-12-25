@@ -372,6 +372,7 @@ class AniListJikanService {
     bool includeAdult = false,
     String proxyUrl = '',
     CancelToken? cancelToken,
+    bool throwOnNetworkError = false,
   }) async {
     final trimmed = queryText.trim();
     if (trimmed.isEmpty) return const [];
@@ -399,6 +400,9 @@ class AniListJikanService {
       }
     ''';
 
+    var anyTierSucceeded = false;
+    Object? lastError;
+
     try {
       final res = await _client.postJson(
         _anilistEndpoint,
@@ -408,6 +412,9 @@ class AniListJikanService {
           'variables': {'search': trimmed, 'isAdult': includeAdult},
         },
       );
+      if ((res.statusCode ?? 500) < 400 && res.data is Map<String, dynamic>) {
+        anyTierSucceeded = true;
+      }
       final resData = res.data;
       final root = resData is Map<String, dynamic> ? resData : null;
       final media =
@@ -422,8 +429,10 @@ class AniListJikanService {
       if (items.isNotEmpty) return items;
     } on DioException catch (e) {
       if (e.type == DioExceptionType.cancel) rethrow;
+      lastError = e;
       PrisvaLogger.error('AniList', 'Search failed, trying Kitsu', e);
     } catch (e) {
+      lastError = e;
       PrisvaLogger.error('AniList', 'Search failed, trying Kitsu', e);
     }
 
@@ -435,9 +444,17 @@ class AniListJikanService {
         maxRetries: 0,
         cancelToken: cancelToken,
       );
+      if ((res.statusCode ?? 500) < 400 && res.data is Map<String, dynamic>) {
+        anyTierSucceeded = true;
+      }
       final items = _parseKitsuList(res.data, includeAdult: includeAdult);
       if (items.isNotEmpty) return items;
+    } on DioException catch (e) {
+      if (e.type == DioExceptionType.cancel) rethrow;
+      lastError ??= e;
+      PrisvaLogger.error('Kitsu', 'Search fallback failed, trying Jikan', e);
     } catch (e) {
+      lastError ??= e;
       PrisvaLogger.error('Kitsu', 'Search fallback failed, trying Jikan', e);
     }
 
@@ -451,11 +468,23 @@ class AniListJikanService {
         maxRetries: 0,
         cancelToken: cancelToken,
       );
+      if ((res.statusCode ?? 500) < 400 && res.data is Map<String, dynamic>) {
+        anyTierSucceeded = true;
+      }
       return _parseJikanList(res.data);
-    } catch (e) {
+    } on DioException catch (e) {
+      if (e.type == DioExceptionType.cancel) rethrow;
+      lastError ??= e;
       PrisvaLogger.error('Jikan', 'Search fallback failed', e);
-      return const [];
+    } catch (e) {
+      lastError ??= e;
+      PrisvaLogger.error('Jikan', 'Search fallback failed', e);
     }
+
+    if (throwOnNetworkError && !anyTierSucceeded) {
+      throw lastError;
+    }
+    return const [];
   }
 
   Future<MediaDetailBundle?> fetchAnimeDetail(MediaItem baseItem) async {

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:prisva_app/core/config/feature_flags.dart';
+import 'package:prisva_app/core/firebase/prisva_firebase_service.dart';
 import 'package:prisva_app/core/layout/prisva_layout.dart';
 import 'package:prisva_app/core/theme/prisva_motion.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
@@ -51,6 +52,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final tokens = context.tokens;
     final libState = ref.watch(libraryControllerProvider);
     final account = ref.watch(accountSessionProvider);
+    final pendingSyncRetry = ref.watch(cloudSyncPendingRetryProvider);
     final incognito = ref.watch(
       featureFlagsProvider.select((f) => f.incognitoMode),
     );
@@ -142,15 +144,26 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                                     ),
                                   ),
                                   child: Text(
-                                    account.isSignedIn
-                                        ? 'Cloud Synced ✓'
-                                        : 'Local · Cloud',
+                                    !account.isSignedIn
+                                        ? 'Local · Cloud'
+                                        : ((pendingSyncRetry ||
+                                                  account.lastSyncedLabel ==
+                                                      'Sync Retry Needed')
+                                              ? 'Sync Retry'
+                                              : (account.lastSyncedLabel ==
+                                                        'Syncing…'
+                                                    ? 'Syncing…'
+                                                    : 'Cloud Synced ✓')),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: tokens.badgeMicro.copyWith(
-                                      color: account.isSignedIn
-                                          ? tokens.success
-                                          : tokens.textSecondary,
+                                      color: !account.isSignedIn
+                                          ? tokens.textSecondary
+                                          : ((pendingSyncRetry ||
+                                                    account.lastSyncedLabel ==
+                                                        'Sync Retry Needed')
+                                                ? tokens.warning
+                                                : tokens.success),
                                     ),
                                   ),
                                 ),

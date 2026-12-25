@@ -9,8 +9,10 @@ import 'package:prisva_app/core/widgets/glass_pill_button.dart';
 import 'package:prisva_app/core/widgets/glass_surface.dart';
 import 'package:prisva_app/core/widgets/liquid_dock.dart';
 import 'package:prisva_app/core/widgets/media_cards.dart';
+import 'package:prisva_app/data/metadata/live_catalog_repository.dart';
 import 'package:prisva_app/domain/entities/media_item.dart';
 import 'package:prisva_app/features/home/browse_catalog_screen.dart';
+import 'package:prisva_app/features/home/home_screen.dart';
 import 'package:prisva_app/features/home/widgets/featured_hero_carousel.dart';
 import 'package:prisva_app/features/sources_settings/settings_subscreens.dart';
 
@@ -489,6 +491,146 @@ void main() {
 
       final glass = tester.widget<GlassSurface>(find.byType(GlassSurface));
       expect(glass.style, GlassStyle.crystal);
+      expect(find.bySemanticsLabel('Release notifications'), findsOneWidget);
+      expect(find.bySemanticsLabel('Profile and settings'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'Switching mood, heroStyle, and categoryBarPosition never attaches ScrollController twice',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final slides = [
+        MediaItem(
+          id: 'tmdb-movie-1',
+          title: 'Dune: Part Two',
+          type: MediaType.movie,
+          year: 2024,
+          rating: 8.8,
+          genres: const ['Sci-Fi'],
+          qualityBadge: '4K',
+          accentColors: MediaItem.defaultArtworkColors,
+        ),
+        MediaItem(
+          id: 'al-21',
+          title: 'Frieren',
+          type: MediaType.anime,
+          year: 2024,
+          rating: 9.1,
+          genres: const ['Fantasy'],
+          qualityBadge: 'SUB',
+          accentColors: MediaItem.defaultArtworkColors,
+        ),
+      ];
+
+      final container = ProviderContainer(
+        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: PrisvaTokens.resolve(
+              brightness: Brightness.dark,
+              mood: PrisvaMood.platinum,
+            ).toThemeData(),
+            home: Scaffold(
+              body: FeaturedHeroCarousel(
+                slides: slides,
+                heroHeight: 460,
+                selectedMode: MediaType.all,
+                hasUnread: false,
+                onSelectCategory: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final themeCtrl = container.read(themeControllerProvider.notifier);
+      await themeCtrl.setMood(PrisvaMood.cyan);
+      await themeCtrl.setHeroStyle(PrisvaHeroStyle.framedCarousel);
+      await tester.pumpAndSettle();
+
+      await themeCtrl.setCategoryBarPosition(
+        PrisvaCategoryBarPosition.belowHero,
+      );
+      await tester.pump();
+      await themeCtrl.setMood(PrisvaMood.bronze);
+      await themeCtrl.setHeroStyle(PrisvaHeroStyle.fullBleed);
+      await tester.pumpAndSettle();
+
+      await tester.drag(find.byType(PageView), const Offset(-320, 0));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: PrisvaTokens.resolve(
+              brightness: Brightness.light,
+              mood: PrisvaMood.cyan,
+            ).toThemeData(),
+            home: const AppearanceScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Expand All'));
+      await tester.pumpAndSettle();
+      await themeCtrl.setMood(PrisvaMood.cyan);
+      await tester.drag(find.byType(ListView).first, const Offset(0, -320));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'HomeScreen fixes Prisva brand in hero top-left (scrolls away) and keeps only Notification+Profile pinned top-right',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            useDemoCatalogSeedProvider.overrideWithValue(true),
+          ],
+          child: MaterialApp(
+            theme: PrisvaTokens.resolve(
+              brightness: Brightness.light,
+              mood: PrisvaMood.platinum,
+            ).toThemeData(),
+            home: const HomeScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Prisva'), findsOneWidget);
+      expect(find.bySemanticsLabel('Release notifications'), findsOneWidget);
+      expect(find.bySemanticsLabel('Profile and settings'), findsOneWidget);
+
+      await tester.drag(
+        find.byKey(const PageStorageKey<String>('prisva_home_scroll')),
+        const Offset(0, -650),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Prisva'), findsNothing);
       expect(find.bySemanticsLabel('Release notifications'), findsOneWidget);
       expect(find.bySemanticsLabel('Profile and settings'), findsOneWidget);
 

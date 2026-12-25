@@ -284,4 +284,39 @@ void main() {
       'GET api.jikan.moe/v4/anime/21/videos',
     ]);
   });
+
+  test('searchAnime throws when throwOnNetworkError=true and all tiers fail, but returns empty on valid empty 200', () async {
+    final failingStub = _StubResilientDioClient((method, url) async {
+      throw DioException(
+        requestOptions: RequestOptions(path: url.toString()),
+        type: DioExceptionType.connectionError,
+      );
+    });
+    final failingService = AniListJikanService(failingStub);
+
+    await expectLater(
+      failingService.searchAnime('frieren', throwOnNetworkError: true),
+      throwsA(isA<DioException>()),
+    );
+
+    final emptyOkStub = _StubResilientDioClient((method, url) async {
+      if (url.host == 'graphql.anilist.co') {
+        return _okResponse(url, {
+          'data': {
+            'Page': {'media': <dynamic>[]},
+          },
+        });
+      }
+      throw DioException(
+        requestOptions: RequestOptions(path: url.toString()),
+        type: DioExceptionType.connectionError,
+      );
+    });
+    final emptyOkService = AniListJikanService(emptyOkStub);
+    final res = await emptyOkService.searchAnime(
+      'zzzznonexistent',
+      throwOnNetworkError: true,
+    );
+    expect(res, isEmpty);
+  });
 }

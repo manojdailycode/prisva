@@ -284,6 +284,19 @@ class NotificationsController extends Notifier<NotificationsState> {
         .setBool(_cloudAlertsKey, signedIn);
   }
 
+  Future<void> clearAllUserAlerts() async {
+    state = const NotificationsState(
+      items: [],
+      filter: NotificationFilter.all,
+      cloudAlertsSignedIn: false,
+    );
+    if (!ref.read(useDemoCatalogSeedProvider)) {
+      final prefs = ref.read(sharedPreferencesProvider);
+      await prefs.remove(_itemsKey);
+      await prefs.setBool(_cloudAlertsKey, false);
+    }
+  }
+
   void applyCloudAlerts(List<PrisvaNotificationItem> cloudAlerts) {
     if (cloudAlerts.isEmpty) return;
     final mergedById = <String, PrisvaNotificationItem>{

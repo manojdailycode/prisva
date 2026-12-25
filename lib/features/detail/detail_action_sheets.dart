@@ -881,6 +881,7 @@ class _DownloadOptionsSheetState extends ConsumerState<_DownloadOptionsSheet> {
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxHeight: 300),
                       child: ListView.builder(
+                        primary: false,
                         shrinkWrap: true,
                         itemCount: magnetStreams.length,
                         itemBuilder: (context, i) {

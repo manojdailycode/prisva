@@ -86,6 +86,7 @@ class TmdbMetadataService {
     String language = 'en-US',
     bool includeAdult = false,
     CancelToken? cancelToken,
+    bool throwOnNetworkError = false,
   }) async {
     if (query.trim().isEmpty ||
         !PrisvaSecurityGuard.isValidTmdbCredential(apiKey)) {
@@ -113,9 +114,11 @@ class TmdbMetadataService {
     } on DioException catch (e) {
       if (e.type == DioExceptionType.cancel) rethrow;
       PrisvaLogger.error('TMDB', 'Search failed', e);
+      if (throwOnNetworkError) rethrow;
       return const [];
     } catch (e) {
       PrisvaLogger.error('TMDB', 'Search failed', e);
+      if (throwOnNetworkError) rethrow;
       return const [];
     }
   }

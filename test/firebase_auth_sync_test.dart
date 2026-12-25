@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:prisva_app/core/firebase/prisva_firebase_service.dart';
+import 'package:prisva_app/core/security/secure_vault_service.dart';
 import 'package:prisva_app/core/theme/prisva_tokens.dart';
 import 'package:prisva_app/core/theme/theme_controller.dart';
 import 'package:prisva_app/core/updates/app_update_service.dart';
@@ -592,4 +593,54 @@ void main() {
       PaintingBinding.instance.imageCache.clearLiveImages();
     },
   );
+
+  test('AccountSessionController.signOut wipes user alerts and pending sync retry flag', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final vault = InMemorySecureVault();
+
+    final futureItem = MediaItem(
+      id: 'tmdb-movie-upcoming-1',
+      title: 'Upcoming Test Film',
+      type: MediaType.movie,
+      year: 2027,
+      rating: 0,
+      genres: const ['Sci-Fi'],
+      qualityBadge: '4K',
+      accentColors: MediaItem.defaultArtworkColors,
+      releaseDate: DateTime.now().add(const Duration(days: 15)),
+    );
+
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        secureVaultProvider.overrideWithValue(vault),
+        useDemoCatalogSeedProvider.overrideWithValue(false),
+        liveCatalogProvider.overrideWith(_EmptyLiveCatalogNotifier.new),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container
+        .read(accountSessionProvider.notifier)
+        .signIn(name: 'User A', email: 'a@prisva.app');
+    await container
+        .read(notificationsControllerProvider.notifier)
+        .enableReminder(futureItem, withCloudSync: true);
+    container.read(cloudSyncPendingRetryProvider.notifier).state = true;
+
+    expect(container.read(notificationsControllerProvider).items, hasLength(1));
+    expect(container.read(cloudSyncPendingRetryProvider), isTrue);
+
+    await container.read(accountSessionProvider.notifier).signOut();
+
+    expect(container.read(accountSessionProvider).isSignedIn, isFalse);
+    expect(container.read(notificationsControllerProvider).items, isEmpty);
+    expect(
+      container.read(notificationsControllerProvider).cloudAlertsSignedIn,
+      isFalse,
+    );
+    expect(container.read(cloudSyncPendingRetryProvider), isFalse);
+    expect(prefs.getString('prisva_notifications_v1'), isNull);
+  });
 }

@@ -327,16 +327,12 @@ class _PrisvaShellScaffold extends ConsumerWidget {
                 final bottomNavStyle = ref.watch(
                   themeControllerProvider.select((s) => s.bottomNavStyle),
                 );
-                final navScrollBehavior = ref.watch(
-                  themeControllerProvider.select((s) => s.navScrollBehavior),
-                );
                 final hideScrim =
-                    (navScrollBehavior == PrisvaNavScrollBehavior.hide &&
-                        minimized) ||
+                    minimized ||
                     bottomNavStyle == PrisvaBottomNavStyle.classicDocked ||
                     bottomNavStyle == PrisvaBottomNavStyle.m3Expressive;
                 if (hideScrim) return const SizedBox.shrink();
-                return GlassBottomScrim(height: bottomInset + 150);
+                return GlassBottomScrim(height: bottomInset + 96);
               },
             ),
           ),

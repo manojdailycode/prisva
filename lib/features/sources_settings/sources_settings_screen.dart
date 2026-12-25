@@ -585,7 +585,7 @@ class SourcesSettingsScreen extends ConsumerWidget {
             children: [
               Expanded(
                 child: Text(
-                  'Sources',
+                  'Sources & Settings',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: tokens.displayHero,
@@ -608,7 +608,9 @@ class SourcesSettingsScreen extends ConsumerWidget {
                       width: 7,
                       height: 7,
                       decoration: BoxDecoration(
-                        color: tokens.success,
+                        color: onlineCount > 0
+                            ? tokens.success
+                            : tokens.textMuted,
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -625,6 +627,14 @@ class SourcesSettingsScreen extends ConsumerWidget {
             ],
           ),
           SizedBox(height: tokens.gutterLg),
+          Text(
+            'ACCOUNT & SYNC',
+            style: tokens.badgeMicro.copyWith(
+              color: tokens.textSecondary,
+              letterSpacing: 0.7,
+            ),
+          ),
+          SizedBox(height: tokens.gutterSm),
           // Top Apple Profile Card (Before vs After Login)
           Material(
             color: tokens.surface,
@@ -654,7 +664,8 @@ class SourcesSettingsScreen extends ConsumerWidget {
                               ),
                             )
                           : Icon(
-                              Icons.person_outline_rounded,
+                              CupertinoIcons.person,
+                              size: 20,
                               color: tokens.textPrimary,
                             ),
                     ),
@@ -672,7 +683,7 @@ class SourcesSettingsScreen extends ConsumerWidget {
                           Text(
                             account.isSignedIn
                                 ? '${account.email} · ${account.lastSyncedLabel}'
-                                : 'Sync library, history & sources across devices',
+                                : 'Sync library, history & sources',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: tokens.metaLabel.copyWith(
@@ -684,9 +695,11 @@ class SourcesSettingsScreen extends ConsumerWidget {
                         ],
                       ),
                     ),
+                    SizedBox(width: tokens.gutterSm),
                     Icon(
-                      Icons.chevron_right_rounded,
-                      color: tokens.textSecondary,
+                      CupertinoIcons.chevron_forward,
+                      size: 16,
+                      color: tokens.textMuted,
                     ),
                   ],
                 ),
@@ -770,15 +783,17 @@ class SourcesSettingsScreen extends ConsumerWidget {
                                   () {
                                     final purposes = <String>[
                                       if (src.enableStreaming) 'Stream',
-                                      if (src.enableDirectDownload) 'Download',
+                                      if (src.enableDirectDownload) 'DL',
                                       if (src.enableTorrents) 'Torrent',
                                     ];
                                     final status = src.isOnline
-                                        ? 'Online${src.latencyMs > 0 ? ' · ${src.latencyMs}ms' : ''}'
+                                        ? (src.latencyMs > 0
+                                              ? '${src.latencyMs}ms'
+                                              : 'Online')
                                         : 'Offline';
                                     final purposeLabel = purposes.isEmpty
                                         ? 'Muted'
-                                        : purposes.join(' · ');
+                                        : purposes.join(', ');
                                     return '${src.kind.name.toUpperCase()} · $status · $purposeLabel';
                                   }(),
                                   maxLines: 1,
@@ -797,9 +812,18 @@ class SourcesSettingsScreen extends ConsumerWidget {
                                       onChanged: (v) => sourceController
                                           .toggleSource(src.id, v),
                                     ),
+                                    Container(
+                                      width: 1,
+                                      height: 20,
+                                      margin: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                      ),
+                                      color: tokens.borderHairline,
+                                    ),
                                     Icon(
-                                      Icons.chevron_right_rounded,
-                                      color: tokens.textSecondary,
+                                      CupertinoIcons.chevron_forward,
+                                      size: 16,
+                                      color: tokens.textMuted,
                                     ),
                                   ],
                                 ),
@@ -828,7 +852,11 @@ class SourcesSettingsScreen extends ConsumerWidget {
                                 ),
                               )
                             : null,
-                        trailing: const Icon(Icons.chevron_right_rounded),
+                        trailing: Icon(
+                          CupertinoIcons.chevron_forward,
+                          size: 16,
+                          color: tokens.textMuted,
+                        ),
                         onTap: () => context.push('/settings/sources'),
                       ),
                     ],
@@ -860,24 +888,36 @@ class SourcesSettingsScreen extends ConsumerWidget {
                     Expanded(
                       child: Text(
                         'Quick Look & Liquid Glass',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: tokens.titleCard,
                       ),
                     ),
-                    TextButton(
-                      onPressed: () => context.push('/settings/appearance'),
-                      style: TextButton.styleFrom(
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => context.push('/settings/appearance'),
+                      child: Padding(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
+                          horizontal: 6,
                           vertical: 4,
                         ),
-                        minimumSize: const Size(0, 32),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      child: Text(
-                        'Customize ›',
-                        style: tokens.metaLabel.copyWith(
-                          color: tokens.accentPrimary,
-                          fontWeight: FontWeight.w600,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Studio',
+                              style: tokens.metaLabel.copyWith(
+                                color: tokens.accentPrimary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(width: 2),
+                            Icon(
+                              CupertinoIcons.chevron_forward,
+                              size: 13,
+                              color: tokens.accentPrimary,
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -978,53 +1018,106 @@ class SourcesSettingsScreen extends ConsumerWidget {
                   ],
                 ),
                 SizedBox(height: tokens.gutterSm),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (final preset in const [
-                        ('signature', 'Liquid Glass'),
-                        ('dribbble_cinema', 'Cinema'),
-                        ('oled_minimal', 'OLED Pure'),
-                        ('apple_editorial', 'Editorial'),
-                      ])
-                        Padding(
-                          padding: EdgeInsets.only(right: tokens.gutterSm),
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () {
-                              HapticFeedback.selectionClick();
-                              ref
-                                  .read(themeControllerProvider.notifier)
-                                  .applyStudioPreset(preset.$1);
-                            },
-                            child: Container(
-                              constraints: const BoxConstraints(minHeight: 34),
-                              padding: EdgeInsets.symmetric(
-                                horizontal: tokens.gutterMd,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                color: tokens.surfaceElevated,
-                                borderRadius: BorderRadius.circular(
-                                  tokens.radiusPill,
-                                ),
-                                border: Border.all(
-                                  color: tokens.borderHairline,
-                                ),
-                              ),
-                              alignment: Alignment.center,
-                              child: Text(
-                                preset.$2,
-                                style: tokens.badgeMicro.copyWith(
-                                  color: tokens.textPrimary,
-                                ),
-                              ),
-                            ),
+                Row(
+                  children: [
+                    for (final preset in const [
+                      (
+                        'signature',
+                        'Glass',
+                        PrisvaDesignStyle.liquidGlass,
+                        false,
+                      ),
+                      (
+                        'dribbble_cinema',
+                        'Cinema',
+                        PrisvaDesignStyle.neonDepth,
+                        false,
+                      ),
+                      (
+                        'oled_minimal',
+                        'OLED',
+                        PrisvaDesignStyle.oledCinema,
+                        true,
+                      ),
+                      (
+                        'apple_editorial',
+                        'Editorial',
+                        PrisvaDesignStyle.editorialMinimal,
+                        false,
+                      ),
+                    ])
+                      Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                            right: preset.$1 == 'apple_editorial' ? 0 : 6,
                           ),
+                          child: () {
+                            final active =
+                                themeState.designStyle == preset.$3 &&
+                                (!preset.$4 || themeState.oledTrueBlack);
+                            return GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                ref
+                                    .read(themeControllerProvider.notifier)
+                                    .applyStudioPreset(preset.$1);
+                              },
+                              child: AnimatedContainer(
+                                duration: PrisvaMotion.resolveDuration(
+                                  context,
+                                  PrisvaMotion.stateShift,
+                                ),
+                                constraints: const BoxConstraints(
+                                  minHeight: 38,
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: active
+                                      ? tokens.accentPrimary.withValues(
+                                          alpha: 0.14,
+                                        )
+                                      : tokens.surfaceElevated,
+                                  borderRadius: BorderRadius.circular(
+                                    tokens.radiusPill,
+                                  ),
+                                  border: Border.all(
+                                    color: active
+                                        ? tokens.accentPrimary
+                                        : tokens.borderHairline,
+                                  ),
+                                ),
+                                alignment: Alignment.center,
+                                child: MediaQuery(
+                                  data: MediaQuery.of(context).copyWith(
+                                    textScaler:
+                                        PrisvaLayout.clampedChromeTextScaler(
+                                          context,
+                                        ),
+                                  ),
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      preset.$2,
+                                      maxLines: 1,
+                                      softWrap: false,
+                                      style: tokens.badgeMicro.copyWith(
+                                        color: active
+                                            ? tokens.accentPrimary
+                                            : tokens.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          }(),
                         ),
-                    ],
-                  ),
+                      ),
+                  ],
                 ),
               ],
             ),
@@ -1063,7 +1156,7 @@ class SourcesSettingsScreen extends ConsumerWidget {
                 _SettingsNavRow(
                   icon: CupertinoIcons.globe,
                   iconTint: tokens.accentPrimary,
-                  title: 'Content Languages & Home Rows',
+                  title: 'Languages & Home Rows',
                   subtitle: contentPrefs.formattedLanguagesSummary(),
                   onTap: () => context.push('/settings/content-preferences'),
                 ),
@@ -1114,7 +1207,7 @@ class SourcesSettingsScreen extends ConsumerWidget {
                 return Column(
                   children: [
                     _SettingsNavRow(
-                      icon: Icons.verified_user_outlined,
+                      icon: CupertinoIcons.checkmark_shield,
                       iconTint: tokens.success,
                       title: 'App Permissions',
                       subtitle: permSubtitle,
@@ -1126,7 +1219,7 @@ class SourcesSettingsScreen extends ConsumerWidget {
                       color: tokens.borderHairline,
                     ),
                     _SettingsNavRow(
-                      icon: Icons.shield_outlined,
+                      icon: CupertinoIcons.lock_shield,
                       iconTint: tokens.accentPrimary,
                       title: 'Privacy & Storage',
                       subtitle: flags.incognitoMode
@@ -1156,7 +1249,7 @@ class SourcesSettingsScreen extends ConsumerWidget {
             ),
             clipBehavior: Clip.antiAlias,
             child: _SettingsNavRow(
-              icon: Icons.auto_awesome_outlined,
+              icon: CupertinoIcons.info_circle,
               iconTint: tokens.accentPrimary,
               title: 'About Prisva & Updates',
               subtitle:
@@ -1196,16 +1289,25 @@ class _SettingsNavRow extends StatelessWidget {
           color: iconTint.withValues(alpha: 0.14),
           borderRadius: BorderRadius.circular(9),
         ),
-        child: Icon(icon, size: 18, color: iconTint),
+        child: Icon(icon, size: 17, color: iconTint),
       ),
-      title: Text(title, style: tokens.titleCard),
+      title: Text(
+        title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: tokens.titleCard,
+      ),
       subtitle: Text(
         subtitle,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: tokens.metaLabel,
       ),
-      trailing: Icon(Icons.chevron_right_rounded, color: tokens.textSecondary),
+      trailing: Icon(
+        CupertinoIcons.chevron_forward,
+        size: 16,
+        color: tokens.textMuted,
+      ),
       onTap: onTap,
     );
   }

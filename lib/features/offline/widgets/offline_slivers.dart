@@ -456,6 +456,7 @@ extension _OfflineSlivers on _OfflineScreenState {
             Text('Matched Local Cinema', style: tokens.titleSection),
             SizedBox(height: tokens.gutterMd),
             GridView.builder(
+              primary: false,
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: matchedCinema.length,

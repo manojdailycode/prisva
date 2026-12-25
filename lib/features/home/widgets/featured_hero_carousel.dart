@@ -42,6 +42,7 @@ class FeaturedHeroCarousel extends ConsumerStatefulWidget {
     this.isLoading = false,
     this.onAmbientColorChanged,
     this.showHeader = true,
+    this.showBrandOnly = false,
   });
 
   final List<MediaItem> slides;
@@ -52,6 +53,7 @@ class FeaturedHeroCarousel extends ConsumerStatefulWidget {
   final bool isLoading;
   final ValueChanged<Color?>? onAmbientColorChanged;
   final bool showHeader;
+  final bool showBrandOnly;
 
   @override
   ConsumerState<FeaturedHeroCarousel> createState() =>
@@ -106,7 +108,7 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel>
       if (_activeIndex >= widget.slides.length && widget.slides.isNotEmpty) {
         _activeIndex = 0;
       }
-      if (_pageController.hasClients && widget.slides.isNotEmpty) {
+      if (_hasSinglePageClient && widget.slides.isNotEmpty) {
         _pageController.jumpToPage(_activeIndex);
       }
       unawaited(_stopInlinePreview());
@@ -117,6 +119,9 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel>
       );
     }
   }
+
+  bool get _hasSinglePageClient =>
+      _pageController.hasClients && _pageController.positions.length == 1;
 
   void _syncViewportFraction(PrisvaHeroStyle style) {
     final target = style == PrisvaHeroStyle.framedCarousel ? 0.91 : 1.0;
@@ -194,7 +199,7 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel>
           return;
         }
         final next = (_activeIndex + 1) % widget.slides.length;
-        if (_pageController.hasClients) {
+        if (_hasSinglePageClient) {
           _pageController.animateToPage(
             next,
             duration: const Duration(milliseconds: 420),
@@ -368,45 +373,49 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel>
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (widget.showHeader)
-            Row(
-              children: [
-                SizedBox(
-                  width: 32,
-                  height: 32,
-                  child: Image.asset(
-                    'assets/icon/icon_foreground.png',
-                    fit: BoxFit.contain,
-                  ),
-                ),
-                SizedBox(width: tokens.gutterSm),
-                Expanded(
-                  child: Text(
-                    'Prisva',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: tokens.titleSection.copyWith(
-                      color: tokens.textPrimary,
-                      shadows: overlayHeaderOnPhoto && !tokens.isDark
-                          ? [
-                              Shadow(
-                                color: Colors.white.withValues(alpha: 0.65),
-                                blurRadius: 10,
-                              ),
-                            ]
-                          : null,
+          if (widget.showHeader || widget.showBrandOnly)
+            SizedBox(
+              height: 44,
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 30,
+                    height: 30,
+                    child: Image.asset(
+                      'assets/icon/icon_foreground.png',
+                      fit: BoxFit.contain,
                     ),
                   ),
-                ),
-                PrisvaGlassActionCluster(
-                  onSearchTap: showTopSearch
-                      ? () => context.push('/search')
-                      : null,
-                  showUnreadDot: widget.hasUnread,
-                  onNotificationsTap: () => context.push('/notifications'),
-                  onProfileTap: () => showPrisvaProfileSheet(context),
-                ),
-              ],
+                  SizedBox(width: tokens.gutterSm),
+                  Expanded(
+                    child: Text(
+                      'Prisva',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tokens.titleSection.copyWith(
+                        color: tokens.textPrimary,
+                        shadows: overlayHeaderOnPhoto && !tokens.isDark
+                            ? [
+                                Shadow(
+                                  color: Colors.white.withValues(alpha: 0.65),
+                                  blurRadius: 10,
+                                ),
+                              ]
+                            : null,
+                      ),
+                    ),
+                  ),
+                  if (widget.showHeader)
+                    PrisvaGlassActionCluster(
+                      onSearchTap: showTopSearch
+                          ? () => context.push('/search')
+                          : null,
+                      showUnreadDot: widget.hasUnread,
+                      onNotificationsTap: () => context.push('/notifications'),
+                      onProfileTap: () => showPrisvaProfileSheet(context),
+                    ),
+                ],
+              ),
             )
           else if (catBarPos == PrisvaCategoryBarPosition.topHeader)
             const SizedBox(height: 44),
@@ -421,71 +430,57 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel>
       ),
     );
 
-    // When categories live in Top Bar, place header ABOVE hero so art stays 100% unobstructed,
-    // keeping total (topBar + heroStage) at ~56% of viewport so the first rail peeks above the fold.
-    if (catBarPos == PrisvaCategoryBarPosition.topHeader) {
-      if (slides.isEmpty && !widget.isLoading) {
-        return topBar;
-      }
-      final headerBudget = topInset + 98.0;
-      final adjustedHeroHeight = (widget.heroHeight - headerBudget).clamp(
-        250.0,
-        450.0,
-      );
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          topBar,
-          if (isWide && activeItem != null && !widget.isLoading)
-            _buildTabletSplitHero(
-              context,
-              tokens: tokens,
-              item: activeItem,
-              slides: slides,
-              currentIndex: currentIndex,
-              heroHeight: adjustedHeroHeight,
-              hasPlayableEnvironment: hasPlayableEnvironment,
-              inLibrary: inLibrary,
-              isReminded: isReminded,
-              notifications: notifications,
-            )
-          else
-            _buildHeroStage(
-              context,
-              tokens: tokens,
-              themeState: themeState,
-              slides: slides,
-              activeItem: activeItem,
-              currentIndex: currentIndex,
-              heroHeight: adjustedHeroHeight,
-              isFramed: isFramed,
-              noMotion: noMotion,
-              hasPlayableEnvironment: hasPlayableEnvironment,
-              inLibrary: inLibrary,
-              isReminded: isReminded,
-              notifications: notifications,
-              overlayTopBar: null,
-            ),
-        ],
-      );
+    // Keep one consistent Column structure across categoryBarPosition changes so
+    // PageView.builder never reparents across tree depths with 2 ScrollPositions.
+    if (catBarPos == PrisvaCategoryBarPosition.topHeader &&
+        slides.isEmpty &&
+        !widget.isLoading) {
+      return topBar;
     }
+    final isTopBarMode = catBarPos == PrisvaCategoryBarPosition.topHeader;
+    final headerBudget = topInset + 98.0;
+    final effectiveHeroHeight = isTopBarMode
+        ? (widget.heroHeight - headerBudget).clamp(250.0, 450.0)
+        : widget.heroHeight;
 
-    // Full-bleed / Below-Hero mode: overlay only compact icon bar at top, leaving middle art open.
-    return _buildHeroStage(
-      context,
-      tokens: tokens,
-      themeState: themeState,
-      slides: slides,
-      activeItem: activeItem,
-      currentIndex: currentIndex,
-      heroHeight: widget.heroHeight,
-      isFramed: isFramed,
-      noMotion: noMotion,
-      hasPlayableEnvironment: hasPlayableEnvironment,
-      inLibrary: inLibrary,
-      isReminded: isReminded,
-      notifications: notifications,
-      overlayTopBar: widget.showHeader ? topBar : null,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (isTopBarMode) topBar,
+        if (isWide && activeItem != null && !widget.isLoading)
+          _buildTabletSplitHero(
+            context,
+            tokens: tokens,
+            item: activeItem,
+            slides: slides,
+            currentIndex: currentIndex,
+            heroHeight: effectiveHeroHeight,
+            hasPlayableEnvironment: hasPlayableEnvironment,
+            inLibrary: inLibrary,
+            isReminded: isReminded,
+            notifications: notifications,
+          )
+        else
+          _buildHeroStage(
+            context,
+            tokens: tokens,
+            themeState: themeState,
+            slides: slides,
+            activeItem: activeItem,
+            currentIndex: currentIndex,
+            heroHeight: effectiveHeroHeight,
+            isFramed: isFramed,
+            noMotion: noMotion,
+            hasPlayableEnvironment: hasPlayableEnvironment,
+            inLibrary: inLibrary,
+            isReminded: isReminded,
+            notifications: notifications,
+            overlayTopBar:
+                (!isTopBarMode && (widget.showHeader || widget.showBrandOnly))
+                ? topBar
+                : null,
+          ),
+      ],
     );
   }
 
@@ -546,6 +541,7 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel>
               )
             else
               PageView.builder(
+                key: const ValueKey<String>('hero_stage_pager'),
                 controller: _pageController,
                 itemCount: slides.length,
                 onPageChanged: (index) {
@@ -567,7 +563,8 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel>
                     animation: _pageController,
                     builder: (context, inner) {
                       var delta = 0.0;
-                      if (_pageController.position.haveDimensions) {
+                      if (_hasSinglePageClient &&
+                          _pageController.position.haveDimensions) {
                         delta =
                             ((_pageController.page ?? currentIndex.toDouble()) -
                                     index)
@@ -922,7 +919,7 @@ class _FeaturedHeroCarouselState extends ConsumerState<FeaturedHeroCarousel>
                   return GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: () {
-                      if (_pageController.hasClients) {
+                      if (_hasSinglePageClient) {
                         _pageController.animateToPage(
                           i,
                           duration: const Duration(milliseconds: 280),

@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -210,6 +208,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
             ),
           RefreshIndicator(
+            key: const ValueKey<String>('home_refresh'),
             color: tokens.accentPrimary,
             backgroundColor: tokens.surfaceElevated,
             onRefresh: () async {
@@ -233,6 +232,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     hasUnread: hasUnread,
                     isLoading: isLoadingCatalog,
                     showHeader: false,
+                    showBrandOnly: true,
                     onAmbientColorChanged: (color) {
                       if (mounted && _ambientColorNotifier.value != color) {
                         _ambientColorNotifier.value = color;
@@ -847,9 +847,7 @@ class _HomePinnedGlassHeaderState extends State<_HomePinnedGlassHeader> {
   void initState() {
     super.initState();
     widget.scrollController.addListener(_onScrollChanged);
-    _scrolled =
-        widget.scrollController.hasClients &&
-        widget.scrollController.offset > 18.0;
+    _scrolled = _readScrolled();
   }
 
   @override
@@ -858,9 +856,7 @@ class _HomePinnedGlassHeaderState extends State<_HomePinnedGlassHeader> {
     if (oldWidget.scrollController != widget.scrollController) {
       oldWidget.scrollController.removeListener(_onScrollChanged);
       widget.scrollController.addListener(_onScrollChanged);
-      _scrolled =
-          widget.scrollController.hasClients &&
-          widget.scrollController.offset > 18.0;
+      _scrolled = _readScrolled();
     }
   }
 
@@ -870,9 +866,14 @@ class _HomePinnedGlassHeaderState extends State<_HomePinnedGlassHeader> {
     super.dispose();
   }
 
+  bool _readScrolled() {
+    final c = widget.scrollController;
+    if (c.positions.length != 1) return _scrolled;
+    return c.position.pixels > 18.0;
+  }
+
   void _onScrollChanged() {
-    if (!widget.scrollController.hasClients) return;
-    final next = widget.scrollController.offset > 18.0;
+    final next = _readScrolled();
     if (next != _scrolled && mounted) {
       setState(() => _scrolled = next);
     }
@@ -883,94 +884,52 @@ class _HomePinnedGlassHeaderState extends State<_HomePinnedGlassHeader> {
     final tokens = context.tokens;
     final topInset = MediaQuery.paddingOf(context).top;
 
-    final headerBar = Padding(
-      padding: EdgeInsets.fromLTRB(
-        tokens.gutterLg,
-        topInset + tokens.gutterSm,
-        tokens.gutterLg,
-        tokens.gutterSm,
-      ),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 32,
-            height: 32,
-            child: Image.asset(
-              'assets/icon/icon_foreground.png',
-              fit: BoxFit.contain,
-            ),
-          ),
-          SizedBox(width: tokens.gutterSm),
-          Expanded(
-            child: Text(
-              'Prisva',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: tokens.titleSection.copyWith(
-                color: tokens.textPrimary,
-                shadows: !tokens.isDark
-                    ? [
-                        Shadow(
-                          color: Colors.white.withValues(alpha: 0.65),
-                          blurRadius: 10,
-                        ),
-                      ]
-                    : null,
-              ),
-            ),
-          ),
-          PrisvaGlassActionCluster(
-            onSearchTap: widget.showTopSearch
-                ? () => context.push('/search')
-                : null,
-            showUnreadDot: widget.hasUnread,
-            onNotificationsTap: () => context.push('/notifications'),
-            onProfileTap: () => showPrisvaProfileSheet(context),
-          ),
-        ],
-      ),
-    );
-
     return Stack(
       children: [
         if (_scrolled)
-          Positioned.fill(
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: topInset + 16,
             child: IgnorePointer(
-              child: RepaintBoundary(
-                child: ClipRect(
-                  child: widget.reduceTransparency
-                      ? DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                tokens.canvas.withValues(alpha: 0.88),
-                                tokens.canvas.withValues(alpha: 0.0),
-                              ],
-                            ),
-                          ),
-                        )
-                      : BackdropFilter(
-                          filter: ImageFilter.blur(sigmaX: 16.0, sigmaY: 16.0),
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  tokens.canvas.withValues(alpha: 0.72),
-                                  tokens.canvas.withValues(alpha: 0.0),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      tokens.canvas.withValues(
+                        alpha: tokens.isDark ? 0.50 : 0.36,
+                      ),
+                      tokens.canvas.withValues(alpha: 0.0),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
-        headerBar,
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            tokens.gutterLg,
+            topInset + tokens.gutterSm,
+            tokens.gutterLg,
+            tokens.gutterSm,
+          ),
+          child: Row(
+            children: [
+              const Spacer(),
+              PrisvaGlassActionCluster(
+                onSearchTap: widget.showTopSearch
+                    ? () => context.push('/search')
+                    : null,
+                showUnreadDot: widget.hasUnread,
+                onNotificationsTap: () => context.push('/notifications'),
+                onProfileTap: () => showPrisvaProfileSheet(context),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }

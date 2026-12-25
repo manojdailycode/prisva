@@ -451,31 +451,72 @@ final liveRemoteSearchProvider = FutureProvider.autoDispose
       final tmdb = ref.read(tmdbMetadataServiceProvider);
       final anilist = ref.read(anilistJikanServiceProvider);
 
+      Object? tmdbError;
+      Object? animeError;
+      var activeProviders = 0;
+
+      Future<List<MediaItem>> runTmdb() async {
+        activeProviders += 1;
+        try {
+          return await tmdb
+              .searchMulti(
+                query: query,
+                apiKey: creds.tmdbApiKey,
+                proxyUrl: creds.tmdbProxyUrl,
+                language: creds.metadataLanguage,
+                includeAdult: creds.includeAdult,
+                cancelToken: cancelToken,
+                throwOnNetworkError: true,
+              )
+              .timeout(const Duration(seconds: 6));
+        } on DioException catch (e) {
+          if (e.type == DioExceptionType.cancel || cancelled) return const [];
+          tmdbError = e;
+          return const [];
+        } catch (e) {
+          if (cancelled) return const [];
+          tmdbError = e;
+          return const [];
+        }
+      }
+
+      Future<List<MediaItem>> runAnime() async {
+        activeProviders += 1;
+        try {
+          return await anilist
+              .searchAnime(
+                query,
+                includeAdult: creds.includeAdult,
+                proxyUrl: creds.tmdbProxyUrl,
+                cancelToken: cancelToken,
+                throwOnNetworkError: true,
+              )
+              .timeout(const Duration(seconds: 6));
+        } on DioException catch (e) {
+          if (e.type == DioExceptionType.cancel || cancelled) return const [];
+          animeError = e;
+          return const [];
+        } catch (e) {
+          if (cancelled) return const [];
+          animeError = e;
+          return const [];
+        }
+      }
+
       final results = await Future.wait([
-        creds.hasTmdbKey
-            ? tmdb
-                  .searchMulti(
-                    query: query,
-                    apiKey: creds.tmdbApiKey,
-                    proxyUrl: creds.tmdbProxyUrl,
-                    language: creds.metadataLanguage,
-                    includeAdult: creds.includeAdult,
-                    cancelToken: cancelToken,
-                  )
-                  .timeout(
-                    const Duration(seconds: 6),
-                    onTimeout: () => const [],
-                  )
-            : Future.value(const <MediaItem>[]),
-        anilist
-            .searchAnime(
-              query,
-              includeAdult: creds.includeAdult,
-              proxyUrl: creds.tmdbProxyUrl,
-              cancelToken: cancelToken,
-            )
-            .timeout(const Duration(seconds: 6), onTimeout: () => const []),
+        if (creds.hasTmdbKey) runTmdb() else Future.value(const <MediaItem>[]),
+        runAnime(),
       ]);
+
+      if (cancelled) return const [];
+
+      final allFailed =
+          activeProviders > 0 &&
+          (!creds.hasTmdbKey || tmdbError != null) &&
+          animeError != null;
+      if (allFailed) {
+        throw tmdbError ?? animeError!;
+      }
 
       final merged = <MediaItem>[];
       final seen = <String>{};

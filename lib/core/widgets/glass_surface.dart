@@ -105,8 +105,8 @@ class GlassSurface extends ConsumerWidget {
             end: isCrystal ? Alignment.bottomRight : Alignment.bottomCenter,
             colors: isCrystal
                 ? [
-                    Colors.white.withValues(alpha: tokens.isDark ? 0.14 : 0.22),
-                    Colors.white.withValues(alpha: tokens.isDark ? 0.04 : 0.06),
+                    Colors.white.withValues(alpha: tokens.isDark ? 0.14 : 0.16),
+                    Colors.white.withValues(alpha: tokens.isDark ? 0.04 : 0.03),
                   ]
                 : [
                     baseFill.withValues(alpha: (alpha + 0.04).clamp(0.0, 1.0)),
@@ -230,13 +230,14 @@ class GlassSurface extends ConsumerWidget {
 }
 
 class GlassBottomScrim extends StatelessWidget {
-  const GlassBottomScrim({super.key, this.height = 170});
+  const GlassBottomScrim({super.key, this.height = 104});
 
   final double height;
 
   @override
   Widget build(BuildContext context) {
-    final canvas = context.tokens.canvas;
+    final tokens = context.tokens;
+    final canvas = tokens.canvas;
     return IgnorePointer(
       child: Container(
         height: height,
@@ -246,9 +247,9 @@ class GlassBottomScrim extends StatelessWidget {
             end: Alignment.bottomCenter,
             colors: [
               canvas.withValues(alpha: 0),
-              canvas.withValues(alpha: 0.88),
+              canvas.withValues(alpha: tokens.isDark ? 0.84 : 0.62),
             ],
-            stops: const [0, 0.75],
+            stops: const [0.22, 0.94],
           ),
         ),
       ),

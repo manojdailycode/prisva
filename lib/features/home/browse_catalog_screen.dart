@@ -93,7 +93,7 @@ class _BrowseCatalogScreenState extends ConsumerState<BrowseCatalogScreen> {
   }
 
   void _handleScroll() {
-    if (!_scrollController.hasClients) return;
+    if (_scrollController.positions.length != 1) return;
     final pos = _scrollController.position;
     if (pos.pixels >= pos.maxScrollExtent - 420) {
       ref.read(browsePaginationProvider(_baseQuery).notifier).loadMore();

@@ -81,6 +81,29 @@ class PrisvaFirebaseService {
 
   static bool _googleInitialized = false;
 
+  int _consecutiveWriteFailures = 0;
+  int get consecutiveWriteFailures => _consecutiveWriteFailures;
+
+  void resetWriteFailures() {
+    _consecutiveWriteFailures = 0;
+  }
+
+  static String _compactStackSummary(StackTrace? stack) {
+    if (stack == null) return '';
+    final lines = stack
+        .toString()
+        .split('\n')
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty)
+        .toList();
+    final appFrames = lines
+        .where((l) => l.contains('package:prisva_app/'))
+        .take(2)
+        .toList();
+    final picked = appFrames.isNotEmpty ? appFrames : lines.take(2).toList();
+    return picked.isEmpty ? '' : ' @ ${picked.join(' <- ')}';
+  }
+
   /// Initializes Firebase and Google Sign-In during app startup.
   static Future<bool> initialize() async {
     try {
@@ -93,9 +116,10 @@ class PrisvaFirebaseService {
         );
         final previousFlutterError = FlutterError.onError;
         FlutterError.onError = (details) {
+          final frameSummary = _compactStackSummary(details.stack);
           PrisvaLogger.error(
             'FlutterError',
-            details.exceptionAsString(),
+            '${details.exceptionAsString()}$frameSummary',
             details.exception,
             details.stack,
           );
@@ -108,7 +132,7 @@ class PrisvaFirebaseService {
         PlatformDispatcher.instance.onError = (error, stack) {
           PrisvaLogger.error(
             'AsyncError',
-            'Unhandled async exception',
+            'Unhandled async exception${_compactStackSummary(stack)}',
             error,
             stack,
           );
@@ -546,6 +570,7 @@ class PrisvaFirebaseService {
       'Firebase',
       'Synced cloud data: ${mergedLibrary.length} library, ${mergedHistory.length} history, ${mergedSources.length} sources',
     );
+    _consecutiveWriteFailures = 0;
 
     return PrisvaCloudSnapshot(
       syncWatchlist: syncWatchlist,
@@ -611,7 +636,9 @@ class PrisvaFirebaseService {
           .collection('library')
           .doc(_safeDocId(entry.mediaId))
           .set(_libraryToMap(entry), SetOptions(merge: true));
+      _consecutiveWriteFailures = 0;
     } catch (e) {
+      _consecutiveWriteFailures += 1;
       PrisvaLogger.error('Firebase', 'upsertLibraryEntry failed', e);
     }
   }
@@ -627,7 +654,9 @@ class PrisvaFirebaseService {
           .collection('library')
           .doc(_safeDocId(mediaId))
           .delete();
+      _consecutiveWriteFailures = 0;
     } catch (e) {
+      _consecutiveWriteFailures += 1;
       PrisvaLogger.error('Firebase', 'deleteLibraryEntry failed', e);
     }
   }
@@ -654,7 +683,9 @@ class PrisvaFirebaseService {
             ),
             SetOptions(merge: true),
           );
+      _consecutiveWriteFailures = 0;
     } catch (e) {
+      _consecutiveWriteFailures += 1;
       PrisvaLogger.error('Firebase', 'upsertHistoryEntry failed', e);
     }
   }
@@ -670,7 +701,9 @@ class PrisvaFirebaseService {
           .collection('history')
           .doc(_safeDocId(mediaId))
           .delete();
+      _consecutiveWriteFailures = 0;
     } catch (e) {
+      _consecutiveWriteFailures += 1;
       PrisvaLogger.error('Firebase', 'deleteHistoryByMediaId failed', e);
     }
   }
@@ -689,7 +722,9 @@ class PrisvaFirebaseService {
       await _commitInChunks(db, [
         for (final doc in snap.docs) (batch) => batch.delete(doc.reference),
       ]);
+      _consecutiveWriteFailures = 0;
     } catch (e) {
+      _consecutiveWriteFailures += 1;
       PrisvaLogger.error('Firebase', 'clearAllHistory failed', e);
     }
   }
@@ -705,7 +740,9 @@ class PrisvaFirebaseService {
           .collection('sources')
           .doc(_safeDocId(source.id))
           .set(_sourceToMap(source), SetOptions(merge: true));
+      _consecutiveWriteFailures = 0;
     } catch (e) {
+      _consecutiveWriteFailures += 1;
       PrisvaLogger.error('Firebase', 'upsertSource failed', e);
     }
   }
@@ -721,7 +758,9 @@ class PrisvaFirebaseService {
           .collection('sources')
           .doc(_safeDocId(sourceId))
           .delete();
+      _consecutiveWriteFailures = 0;
     } catch (e) {
+      _consecutiveWriteFailures += 1;
       PrisvaLogger.error('Firebase', 'deleteSource failed', e);
     }
   }
@@ -737,7 +776,9 @@ class PrisvaFirebaseService {
           .collection('alerts')
           .doc(_safeDocId(alert.id))
           .set(_alertToMap(alert), SetOptions(merge: true));
+      _consecutiveWriteFailures = 0;
     } catch (e) {
+      _consecutiveWriteFailures += 1;
       PrisvaLogger.error('Firebase', 'upsertAlert failed', e);
     }
   }
@@ -753,7 +794,9 @@ class PrisvaFirebaseService {
           .collection('alerts')
           .doc(_safeDocId(alertId))
           .delete();
+      _consecutiveWriteFailures = 0;
     } catch (e) {
+      _consecutiveWriteFailures += 1;
       PrisvaLogger.error('Firebase', 'deleteAlert failed', e);
     }
   }
@@ -766,3 +809,5 @@ class PrisvaFirebaseService {
 final firebaseSyncServiceProvider = Provider<PrisvaFirebaseService>(
   (ref) => PrisvaFirebaseService(),
 );
+
+final cloudSyncPendingRetryProvider = StateProvider<bool>((ref) => false);
